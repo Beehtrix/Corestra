@@ -25,10 +25,24 @@ public final class QueryParameterInjector {
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(value, "value");
-        WriteStrategy writeStrategy = Objects.requireNonNullElse(strategy, WriteStrategy.OVERWRITE);
         int queryStart = target.indexOf('?');
         String path = queryStart < 0 ? target : target.substring(0, queryStart);
         String query = queryStart < 0 ? "" : target.substring(queryStart + 1);
+        InjectionOutcome outcome = injectPairs(query, name, value, strategy);
+        return outcome.skipped() ? new InjectionOutcome(target, true) : new InjectionOutcome(path + "?" + outcome.target(), false);
+    }
+
+    /**
+     * Same rules as {@link #inject} on raw {@code name=value&...} text (a query string or an urlencoded form body):
+     * only the matching pairs change, every other byte is kept.
+     *
+     * @return the updated pairs text (in {@code target()}) and whether an existing name caused a skip
+     */
+    public InjectionOutcome injectPairs(String query, String name, String value, WriteStrategy strategy) {
+        Objects.requireNonNull(query, "query");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(value, "value");
+        WriteStrategy writeStrategy = Objects.requireNonNullElse(strategy, WriteStrategy.OVERWRITE);
         String[] pairs = query.split("&", -1);
         boolean present = false;
         String encodedValue = URLEncoder.encode(value, StandardCharsets.UTF_8);
@@ -39,7 +53,7 @@ public final class QueryParameterInjector {
             if (!matches(rawName, name)) continue;
             present = true;
             if (writeStrategy == WriteStrategy.SKIP_IF_PRESENT) {
-                return new InjectionOutcome(target, true);
+                return new InjectionOutcome(query, true);
             }
             if (writeStrategy == WriteStrategy.OVERWRITE) {
                 pairs[index] = rawName + "=" + encodedValue;
@@ -50,7 +64,7 @@ public final class QueryParameterInjector {
             String newPair = URLEncoder.encode(name, StandardCharsets.UTF_8) + "=" + encodedValue;
             updatedQuery = updatedQuery.isEmpty() ? newPair : updatedQuery + "&" + newPair;
         }
-        return new InjectionOutcome(path + "?" + updatedQuery, false);
+        return new InjectionOutcome(updatedQuery, false);
     }
 
     private boolean matches(String rawName, String name) {

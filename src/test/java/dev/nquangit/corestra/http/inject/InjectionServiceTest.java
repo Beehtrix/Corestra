@@ -330,6 +330,42 @@ class InjectionServiceTest {
                     .count();
             assertEquals(2, sessionCount, "APPEND should result in two session cookies");
         }
+
+        @Test
+        void overwriteEditsOnlyTheTargetPairAndKeepsOtherCookieHeaders() {
+            InjectRule r = staticRule("r1", Target.REQUEST_COOKIE, "session", "new", WriteStrategy.OVERWRITE);
+            var result = service.apply(List.of(r), Map.of(), request("GET / HTTP/1.1", List.of(
+                    "Host: a.test", "Cookie: flag; b= 1 ;session=old;dup=1; dup=2", "cookie: later=x; dup=3"), ""));
+            assertEquals(List.of("Host: a.test", "Cookie: flag; b= 1 ;session=new;dup=1; dup=2", "cookie: later=x; dup=3"),
+                    result.headers());
+        }
+
+        @Test
+        void overwriteFindsThePairInALaterCookieHeader() {
+            InjectRule r = staticRule("r1", Target.REQUEST_COOKIE, "session", "new", WriteStrategy.OVERWRITE);
+            var result = service.apply(List.of(r), Map.of(), request("GET / HTTP/1.1",
+                    List.of("Cookie: a=1", "Cookie: session=old; z"), ""));
+            assertEquals(List.of("Cookie: a=1", "Cookie: session=new; z"), result.headers());
+        }
+
+        @Test
+        void missingCookieIsAddedToTheFirstCookieHeaderOnly() {
+            InjectRule r = staticRule("r1", Target.REQUEST_COOKIE, "session", "new", WriteStrategy.OVERWRITE);
+            var result = service.apply(List.of(r), Map.of(), request("GET / HTTP/1.1",
+                    List.of("Cookie: a", "X: y", "Cookie: b=2"), ""));
+            assertEquals(List.of("Cookie: a; session=new", "X: y", "Cookie: b=2"), result.headers());
+        }
+
+        @Test
+        void appendAndSkipLookAtEveryCookieHeader() {
+            List<String> headers = List.of("Cookie: a=1", "Cookie: session=old");
+            var skipped = service.apply(List.of(staticRule("s", Target.REQUEST_COOKIE, "session", "new",
+                    WriteStrategy.SKIP_IF_PRESENT)), Map.of(), request("GET / HTTP/1.1", headers, ""));
+            assertEquals(headers, skipped.headers());
+            var appended = service.apply(List.of(staticRule("a", Target.REQUEST_COOKIE, "session", "new",
+                    WriteStrategy.APPEND)), Map.of(), request("GET / HTTP/1.1", headers, ""));
+            assertEquals(List.of("Cookie: a=1; session=new", "Cookie: session=old"), appended.headers());
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -520,6 +556,40 @@ class InjectionServiceTest {
 
             assertTrue(result.body().contains("csrf=token123"));
         }
+
+        @Test
+        void overwriteEditsOnlyTheTargetPairAndKeepsOtherRawBytes() {
+            InjectRule r = staticRule("r1", Target.REQUEST_FORM_FIELD, "csrf", "a b/c", WriteStrategy.OVERWRITE);
+            String rest = "dup=1&dup=2&sp=a%20b&tilde=~x&lat=%E9&flag&empty=&&";
+            var result = service.apply(List.of(r), Map.of(), request("POST /f HTTP/1.1",
+                    List.of("Content-Type: application/x-www-form-urlencoded; charset=ISO-8859-1"), "csrf=old&" + rest));
+            assertEquals("csrf=a+b%2Fc&" + rest, result.body());
+            assertEquals(List.of(), result.problems());
+        }
+
+        @Test
+        void appendKeepsTheExistingOccurrence() {
+            InjectRule r = staticRule("r1", Target.REQUEST_FORM_FIELD, "tag", "new", WriteStrategy.APPEND);
+            var result = service.apply(List.of(r), Map.of(), request("POST /f HTTP/1.1", List.of(), "tag=old&x=%7E"));
+            assertEquals("tag=old&x=%7E&tag=new", result.body());
+        }
+
+        @Test
+        void nonUrlencodedBodiesAreRefusedWithAProblem() {
+            InjectRule r = staticRule("r1", Target.REQUEST_FORM_FIELD, "csrf", "x", WriteStrategy.OVERWRITE);
+            String multipart = "--b\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\nold\r\n--b--\r\n";
+            var multi = request("POST /f HTTP/1.1", List.of("Content-Type: multipart/form-data; boundary=b"), multipart);
+            var result = service.apply(List.of(r), Map.of(), multi);
+            assertEquals(multipart, result.body());
+            assertEquals(1, result.problems().size(), result.diagnostics()::toString);
+            assertTrue(result.problems().getFirst().contains("multipart/form-data"), result.problems()::toString);
+            assertFalse(result.problems().getFirst().contains("boundary"), result.problems()::toString);
+            assertThrows(IllegalArgumentException.class, () -> service.applyRequired(List.of(r), Map.of(), multi));
+
+            var json = service.apply(List.of(r), Map.of(), request("POST /f HTTP/1.1", List.of(), "{\"csrf\":\"old\"}"));
+            assertEquals("{\"csrf\":\"old\"}", json.body());
+            assertEquals(1, json.problems().size(), json.diagnostics()::toString);
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -686,6 +756,54 @@ class InjectionServiceTest {
             var result = service.applyRequired(List.of(rule), Map.of(), request("POST /api HTTP/1.1", List.of(),
                     "{\"cifId\":\"old\",\"probe\":\"' OR 1=1 --\"}"));
             assertEquals("{\"cifId\":\"fresh\",\"probe\":\"' OR 1=1 --\"}", result.body());
+        }
+
+        @Test
+        void overwriteSplicesOnlyTheTargetValueKeepingFormattingEscapesAndDuplicates() {
+            String before = "{\n  \"a\" : \"x\\u003c\\/y\",\n  \"dup\": 1, \"dup\": 2,\n  \"n\": 1.0e2,\n  \"token\":\t\"old\"\n}";
+            var token = staticRule("t", Target.REQUEST_JSON_PATH, "token", "new\"v", WriteStrategy.OVERWRITE);
+            var dup = staticRule("d", Target.REQUEST_JSON_PATH, "$.dup", "7", WriteStrategy.OVERWRITE);
+            var result = service.apply(List.of(token, dup), Map.of(), request("POST /api HTTP/1.1", List.of(), before));
+            assertEquals(before.replace("\"old\"", "\"new\\\"v\"").replace("\"dup\": 2", "\"dup\": 7"), result.body());
+            assertEquals(List.of(), result.problems());
+        }
+
+        @Test
+        void queriesSpliceEveryMatchInPlace() {
+            String before = "[ {\"token\" : \"t1\", \"keep\": \"\\/\"},\n  {\"inner\": {\"token\": \"t2\"}} ]";
+            var rule = staticRule("q", Target.REQUEST_JSON_PATH, "$..token", "new", WriteStrategy.OVERWRITE);
+            var result = service.apply(List.of(rule), Map.of(), request("POST /api HTTP/1.1", List.of(), before));
+            assertEquals(before.replace("\"t1\"", "\"new\"").replace("\"t2\"", "\"new\""), result.body());
+        }
+
+        @Test
+        void newFieldsAreInsertedAfterTheLastMemberWithoutTouchingTheRest() {
+            var rule = staticRule("n", Target.REQUEST_JSON_PATH, "b.c", "v", WriteStrategy.OVERWRITE);
+            var result = service.apply(List.of(rule), Map.of(), request("POST /api HTTP/1.1", List.of(),
+                    "{\n  \"a\": \"\\/\",\n  \"x\": null\n}"));
+            assertEquals("{\n  \"a\": \"\\/\",\n  \"x\": null,\"b\":{\"c\":\"v\"}\n}", result.body());
+
+            var intoNull = staticRule("x", Target.REQUEST_JSON_PATH, "x.y", "1", WriteStrategy.OVERWRITE);
+            var empty = staticRule("e", Target.REQUEST_JSON_PATH, "o.k", "1", WriteStrategy.OVERWRITE);
+            var second = service.apply(List.of(intoNull, empty), Map.of(), request("POST /api HTTP/1.1", List.of(),
+                    "{ \"x\" : null, \"o\" : { } }"));
+            assertEquals("{ \"x\" : {\"y\":\"1\"}, \"o\" : {\"k\":\"1\" } }", second.body());
+        }
+
+        @Test
+        void overlappingQueryMatchesFallBackToReserialisingAndSaySo() {
+            var rule = staticRule("o", Target.REQUEST_JSON_PATH, "$..a", "v", WriteStrategy.OVERWRITE);
+            var result = service.apply(List.of(rule), Map.of(), request("POST /api HTTP/1.1", List.of(),
+                    "{ \"a\" : { \"a\" : 1 } }"));
+            assertEquals("{\"a\":\"v\"}", result.body());
+            assertTrue(result.diagnostics().getFirst().contains("reserialised"), result.diagnostics()::toString);
+        }
+
+        @Test
+        void castsStillFixTheWrittenTypeWhenSplicing() {
+            var outcome = new JsonBodyInjector().inject("{ \"id\" : \"1\",\n \"u\": \"\\u00e9\" }", "id", "42",
+                    WriteStrategy.OVERWRITE, "number");
+            assertEquals("{ \"id\" : 42,\n \"u\": \"\\u00e9\" }", outcome.body());
         }
     }
 

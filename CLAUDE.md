@@ -158,6 +158,11 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   the CRLFCRLF separator), RAW_BODY_APPEND, RAW_BODY_REPLACE. Regex replacements: STATIC/TEMPLATE
   use `$1` syntax; VARIABLE/INTERACTIVE values are inserted literally. Neither regex target is
   allowed for session-binding injections.
+- Injectors edit only the targeted value, never the rest of the bytes: FORM_FIELD edits the raw pair via
+  `QueryParameterInjector.injectPairs` (non-urlencoded body = skip problem, required mode throws); `CookieInjector` edits pairs in
+  place in whichever `Cookie` header holds them (new pair → first Cookie header); `JsonBodyInjector` splices the value into the
+  original text (new field after the object's last member) and reserialises only when a location has no place in the text
+  (overlapping query matches), saying so via `InjectionOutcome.note()` in the rule's diagnostic.
 - TOTP (`http.transform.Totp`, RFC 6238, Base32 or `otpauth://` URI): `totp[:D[:P[:ALG]]]` transform and
   `{{totp:key}}` placeholders (InjectValueTemplate, ManualRequestTemplate, access VariableResolver,
   SessionManager) compute the code at send time. `ValueTransformService.sendTimeOnlyError` keeps `totp`

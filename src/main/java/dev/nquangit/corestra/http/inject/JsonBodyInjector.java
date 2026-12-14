@@ -14,7 +14,10 @@ import dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -27,6 +30,11 @@ import java.util.Objects;
  * <p>{@link WriteStrategy#OVERWRITE} always writes the value; {@link WriteStrategy#APPEND}
  * and {@link WriteStrategy#SKIP_IF_PRESENT} both skip writing when the target field already
  * contains a non-null, non-missing value.
+ *
+ * <p>The new value is spliced into the original text at the matched node, so formatting, escapes and
+ * duplicate keys elsewhere in the body are kept. A new field goes after the last member of its object.
+ * If a location cannot be found in the text, the body is reserialised and the outcome's
+ * {@link InjectionOutcome#note()} says so.
  *
  * <p>Failures (invalid JSON, non-object intermediate node) are reported via a returned
  * {@link InjectionOutcome} rather than by throwing exceptions.
@@ -89,7 +97,7 @@ public final class JsonBodyInjector {
 
         List<PathStep> steps = parsePath(jsonPath);
         if (steps == null && JsonPathSelector.isQuery(jsonPath)) {
-            return injectQuery(root, jsonPath, value, strategy, cast);
+            return injectQuery(body, root, jsonPath, value, strategy, cast);
         }
         if (steps == null) {
             return InjectionOutcome.failure("Invalid JSON path '" + jsonPath + "'");
@@ -100,6 +108,8 @@ public final class JsonBodyInjector {
         }
 
         JsonNode current = root;
+        List<Object> currentPath = new ArrayList<>();
+        Edit first = null; // the outermost node this rule changes or creates
         for (int i = 0; i < steps.size() - 1; i++) {
             PathStep step = steps.get(i).resolve(current);
             PathStep nextStep = steps.get(i + 1);
@@ -109,6 +119,7 @@ public final class JsonBodyInjector {
                             + step.index());
                 }
                 current = array.get(step.index());
+                currentPath.add(step.index());
                 continue;
             }
             if (!(current instanceof ObjectNode object)) {
@@ -117,6 +128,7 @@ public final class JsonBodyInjector {
             }
             JsonNode child = object.get(step.field());
             if ((child == null || child.isNull()) && !nextStep.isIndex()) {
+                if (first == null) first = new Edit(List.copyOf(currentPath), object, step.field(), child == null);
                 ObjectNode newNode = mapper.createObjectNode();
                 object.set(step.field(), newNode);
                 current = newNode;
@@ -126,6 +138,7 @@ public final class JsonBodyInjector {
                 return InjectionOutcome.failure(
                         "Cannot traverse path '" + jsonPath + "': node at '" + step.field() + "' is not an object");
             }
+            currentPath.add(step.field());
         }
 
         PathStep leaf = steps.getLast().resolve(current);
@@ -161,19 +174,18 @@ public final class JsonBodyInjector {
         } else {
             ((ObjectNode) current).set(leaf.field(), replacement);
         }
-
-        try {
-            return InjectionOutcome.success(mapper.writeValueAsString(root));
-        } catch (Exception e) {
-            return InjectionOutcome.failure("Failed to serialise mutated JSON: " + e.getMessage());
+        if (first == null) {
+            first = new Edit(List.copyOf(currentPath), current, leaf.isIndex() ? leaf.index() : leaf.field(),
+                    existing == null);
         }
+        return splice(body, root, List.of(first));
     }
 
     /**
      * Writes every existing node a JSONPath query ({@code $..token}, filters, {@code ['a.b']})
      * selects. Queries never create fields: no match is a failure.
      */
-    private InjectionOutcome injectQuery(JsonNode root, String jsonPath, String value, WriteStrategy strategy, String cast) {
+    private InjectionOutcome injectQuery(String body, JsonNode root, String jsonPath, String value, WriteStrategy strategy, String cast) {
         if (JsonPathSelector.validate(jsonPath).isPresent()) {
             return InjectionOutcome.failure("Invalid JSON path '" + jsonPath + "'");
         }
@@ -182,7 +194,9 @@ public final class JsonBodyInjector {
         if (locations.isEmpty()) {
             return InjectionOutcome.failure("JSON path '" + jsonPath + "' matched no existing value");
         }
-        int written = 0;
+        Map<JsonNode, List<Object>> paths = new IdentityHashMap<>();
+        treePaths(root, new ArrayList<>(), paths);
+        List<Edit> edits = new ArrayList<>();
         for (JsonPathSelector.Location location : locations) {
             JsonNode existing = location.field() == null ? location.parent().get(location.index())
                     : location.parent().get(location.field());
@@ -190,22 +204,164 @@ public final class JsonBodyInjector {
                 continue;
             }
             JsonNode replacement;
-        try {
-            replacement = cast == null ? typedValue(existing, value) : castValue(cast, value);
-        } catch (JsonProcessingException | NumberFormatException e) {
-            return InjectionOutcome.failure("Value is not valid for cast '" + cast + "'");
-        }
+            try {
+                replacement = cast == null ? typedValue(existing, value) : castValue(cast, value);
+            } catch (JsonProcessingException | NumberFormatException e) {
+                return InjectionOutcome.failure("Value is not valid for cast '" + cast + "'");
+            }
             if (location.field() == null) ((ArrayNode) location.parent()).set(location.index(), replacement);
             else ((ObjectNode) location.parent()).set(location.field(), replacement);
-            written++;
+            List<Object> parentPath = paths.get(location.parent());
+            edits.add(new Edit(parentPath, location.parent(),
+                    location.field() == null ? (Object) location.index() : location.field(), false));
         }
-        if (written == 0) {
+        if (edits.isEmpty()) {
             return InjectionOutcome.skipped("Path '" + jsonPath + "' already has a value; skipped (" + strategy + " strategy)");
         }
+        return splice(body, root, edits);
+    }
+
+    /**
+     * One change: replace the value at {@code parentPath + key}, or insert {@code key} into the object at
+     * {@code parentPath}. {@code parent} is the (already mutated) container holding the new node.
+     */
+    private record Edit(List<Object> parentPath, JsonNode parent, Object key, boolean insert) { }
+
+    /** Writes each edit into the original text; reserialises the tree only when an edit has no place in the text. */
+    private InjectionOutcome splice(String body, JsonNode root, List<Edit> edits) {
         try {
-            return InjectionOutcome.success(mapper.writeValueAsString(root));
-        } catch (Exception e) {
-            return InjectionOutcome.failure("Failed to serialise mutated JSON: " + e.getMessage());
+            Map<List<Object>, int[]> spans = JsonSpans.index(body, mapper);
+            List<int[]> ranges = new ArrayList<>(); // start, end, edit index
+            List<String> texts = new ArrayList<>();
+            for (Edit edit : edits) {
+                JsonNode node = edit.key() instanceof Integer index ? edit.parent().get(index)
+                        : edit.parent().get((String) edit.key());
+                String text = mapper.writeValueAsString(node);
+                int[] span;
+                if (edit.parentPath() == null) {
+                    span = null;
+                } else if (edit.insert()) {
+                    span = spans.get(edit.parentPath());
+                    if (span != null) {
+                        int at = span[1] - 1; // the object's closing brace
+                        while (at > span[0] && Character.isWhitespace(body.charAt(at - 1))) at--;
+                        boolean empty = body.charAt(at - 1) == '{';
+                        text = (empty ? "" : ",") + mapper.writeValueAsString(edit.key()) + ":" + text;
+                        span = new int[] {at, at};
+                    }
+                } else {
+                    List<Object> path = new ArrayList<>(edit.parentPath());
+                    path.add(edit.key());
+                    span = spans.get(path);
+                }
+                if (span == null) return reserialised(root, "location not found in the original text");
+                ranges.add(new int[] {span[0], span[1], texts.size()});
+                texts.add(text);
+            }
+            ranges.sort((a, b) -> Integer.compare(b[0], a[0]));
+            StringBuilder out = new StringBuilder(body);
+            int limit = Integer.MAX_VALUE;
+            for (int[] range : ranges) {
+                if (range[1] > limit) return reserialised(root, "matches overlap");
+                out.replace(range[0], range[1], texts.get(range[2]));
+                limit = range[0];
+            }
+            return InjectionOutcome.success(out.toString());
+        } catch (JsonProcessingException e) {
+            return InjectionOutcome.failure("Failed to serialise mutated JSON: " + e.getOriginalMessage());
+        }
+    }
+
+    private InjectionOutcome reserialised(JsonNode root, String reason) throws JsonProcessingException {
+        return InjectionOutcome.success(mapper.writeValueAsString(root),
+                "body reserialised (" + reason + "): formatting and escapes outside the value may have changed");
+    }
+
+    /** Records the path of every container node, by identity, so query locations can be found in the text. */
+    private static void treePaths(JsonNode node, List<Object> path, Map<JsonNode, List<Object>> out) {
+        if (!node.isContainerNode()) return;
+        out.put(node, List.copyOf(path));
+        if (node instanceof ArrayNode array) {
+            for (int index = 0; index < array.size(); index++) {
+                path.add(index);
+                treePaths(array.get(index), path, out);
+                path.removeLast();
+            }
+        } else {
+            for (var entry : node.properties()) {
+                path.add(entry.getKey());
+                treePaths(entry.getValue(), path, out);
+                path.removeLast();
+            }
+        }
+    }
+
+    /**
+     * Character spans {@code [start, end)} of every value in a JSON text Jackson already accepted, keyed by path
+     * (field name or array index). A duplicate key maps to its last occurrence, the one Jackson keeps.
+     */
+    private static final class JsonSpans {
+        private final String text;
+        private final ObjectMapper mapper;
+        private final Map<List<Object>, int[]> spans = new HashMap<>();
+        private int pos;
+
+        private JsonSpans(String text, ObjectMapper mapper) {
+            this.text = text;
+            this.mapper = mapper;
+        }
+
+        static Map<List<Object>, int[]> index(String text, ObjectMapper mapper) throws JsonProcessingException {
+            JsonSpans scanner = new JsonSpans(text, mapper);
+            scanner.value(new ArrayList<>());
+            return scanner.spans;
+        }
+
+        private void value(List<Object> path) throws JsonProcessingException {
+            whitespace();
+            int start = pos;
+            char c = text.charAt(pos);
+            if (c == '{' || c == '[') {
+                pos++;
+                whitespace();
+                if (text.charAt(pos) == (c == '{' ? '}' : ']')) {
+                    pos++;
+                } else {
+                    for (int index = 0; ; index++) {
+                        if (c == '{') {
+                            whitespace();
+                            int nameStart = pos;
+                            skipString();
+                            String raw = text.substring(nameStart, pos);
+                            path.add(raw.indexOf('\\') < 0 ? raw.substring(1, raw.length() - 1)
+                                    : mapper.readValue(raw, String.class));
+                            whitespace();
+                            pos++; // ':'
+                        } else {
+                            path.add(index);
+                        }
+                        value(path);
+                        path.removeLast();
+                        whitespace();
+                        if (text.charAt(pos++) != ',') break;
+                    }
+                }
+            } else if (c == '"') {
+                skipString();
+            } else {
+                while (pos < text.length() && "{}[],: \t\r\n".indexOf(text.charAt(pos)) < 0) pos++;
+            }
+            spans.put(List.copyOf(path), new int[] {start, pos});
+        }
+
+        private void skipString() {
+            pos++;
+            while (text.charAt(pos) != '"') pos += text.charAt(pos) == '\\' ? 2 : 1;
+            pos++;
+        }
+
+        private void whitespace() {
+            while (pos < text.length() && " \t\r\n".indexOf(text.charAt(pos)) >= 0) pos++;
         }
     }
 
@@ -353,12 +509,14 @@ public final class JsonBodyInjector {
         private final String message;
         private final boolean succeeded;
         private final boolean skipped;
+        private final String note;
 
-        private InjectionOutcome(String body, String message, boolean succeeded, boolean skipped) {
+        private InjectionOutcome(String body, String message, boolean succeeded, boolean skipped, String note) {
             this.body = body;
             this.message = message;
             this.succeeded = succeeded;
             this.skipped = skipped;
+            this.note = note;
         }
 
         /**
@@ -368,7 +526,17 @@ public final class JsonBodyInjector {
          * @return a successful {@code InjectionOutcome}
          */
         public static InjectionOutcome success(String mutatedBody) {
-            return new InjectionOutcome(mutatedBody, null, true, false);
+            return new InjectionOutcome(mutatedBody, null, true, false, null);
+        }
+
+        /** A successful outcome whose body was reserialised instead of spliced; {@code note} says why. */
+        static InjectionOutcome success(String mutatedBody, String note) {
+            return new InjectionOutcome(mutatedBody, null, true, false, note);
+        }
+
+        /** Why the body was reserialised instead of spliced, or {@code null} when only the value changed. */
+        public String note() {
+            return note;
         }
 
         /**
@@ -378,7 +546,7 @@ public final class JsonBodyInjector {
          * @return a skipped {@code InjectionOutcome} (treated as success for the body value)
          */
         public static InjectionOutcome skipped(String reason) {
-            return new InjectionOutcome(null, reason, false, true);
+            return new InjectionOutcome(null, reason, false, true, null);
         }
 
         /**
@@ -388,7 +556,7 @@ public final class JsonBodyInjector {
          * @return a failed {@code InjectionOutcome}
          */
         public static InjectionOutcome failure(String reason) {
-            return new InjectionOutcome(null, reason, false, false);
+            return new InjectionOutcome(null, reason, false, false, null);
         }
 
         /**

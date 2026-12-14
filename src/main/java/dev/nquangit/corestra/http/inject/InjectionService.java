@@ -10,13 +10,9 @@ import dev.nquangit.corestra.http.transform.DynamicValues;
 
 import dev.nquangit.corestra.interaction.InteractiveInputPrompt;
 import dev.nquangit.corestra.interaction.InteractionAbortedException;
-import java.net.URLDecoder;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.stream.Stream;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -193,16 +189,15 @@ public final class InjectionService {
                     case REQUEST_QUERY_PARAMETER -> {
                         requestLine = injectQueryParam(requestLine, rule.targetSelector(), value, rule.writeStrategy(), rule.name(), diagnostics);
                     }
-                    case REQUEST_FORM_FIELD -> {
-                        body = injectFormField(body, rule.targetSelector(), value, rule.writeStrategy(), rule.name(), diagnostics);
-                    }
+                    case REQUEST_FORM_FIELD -> body = injectFormField(body, headers, rule, value, mandatory, diagnostics);
                     case REQUEST_JSON_PATH -> {
                         JsonBodyInjector.InjectionOutcome outcome =
                                 jsonBodyInjector.inject(body, rule.targetSelector(), value, rule.writeStrategy(),
                                         JsonCast.of(transforms).orElse(null));
                         if (outcome.succeeded()) {
                             body = outcome.body();
-                            diagnostics.add("Rule '" + rule.name() + "': injected JSON path '" + rule.targetSelector() + "'");
+                            diagnostics.add("Rule '" + rule.name() + "': injected JSON path '" + rule.targetSelector() + "'"
+                                    + (outcome.note() == null ? "" : " — " + outcome.note()));
                         } else if (outcome.skipped()) {
                             diagnostics.add("Rule '" + rule.name() + "': " + outcome.message());
                         } else {
@@ -410,70 +405,50 @@ public final class InjectionService {
         return newRequestLine;
     }
 
-    private String decode(String s) {
-        return URLDecoder.decode(s, StandardCharsets.UTF_8);
-    }
-
-    private String encode(String s) {
-        return URLEncoder.encode(s, StandardCharsets.UTF_8);
-    }
-
     // -----------------------------------------------------------------------
     // Form-field injection
     // -----------------------------------------------------------------------
 
     /**
-     * Injects a form field into a {@code application/x-www-form-urlencoded} body.
+     * Edits the named pair of an {@code application/x-www-form-urlencoded} body in its raw text, keeping every other
+     * byte (duplicates, escapes, bare flags). Other bodies are refused, so a multipart or JSON body is never rewritten.
+     *
+     * @throws IllegalArgumentException when a mandatory rule meets a body that is not urlencoded
      */
-    private String injectFormField(
-            String body,
-            String fieldName,
-            String value,
-            WriteStrategy strategy,
-            String ruleName,
-            List<String> diagnostics) {
-
-        Map<String, String> fields = parseFormBody(body);
-        boolean present = fields.containsKey(fieldName);
-
-        if (strategy == WriteStrategy.SKIP_IF_PRESENT && present) {
-            diagnostics.add("Rule '" + ruleName + "': skipped form field '" + fieldName + "' — already present (SKIP_IF_PRESENT strategy)");
+    private String injectFormField(String body, List<String> headers, InjectRule rule, String value, boolean mandatory,
+                                   List<String> diagnostics) {
+        String fieldName = rule.targetSelector();
+        String notForm = notUrlencodedReason(headers, body);
+        if (notForm != null) {
+            String message = "Rule '" + rule.name() + "': skipped form field '" + fieldName + "' — " + notForm;
+            if (mandatory) throw new IllegalArgumentException(message);
+            diagnostics.add(message);
             return body;
         }
-
-        if (strategy == WriteStrategy.APPEND || strategy == WriteStrategy.OVERWRITE || !present) {
-            fields.put(fieldName, value);
+        QueryParameterInjector.InjectionOutcome outcome =
+                queryParameterInjector.injectPairs(body, fieldName, value, rule.writeStrategy());
+        if (outcome.skipped()) {
+            diagnostics.add("Rule '" + rule.name() + "': skipped form field '" + fieldName + "' — already present (SKIP_IF_PRESENT strategy)");
+            return body;
         }
-
-        diagnostics.add("Rule '" + ruleName + "': injected form field '" + fieldName + "'");
-        return buildFormBody(fields);
+        diagnostics.add("Rule '" + rule.name() + "': injected form field '" + fieldName + "'");
+        return outcome.target();
     }
 
-    private Map<String, String> parseFormBody(String body) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        if (body == null || body.isBlank()) {
-            return fields;
-        }
-        for (String pair : body.split("&")) {
-            int eq = pair.indexOf('=');
-            if (eq < 0) {
-                fields.put(decode(pair), "");
-            } else {
-                fields.put(decode(pair.substring(0, eq)), decode(pair.substring(eq + 1)));
+    /** Why {@code body} is not an urlencoded form, or null when it is (or is empty). Never echoes the body. */
+    private static String notUrlencodedReason(List<String> headers, String body) {
+        for (String header : headers) {
+            int colon = header.indexOf(':');
+            if (colon > 0 && header.substring(0, colon).strip().equalsIgnoreCase("Content-Type")) {
+                String type = header.substring(colon + 1).split(";", 2)[0].strip();
+                return type.equalsIgnoreCase("application/x-www-form-urlencoded") || type.isEmpty() ? null
+                        : "body is " + type + ", not application/x-www-form-urlencoded";
             }
         }
-        return fields;
-    }
-
-    private String buildFormBody(Map<String, String> fields) {
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> entry : fields.entrySet()) {
-            if (!sb.isEmpty()) {
-                sb.append('&');
-            }
-            sb.append(encode(entry.getKey())).append('=').append(encode(entry.getValue()));
-        }
-        return sb.toString();
+        String text = body.strip();
+        // shortcut: without a Content-Type only obvious JSON/XML/multipart bodies are recognised.
+        return text.isEmpty() || (text.indexOf('\n') < 0 && "{[<".indexOf(text.charAt(0)) < 0) ? null
+                : "body is not application/x-www-form-urlencoded";
     }
 
     // -----------------------------------------------------------------------
