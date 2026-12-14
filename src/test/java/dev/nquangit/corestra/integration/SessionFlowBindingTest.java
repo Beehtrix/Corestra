@@ -481,7 +481,8 @@ class SessionFlowBindingTest {
             case "hasHeader" -> headers.stream().anyMatch(h -> h.name().equalsIgnoreCase((String)a[0]));
             case "withMethod" -> request(id, host, port, secure, path, headers, body);
             case "withPath" -> request(id, host, port, secure, (String)a[0], headers, body);
-            case "withRemovedHeaders" -> request(id, host, port, secure, path, List.of(), body);
+            case "withRemovedHeaders" -> request(id, host, port, secure, path, headers.stream().filter(h -> ((List<?>) a[0]).stream().noneMatch(x -> x == h)).toList(), body);
+            case "withUpdatedHeader" -> request(id, host, port, secure, path, headers.stream().map(h -> h.name().equalsIgnoreCase((String) a[0]) ? header((String) a[0], (String) a[1]) : h).toList(), body);
             case "withAddedHeaders" -> {
                 List<HttpHeader> updated = new ArrayList<>(headers); updated.addAll((List<HttpHeader>)a[0]);
                 yield request(id, host, port, secure, path, updated, body);

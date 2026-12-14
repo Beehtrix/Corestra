@@ -517,7 +517,8 @@ class CorestraSessionHttpHandlerTest {
             }
             case "withMethod" -> request(id, path, headers);
             case "withPath" -> request(id, (String) a[0], headers);
-            case "withRemovedHeaders" -> request(id, path, List.of());
+            case "withRemovedHeaders" -> request(id, path, headers.stream().filter(h -> ((List<?>) a[0]).stream().noneMatch(x -> x == h)).toList());
+            case "withUpdatedHeader" -> request(id, path, headers.stream().map(h -> h.name().equalsIgnoreCase((String) a[0]) ? header((String) a[0], (String) a[1]) : h).toList());
             case "withAddedHeaders" -> {
                 List<HttpHeader> combined = new ArrayList<>(headers);
                 @SuppressWarnings("unchecked") List<HttpHeader> added = (List<HttpHeader>) a[0];

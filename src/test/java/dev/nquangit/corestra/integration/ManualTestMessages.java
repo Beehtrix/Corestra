@@ -43,7 +43,8 @@ public final class ManualTestMessages {
                 String changed=(String)a[0];List<HttpHeader> updated=new ArrayList<>(headers.stream().filter(h->!h.name().equalsIgnoreCase("Content-Length")).toList());
                 updated.add(header("Content-Length",Integer.toString(changed.getBytes(StandardCharsets.UTF_8).length)));yield request(service,method,path,updated,changed);
             }
-            case "withRemovedHeaders" -> request(service,method,path,List.of(),body);
+            case "withRemovedHeaders" -> request(service,method,path,headers.stream().filter(h -> ((List<?>) a[0]).stream().noneMatch(x -> x == h)).toList(),body);
+            case "withUpdatedHeader" -> request(service,method,path,headers.stream().map(h -> h.name().equalsIgnoreCase((String) a[0]) ? header((String) a[0], (String) a[1]) : h).toList(),body);
             case "withAddedHeaders" -> { List<HttpHeader> updated=new ArrayList<>(headers);updated.addAll((List<HttpHeader>)a[0]);yield request(service,method,path,updated,body); }
             case "withAddedHeader" -> { List<HttpHeader> updated=new ArrayList<>(headers);updated.add(a.length == 2 ? header((String)a[0], (String)a[1]) : (HttpHeader)a[0]);yield request(service,method,path,updated,body); }
             case "withRemovedHeader" -> request(service,method,path,headers.stream().filter(h->!h.name().equalsIgnoreCase((String)a[0])).toList(),body);

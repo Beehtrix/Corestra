@@ -138,6 +138,9 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   (`AuthRuleEvaluator`, `TargetAuthFailureDetector`), Access evaluation/post-checks, Global Retry, `jsonPath` transform,
   Watch collections, Manual ignore rules (`ManualIgnoreRules.select` → per-body `Selected`), Auto Trigger
   `MatchType.JSON_PATH`, Session scope `SessionCriterionType.JSON_PATH`. Don't add another JSON path walker.
+- `integration.HttpRequestMutationAdapter` edits only header names whose values changed (never remove-all/re-add:
+  that also re-added Host, which Burp maps to `:authority` on HTTP/2). Test fakes must honour `withRemovedHeaders(list)`
+  and `withUpdatedHeader`.
 - `HttpMessageSnapshot.regexInput(source)` is the single source of truth for the text a regex
   searches; `ExtractionService` and `RegexSuggestionService` must both use it.
 - Build snapshots from Montoya messages with `integration.HttpMessageSnapshots` so every path
@@ -296,8 +299,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Message/confirm/input dialogs: `ui.component.MessageDialogs.show*` (same signatures as `JOptionPane.show*`), never
   `JOptionPane.show*` directly: long text (URLs, step names) wraps/scrolls and inputs have a bounded width, so buttons stay
   on screen. Menu items built from names are clipped with `ChooserPopup.clip` (full text in the tooltip).
-- Burp's `applyThemeToComponent` replaces every JList/JComboBox renderer with its own; `ThemeCoordinator.applyTheme` guards
-  renderers Corestra set (restored when a `burp.*` class replaces them). Custom renderers need no extra work.
+- Burp's `applyThemeToComponent` (now and on every theme change) replaces JList/JComboBox renderers, makes JLists
+  unfocusable, resets JTextArea fonts and JTable row heights. `ThemeCoordinator.keepCorestraUi` (run by `applyTheme`, also
+  for components added later) undoes those changes when Burp's code made them over a Corestra value; nothing extra to do.
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
 - Use Burp-native editors, `StyledButton.primary/success/danger/neutral`, `UiTheme.pick(light, dark)`.
 - Network work off the EDT (`SwingWorker`); no business logic in Swing listeners.
