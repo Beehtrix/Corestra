@@ -754,47 +754,92 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     /**
-     * Profile name plus its bind note in an accent colour ("→ Alice") or "(no user)". Painted by hand in one
-     * component: two laid-out labels depended on Swing re-validating a renderer, and in Burp the note never showed.
-     * The note is drawn right-aligned first; the name gets the remaining width and is clipped with "…".
+     * One profile row: a state dot (green on, blue on only through a bind, hollow grey off), the name (grey when off)
+     * and a chip right after it: "→ Alice" (amber, uses Alice's session) or "no user". A bind target gets no chip. Painted by hand in one component, laid out left to right from the visible width: in Burp the cell
+     * can be wider than the viewport, so anything right-aligned to the cell never showed.
      */
     final class ProfileCellRenderer extends JComponent implements ListCellRenderer<SessionProfile> {
         private static final int PAD = 4;
+        private static final int DOT = 8;
+        private static final int GAP = 6;
+        private static final int CHIP_PAD = 5;
+
+        enum State { ON, ON_VIA_BIND, OFF }
+
         private String nameText = "";
-        private String noteText = "";
+        private String chipText = "";
+        private State state = State.ON;
         private Color nameColor = Color.BLACK;
-        private Color noteColor = Color.GRAY;
+        private Color chipForeground = Color.GRAY;
+        private Color chipBackground = Color.LIGHT_GRAY;
         private Color background = Color.WHITE;
-        private java.awt.Font noteFont;
+        private java.awt.Font chipFont;
+        private int visibleWidth = Integer.MAX_VALUE;
 
         @Override
         public java.awt.Component getListCellRendererComponent(JList<? extends SessionProfile> list,
                 SessionProfile profile, int index, boolean isSelected, boolean cellHasFocus) {
-            String bindNoteText = profile == null ? "" : sessionManager.bindingNote(profile.id());
-            nameText = profile == null ? "" : profile.toString();
-            noteText = !bindNoteText.isEmpty() ? bindNoteText
-                    : profile != null && profile.idleLinked() ? "(no user)" : "";
+            nameText = profile == null ? "" : profile.name();
+            String target = profile == null ? "" : sessionManager.boundTarget(profile.id()).map(SessionProfile::name).orElse("");
+            state = profile == null || profile.enabled() ? State.ON
+                    : sessionManager.effectivelyEnabled(profile) ? State.ON_VIA_BIND : State.OFF;
+            if (!target.isEmpty()) {
+                chipText = "→ " + target;
+                chipForeground = UiTheme.pick(new Color(0x9A5200), new Color(0xF0A030));
+                chipBackground = UiTheme.pick(new Color(0xFFE9C7), new Color(0x4A3410));
+            } else if (profile != null && profile.idleLinked()) {
+                chipText = "no user";
+                chipForeground = UiTheme.pick(new Color(0x6E747C), new Color(0x9AA0A8));
+                chipBackground = UiTheme.pick(new Color(0xEDEEF0), new Color(0x3A3D41));
+            } else {
+                chipText = "";
+            }
             background = isSelected ? list.getSelectionBackground() : list.getBackground();
-            nameColor = isSelected ? list.getSelectionForeground() : list.getForeground();
-            noteColor = !bindNoteText.isEmpty() ? UiTheme.pick(new Color(0xB25E00), new Color(0xF0A030))
-                    : isSelected ? list.getSelectionForeground() : UiTheme.pick(Color.GRAY, new Color(0x9AA0A8));
+            nameColor = isSelected ? list.getSelectionForeground()
+                    : state == State.OFF ? UiTheme.pick(new Color(0x8A9099), new Color(0x7A8088)) : list.getForeground();
             setFont(list.getFont());
-            noteFont = list.getFont().deriveFont(java.awt.Font.BOLD);
-            setToolTipText(profile == null ? null : text());
+            chipFont = list.getFont().deriveFont(java.awt.Font.BOLD, list.getFont().getSize2D() - 1f);
+            int visible = list.getVisibleRect().width;
+            visibleWidth = visible > 0 ? visible : Integer.MAX_VALUE;
+            setToolTipText(profile == null ? null : tooltip());
             return this;
         }
 
-        /** Name and note as shown, e.g. "General  → Alice". */
+        /** Row as text, e.g. "General  → Alice" or "[off] Bob"; the dot is "[off] " when off. */
         String text() {
-            return noteText.isEmpty() ? nameText : nameText + "  " + noteText;
+            String name = (state == State.OFF ? "[off] " : "") + nameText;
+            return chipText.isEmpty() ? name : name + "  " + chipText;
+        }
+
+        State state() {
+            return state;
+        }
+
+        private String tooltip() {
+            String status = switch (state) {
+                case ON -> "On";
+                case ON_VIA_BIND -> "Off, but on while another profile uses its session";
+                case OFF -> "Off";
+            };
+            String bind = chipText.startsWith("→ ") ? ". Requests in its scope use " + chipText.substring(2) + "'s session"
+                    : chipText.isEmpty() ? "" : ". No Auth Profile: does nothing until bound";
+            return nameText + " — " + status + bind + ".";
+        }
+
+        private Color dotColor() {
+            return switch (state) {
+                case ON -> UiTheme.pick(new Color(0x2E9E44), new Color(0x4CC264));
+                case ON_VIA_BIND -> UiTheme.pick(new Color(0x2F6FD0), new Color(0x6AA6FF));
+                case OFF -> UiTheme.pick(new Color(0x9AA0A8), new Color(0x6E747C));
+            };
         }
 
         @Override
         public Dimension getPreferredSize() {
             java.awt.FontMetrics name = getFontMetrics(getFont());
-            int width = PAD * 2 + name.stringWidth(nameText);
-            if (!noteText.isEmpty()) width += getFontMetrics(noteFont).stringWidth("  " + noteText);
-            return new Dimension(width, name.getHeight() + 2);
+            int width = PAD * 2 + DOT + GAP + name.stringWidth(nameText);
+            if (!chipText.isEmpty()) width += GAP + CHIP_PAD * 2 + getFontMetrics(chipFont).stringWidth(chipText);
+            return new Dimension(width, name.getHeight() + 4);
         }
 
         @Override
@@ -803,21 +848,48 @@ public final class SessionHandlerPanel extends JPanel {
             try {
                 g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
                         java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
                 g.setColor(background);
                 g.fillRect(0, 0, getWidth(), getHeight());
-                int right = getWidth() - PAD;
-                if (!noteText.isEmpty()) {
-                    java.awt.FontMetrics metrics = g.getFontMetrics(noteFont);
-                    int noteWidth = metrics.stringWidth(noteText);
-                    g.setFont(noteFont);
-                    g.setColor(noteColor);
-                    g.drawString(noteText, Math.max(PAD, right - noteWidth), baseline(metrics));
-                    right = Math.max(PAD, right - noteWidth - metrics.stringWidth("  "));
+                int limit = Math.min(getWidth(), visibleWidth) - PAD;
+
+                int dotY = (getHeight() - DOT) / 2;
+                g.setColor(dotColor());
+                if (state == State.OFF) {
+                    g.setStroke(new java.awt.BasicStroke(1.5f));
+                    g.drawOval(PAD, dotY, DOT - 1, DOT - 1);
+                } else {
+                    g.fillOval(PAD, dotY, DOT, DOT);
                 }
-                java.awt.FontMetrics metrics = g.getFontMetrics(getFont());
+                int x = PAD + DOT + GAP;
+
+                java.awt.FontMetrics nameMetrics = g.getFontMetrics(getFont());
+                java.awt.FontMetrics chipMetrics = g.getFontMetrics(chipFont);
+                int room = Math.max(0, limit - x);
+                int chipWidth = chipText.isEmpty() ? 0 : chipMetrics.stringWidth(chipText) + CHIP_PAD * 2 + GAP;
+                int nameWidth = nameMetrics.stringWidth(nameText);
+                // Too wide: the chip keeps at least half the room, the name gets the rest; both clip with "…".
+                if (nameWidth + chipWidth > room && chipWidth > 0) {
+                    chipWidth = Math.min(chipWidth, Math.max(room / 2, room - nameWidth));
+                }
+                String name = clip(nameText, nameMetrics, room - chipWidth);
                 g.setFont(getFont());
                 g.setColor(nameColor);
-                g.drawString(clip(nameText, metrics, right - PAD), PAD, baseline(metrics));
+                g.drawString(name, x, baseline(nameMetrics));
+                x += nameMetrics.stringWidth(name);
+
+                if (chipWidth > GAP + CHIP_PAD * 2) {
+                    String chip = clip(chipText, chipMetrics, chipWidth - GAP - CHIP_PAD * 2);
+                    int chipX = x + GAP;
+                    int chipW = chipMetrics.stringWidth(chip) + CHIP_PAD * 2;
+                    int chipH = chipMetrics.getHeight();
+                    int chipY = (getHeight() - chipH) / 2;
+                    g.setColor(chipBackground);
+                    g.fillRoundRect(chipX, chipY, chipW, chipH, chipH, chipH);
+                    g.setFont(chipFont);
+                    g.setColor(chipForeground);
+                    g.drawString(chip, chipX + CHIP_PAD, baseline(chipMetrics));
+                }
             } finally {
                 g.dispose();
             }

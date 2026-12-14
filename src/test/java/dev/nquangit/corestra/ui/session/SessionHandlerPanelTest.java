@@ -388,13 +388,13 @@ class SessionHandlerPanelTest {
         JList<SessionProfile> profileList = field(panel, "profileList", JList.class);
         JComboBox<?> bind = field(panel, "bindCombo", JComboBox.class);
 
-        assertEquals("General  (no user)", cellText(profileList, 0));
+        assertEquals("General  no user", cellText(profileList, 0));
         assertEquals("None — no user", bind.getItemAt(0).toString());
         runOnEdt(() -> bind.setSelectedIndex(1));
         assertEquals("alice", manager.boundTarget(SessionProfile.GENERAL_ID).orElseThrow().id());
         runOnEdt(() -> { });
         assertEquals("General  → Alice", cellText(profileList, 0));
-        assertEquals("[off] Alice", cellText(profileList, 1));
+        assertEquals("Alice", cellText(profileList, 1)); // off, but on through the bind: no chip, no [off]
 
         JButton reset = field(panel, "resetBindButton", JButton.class);
         runOnEdt(reset::doClick);
@@ -419,7 +419,8 @@ class SessionHandlerPanelTest {
         runOnEdt(() -> { });
         StringBuilder out = new StringBuilder();
         runOnEdt(() -> {
-            for (int width : new int[]{270, 120}) for (boolean selected : new boolean[]{false, true}) {
+            // 2000: in Burp the cell can be far wider than the viewport; only the first 200 px are checked.
+            for (int width : new int[]{270, 120, 2000}) for (boolean selected : new boolean[]{false, true}) {
                 java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(width, 28,
                         java.awt.image.BufferedImage.TYPE_INT_RGB);
                 java.awt.Component cell = profileList.getCellRenderer().getListCellRendererComponent(
@@ -429,7 +430,7 @@ class SessionHandlerPanelTest {
                 cell.paint(g);
                 g.dispose();
                 int accent = 0;
-                for (int x = 0; x < width; x++) for (int y = 0; y < 28; y++) {
+                for (int x = 0; x < Math.min(width, 200); x++) for (int y = 0; y < 28; y++) {
                     java.awt.Color c = new java.awt.Color(image.getRGB(x, y));
                     if (c.getRed() > 140 && c.getGreen() > 50 && c.getGreen() < 190 && c.getBlue() < 90) accent++;
                 }
