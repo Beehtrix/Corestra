@@ -31,6 +31,10 @@ Thao tác (chuột phải trên bảng):
 Cột **On** bật/tắt rule. Tab **Rules** của từng step có dòng chỉ đọc "From Flow settings: …" liệt
 kê rule chung đang áp cho step đó.
 
+## Tab "Target"
+
+Đổi nơi kết nối, header Host và SNI cho các step khớp host, xem [Target rules](TARGET_RULES.md).
+
 ## Tab "Default variables"
 
 Bảng `key = value`, sửa trực tiếp trong ô, là giá trị ban đầu của mỗi lần chạy. Thứ tự ưu tiên:

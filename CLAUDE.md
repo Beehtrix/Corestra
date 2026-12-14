@@ -118,6 +118,10 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   `StepListPanel` (outside `listContainer`, so component index == step index), `FlowWorkspaceController.selectFlowSettings()`
   (then `selectedStep()` is null), `ui.flowise.FlowSettingsPanel.withStepDetail` swaps the detail area.
   `InjectRule.Target.REQUEST_REMOVE_HEADER` removes headers by name (no value; refused for session binding).
+- Target rules (`flow.TargetRule`, Flow settings tab Target + step tab Target, step wins): connect origin/URL, Host, SNI rendered
+  at send time (`{{var}}`, pipes, `$1` of a `re:` match) in `StepExecutor` before inject rules; render failure stops the step
+  (never falls back). SNI via `integration.TransportOptions` → `RequestOptions.withServerNameIndicator` (Montoya only). Not in
+  Manual Testing. Transforms `urlOrigin/urlHost/urlPort/urlPath`. Guide `guides/TARGET_RULES.md`.
 - `FlowEngine` limits: retries ≤ 10, sleep ≤ 300 s, triggered-flow depth ≤ 5 with cycle detection.
 
 ## Extraction / injection rules (`http.extract`, `http.inject`)

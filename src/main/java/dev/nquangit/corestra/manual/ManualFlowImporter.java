@@ -45,7 +45,7 @@ public final class ManualFlowImporter {
                         step.includeInAggregation(), actions, step.sendModeOverride()));
             }
             drafts.add(new FlowDefinition(ids.get(oldId), flow.name() + " (manual)", flow.description(), true, steps,
-                    flow.rules(), AggregationPlan.disabled(), FlowTriggerConfig.none()));
+                    flow.rules().withTargetRules(List.of()), AggregationPlan.disabled(), FlowTriggerConfig.none()));
         }
         return new Result(drafts, notices);
     }

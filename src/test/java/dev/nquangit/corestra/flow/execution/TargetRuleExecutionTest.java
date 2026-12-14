@@ -88,6 +88,16 @@ class TargetRuleExecutionTest {
     }
 
     @Test
+    void validatorCountsTargetVariablesButNotOnesAnEarlierStepExtracts() {
+        FlowStep create = step("create").withExtractRules(List.of(bodyRegex("u", "url=(\\S+)", "uploadUrl")));
+        FlowStep upload = step("upload").withTargetRule(target("own", "", "{{uploadUrl}}", true,
+                HostMode.CUSTOM, "{{vhost}}", SniMode.DEFAULT, ""));
+        FlowDefinition flow = flow(FlowRuleSet.empty(), create, upload);
+
+        assertEquals(List.of("vhost"), FlowInputValidator.missingExternalVariables(flow, Map.of(), null));
+    }
+
+    @Test
     void disabledOrAbsentStepRuleFallsBackToTheFlowRule() {
         TargetRule flowRule = target("f", "*", "https://prod.test", false, HostMode.FOLLOW_CONNECT, "", SniMode.DEFAULT, "");
         FlowDefinition flow = flow(new FlowRuleSet(List.of(), List.of(), null, null, List.of(flowRule)),
