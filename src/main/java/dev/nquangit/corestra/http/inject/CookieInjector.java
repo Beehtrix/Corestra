@@ -3,17 +3,15 @@ package dev.nquangit.corestra.http.inject;
 import dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 /**
- * Injects a cookie name=value pair into the {@code Cookie} request header.
+ * Injects a cookie name=value pair into the {@code Cookie} request header(s).
  *
- * <p>The existing {@code Cookie} header is parsed, the named cookie is added or updated
- * according to the write strategy, and the header is rebuilt from the resulting map.
- * Cookie header matching is case-insensitive.
+ * <p>Pairs are edited in place inside the header that holds them; every other byte of every
+ * {@code Cookie} header (other pairs, duplicates, bare names, spacing, later headers) is kept.
+ * Header names match case-insensitively, cookie names exactly.
  */
 public final class CookieInjector {
 
@@ -24,18 +22,20 @@ public final class CookieInjector {
      *
      * <p>Strategy semantics:
      * <ul>
-     *   <li>{@link WriteStrategy#OVERWRITE} — replaces an existing cookie with the same name.</li>
-     *   <li>{@link WriteStrategy#APPEND} — adds the cookie regardless of whether one with the same
-     *       name already exists; the pre-existing cookie is preserved alongside the new one.</li>
-     *   <li>{@link WriteStrategy#SKIP_IF_PRESENT} — returns the headers unchanged when a cookie
-     *       with the same name already exists.</li>
+     *   <li>{@link WriteStrategy#OVERWRITE} — replaces the value of every pair with that name, in place;
+     *       when there is none, adds the pair to the first {@code Cookie} header.</li>
+     *   <li>{@link WriteStrategy#APPEND} — adds the pair to the first {@code Cookie} header; existing
+     *       pairs with the same name are kept.</li>
+     *   <li>{@link WriteStrategy#SKIP_IF_PRESENT} — returns the headers unchanged when any {@code Cookie}
+     *       header holds that name; otherwise adds the pair like OVERWRITE.</li>
      * </ul>
+     * A new {@code Cookie} header is added at the end only when the request has none.
      *
      * @param headers    the current header lines in {@code "Name: Value"} format; must not be {@code null}
      * @param cookieName the name of the cookie to inject; must not be {@code null}
      * @param value      the cookie value to inject; must not be {@code null}
      * @param strategy   the write strategy; must not be {@code null}
-     * @return an updated list of header lines with the {@code Cookie} header reflecting the injection
+     * @return an updated list of header lines
      */
     public List<String> inject(List<String> headers, String cookieName, String value, WriteStrategy strategy) {
         Objects.requireNonNull(headers, "headers");
@@ -43,104 +43,40 @@ public final class CookieInjector {
         Objects.requireNonNull(value, "value");
         Objects.requireNonNull(strategy, "strategy");
 
-        String existingCookieValue = findCookieHeaderValue(headers);
-
-        // Parse existing cookies preserving insertion order
-        Map<String, String> cookies = parseCookies(existingCookieValue);
-
-        boolean alreadyPresent = cookies.containsKey(cookieName);
-
-        if (strategy == WriteStrategy.SKIP_IF_PRESENT && alreadyPresent) {
-            return headers;
-        }
-
-        if (strategy == WriteStrategy.APPEND && alreadyPresent) {
-            // For APPEND when already present: keep existing and add the new one alongside it
-            // by appending to the raw header value, since a Map cannot hold duplicate keys.
-            return rebuildWithAppend(headers, existingCookieValue, cookieName, value);
-        }
-
-        // OVERWRITE, or APPEND when cookie name is not yet present, or SKIP_IF_PRESENT when not present
-        cookies.put(cookieName, value);
-
-        String newCookieValue = buildCookieValue(cookies);
-        return replaceCookieHeader(headers, newCookieValue);
-    }
-
-    // -----------------------------------------------------------------------
-    // Helpers
-    // -----------------------------------------------------------------------
-
-    private String findCookieHeaderValue(List<String> headers) {
-        for (String line : headers) {
-            int colon = line.indexOf(':');
-            if (colon < 0) {
-                continue;
-            }
-            String name = line.substring(0, colon).strip();
-            if (name.equalsIgnoreCase(COOKIE_HEADER)) {
-                return line.substring(colon + 1).strip();
-            }
-        }
-        return "";
-    }
-
-    private Map<String, String> parseCookies(String cookieHeaderValue) {
-        Map<String, String> map = new LinkedHashMap<>();
-        if (cookieHeaderValue == null || cookieHeaderValue.isBlank()) {
-            return map;
-        }
-        for (String pair : cookieHeaderValue.split(";")) {
-            pair = pair.strip();
-            int eq = pair.indexOf('=');
-            if (eq < 0) {
-                map.put(pair, "");
-            } else {
-                map.put(pair.substring(0, eq).strip(), pair.substring(eq + 1).strip());
-            }
-        }
-        return map;
-    }
-
-    private String buildCookieValue(Map<String, String> cookies) {
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> entry : cookies.entrySet()) {
-            if (!sb.isEmpty()) {
-                sb.append("; ");
-            }
-            sb.append(entry.getKey()).append('=').append(entry.getValue());
-        }
-        return sb.toString();
-    }
-
-    private List<String> replaceCookieHeader(List<String> headers, String newCookieValue) {
-        List<String> result = new ArrayList<>();
-        boolean replaced = false;
-        for (String line : headers) {
-            int colon = line.indexOf(':');
-            if (colon >= 0 && line.substring(0, colon).strip().equalsIgnoreCase(COOKIE_HEADER)) {
-                if (!replaced) {
-                    result.add(COOKIE_HEADER + ": " + newCookieValue);
-                    replaced = true;
+        List<String> result = new ArrayList<>(headers);
+        int firstCookie = -1;
+        boolean present = false;
+        for (int line = 0; line < result.size(); line++) {
+            String header = result.get(line);
+            int colon = header.indexOf(':');
+            if (colon < 0 || !header.substring(0, colon).strip().equalsIgnoreCase(COOKIE_HEADER)) continue;
+            if (firstCookie < 0) firstCookie = line;
+            String[] pairs = header.substring(colon + 1).split(";", -1);
+            boolean changed = false;
+            for (int index = 0; index < pairs.length; index++) {
+                String pair = pairs[index];
+                int equals = pair.indexOf('=');
+                if (!(equals < 0 ? pair : pair.substring(0, equals)).strip().equals(cookieName)) continue;
+                present = true;
+                if (strategy == WriteStrategy.SKIP_IF_PRESENT) return headers;
+                if (strategy == WriteStrategy.OVERWRITE) {
+                    String head = equals < 0 ? pair.stripTrailing() + "=" : pair.substring(0, equals + 1);
+                    pairs[index] = head + value + pair.substring(pair.stripTrailing().length());
+                    changed = true;
                 }
-            } else {
-                result.add(line);
             }
+            if (changed) result.set(line, header.substring(0, colon + 1) + String.join(";", pairs));
         }
-        if (!replaced) {
-            result.add(COOKIE_HEADER + ": " + newCookieValue);
+        if (present && strategy == WriteStrategy.OVERWRITE) return result;
+        String pair = cookieName + "=" + value;
+        if (firstCookie < 0) {
+            result.add(COOKIE_HEADER + ": " + pair);
+            return result;
         }
+        String header = result.get(firstCookie).stripTrailing();
+        String existing = header.substring(header.indexOf(':') + 1);
+        String separator = existing.isBlank() || existing.endsWith(";") ? " " : "; ";
+        result.set(firstCookie, header + separator + pair);
         return result;
-    }
-
-    /**
-     * Rebuilds headers for APPEND when the cookie name already exists, appending the new
-     * name=value pair to the raw Cookie header value without removing the existing one.
-     */
-    private List<String> rebuildWithAppend(List<String> headers, String existingCookieValue, String cookieName, String value) {
-        String appended = existingCookieValue.isBlank()
-                ? cookieName + "=" + value
-                : existingCookieValue + "; " + cookieName + "=" + value;
-        return replaceCookieHeader(headers, appended);
     }
 }
