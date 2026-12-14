@@ -64,7 +64,7 @@ public final class SessionProfileRepository {
             SessionProfilesDocument document = objectMapper.readValue(json, SessionProfilesDocument.class);
             inMemoryProfiles = document.profiles();
         } catch (JsonProcessingException | IllegalArgumentException exception) {
-            quarantineInvalidDocument(json);
+            quarantineInvalidDocument(json, exception);
             inMemoryProfiles = SessionProfilesDocument.defaults().profiles();
         }
         profilesLoaded = true;
@@ -178,15 +178,10 @@ public final class SessionProfileRepository {
         }
     }
 
-    private void quarantineInvalidDocument(String serializedDocument) {
-        dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Session Handler profiles", CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT_QUARANTINE);
-        try {
-            extensionData.setString(CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT_QUARANTINE, serializedDocument);
-        } catch (RuntimeException ignored) {
-            // Recovery still clears the primary document.
-        } finally {
-            extensionData.deleteString(CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT);
-        }
+    private void quarantineInvalidDocument(String serializedDocument, Exception cause) {
+        dev.nquangit.corestra.persistence.Quarantine.move(extensionData, "Session Handler profiles",
+                CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT, CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT_QUARANTINE,
+                serializedDocument, cause);
     }
 
     private static ObjectMapper mapper() {

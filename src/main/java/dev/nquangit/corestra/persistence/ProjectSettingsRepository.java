@@ -58,6 +58,9 @@ public final class ProjectSettingsRepository {
         try {
             settings = objectMapper.readValue(json, ProjectSettings.class);
         } catch (JsonProcessingException | IllegalArgumentException exception) {
+            // Moved aside: the next save writes defaults to the primary key, the user's settings stay recoverable.
+            Quarantine.move(extensionData, "Project settings", null, CorestraSettingsKeys.PROJECT_SETTINGS_QUARANTINE,
+                    json, exception);
             settings = ProjectSettings.defaults();
         }
         parsed = new ParsedSettings(json, settings);

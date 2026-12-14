@@ -176,7 +176,10 @@ public final class RequestResponseController {
         boolean defaultPort = ("https".equalsIgnoreCase(template.scheme()) && template.port() == 443)
                 || ("http".equalsIgnoreCase(template.scheme()) && template.port() == 80);
         String hostValue = defaultPort ? template.host() : template.host() + ":" + template.port();
-        raw.append("Host: ").append(hostValue).append("\r\n");
+        // A virtual-host Host kept in the template wins, as when it is sent (StepExecutor.buildMontoyaRequest).
+        if (template.headerLines().stream().noneMatch(h -> h.regionMatches(true, 0, "Host:", 0, 5))) {
+            raw.append("Host: ").append(hostValue).append("\r\n");
+        }
         for (String header : template.headerLines()) {
             raw.append(header).append("\r\n");
         }

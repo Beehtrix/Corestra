@@ -611,14 +611,20 @@ public final class AuthManager {
                 profile.totpReuse());
     }
 
+    private static final long SECONDS_LIMIT = 100_000_000_000L;
+
     private Optional<Long> parseExpiresAt(String value) {
         if (value == null || value.isBlank()) {
             return Optional.empty();
         }
         try {
             long parsed = Long.parseLong(value.strip());
-            return parsed >= 0L ? Optional.of(parsed) : Optional.empty();
-        } catch (NumberFormatException ignored) {
+            if (parsed < 0L) return Optional.empty();
+            // OAuth/JWT expiries are epoch seconds; as milliseconds they land in 1970 and every request re-logs in.
+            // Any real millisecond time is above 1e11 (1973), any seconds value below it (year 5138).
+            if (parsed < SECONDS_LIMIT && clock.millis() >= SECONDS_LIMIT) parsed = Math.multiplyExact(parsed, 1_000L);
+            return Optional.of(parsed);
+        } catch (NumberFormatException | ArithmeticException ignored) {
             return Optional.empty();
         }
     }

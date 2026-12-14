@@ -103,6 +103,21 @@ class InjectionServiceTest {
     // Helpers
     // -----------------------------------------------------------------------
 
+    @Test
+    void problemsListOnlyRulesThatDidNotChangeTheRequest() {
+        var result = service.apply(List.of(
+                staticRule("Auth", Target.REQUEST_HEADER, "Authorization", "Bearer x", WriteStrategy.OVERWRITE),
+                variableRule("Csrf", Target.REQUEST_HEADER, "X-Csrf", "csrf", WriteStrategy.OVERWRITE),
+                staticRule("Swap", Target.REQUEST_REGEX_REPLACEMENT, "nomatch", "y", WriteStrategy.OVERWRITE),
+                staticRule("Page", Target.REQUEST_QUERY_PARAMETER, "page", "2", WriteStrategy.SKIP_IF_PRESENT)),
+                Map.of(), request("GET /a?page=1 HTTP/1.1", List.of(), "body"));
+
+        assertEquals(2, result.problems().size(), result.diagnostics().toString());
+        assertTrue(result.problems().get(0).contains("Csrf") && result.problems().get(0).contains("not found"));
+        assertTrue(result.problems().get(1).contains("Swap") && result.problems().get(1).contains("did not match"),
+                result.problems().toString());
+    }
+
     private static InjectRule rule(
             String name,
             Target target,

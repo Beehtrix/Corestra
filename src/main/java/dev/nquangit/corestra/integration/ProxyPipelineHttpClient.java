@@ -85,6 +85,7 @@ public final class ProxyPipelineHttpClient implements HttpClient {
             throw new HttpTransportException(dev.nquangit.corestra.flow.execution.ExecutionFailureType.REQUEST_PREPARATION,
                     "A custom SNI needs the Montoya send mode; the Proxy pipeline cannot set it. Request was not sent.", null);
         ProjectSettings settings = Objects.requireNonNullElse(settingsSupplier.get(), ProjectSettings.defaults());
+        TransportOptions.recordSent(request);
         try {
             String rawResponse = request.httpService().secure()
                     ? sendHttps(request, settings)
@@ -170,7 +171,10 @@ public final class ProxyPipelineHttpClient implements HttpClient {
         builder.append(method(request)).append(' ')
                 .append(requestTarget).append(' ')
                 .append(httpVersion(request)).append("\r\n");
-        builder.append("Host: ").append(hostHeader(request.httpService())).append("\r\n");
+        // The request's own Host (vhost, Target rule, hand edit) wins; the connect authority is only the fallback.
+        String host = safeHeaders(request).stream().filter(h -> "host".equalsIgnoreCase(h.name()))
+                .map(HttpHeader::value).findFirst().orElseGet(() -> hostHeader(request.httpService()));
+        builder.append("Host: ").append(host).append("\r\n");
         builder.append(MARKER_HEADER).append(": ").append(UUID.randomUUID()).append("\r\n");
         boolean hadContentLength = false;
         for (HttpHeader header : safeHeaders(request)) {

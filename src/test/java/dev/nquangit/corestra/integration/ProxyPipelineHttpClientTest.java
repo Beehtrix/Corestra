@@ -97,6 +97,17 @@ class ProxyPipelineHttpClientTest {
     }
 
     @Test
+    void theRequestsOwnHostHeaderIsSentNotTheConnectHost() {
+        HttpRequest request = request(true, "10.0.0.5", 443, "GET", "/", List.of(header("Host", "app.internal")), "");
+
+        for (var raw : List.of(ProxyPipelineHttpClient.buildHttpProxyRequest(request),
+                ProxyPipelineHttpClient.buildOriginFormRequest(request))) {
+            assertTrue(raw.contains("\r\nHost: app.internal\r\n"), raw);
+            assertEquals(1, raw.lines().filter(line -> line.regionMatches(true, 0, "Host:", 0, 5)).count(), raw);
+        }
+    }
+
+    @Test
     void connectRequestKeepsTunnelOpenForTlsHandshake() {
         String raw = ProxyPipelineHttpClient.buildConnectRequest(service("example.test", 443, true));
 

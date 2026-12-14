@@ -167,6 +167,11 @@ public final class SessionAwareHttpClient implements HttpClient {
                 body);
 
         RequestMutationResult mutated = injectionService.apply(rules, java.util.Map.of(), mutable);
+        if (!mutated.problems().isEmpty()) {
+            dev.nquangit.corestra.diagnostics.CorestraLog.warn(dev.nquangit.corestra.diagnostics.CorestraLog.Area.SESSION,
+                    "Session Handler", mutated.problems().size() + " session rule(s) did not apply to a Corestra send",
+                    String.join("\n", mutated.problems()));
+        }
         return HttpRequestMutationAdapter.apply(request, mutated);
     }
 

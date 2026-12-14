@@ -65,7 +65,7 @@ public final class AccessWorkspaceProjectRepository {
             AccessWorkspaceDocument base = AccessWorkspaceConfiguration.projectState(document);
             return lastSaved = loadCheckpoint(base);
         } catch (JsonProcessingException | IllegalArgumentException exception) {
-            quarantineInvalidDocument(serializedDocument);
+            quarantineInvalidDocument(serializedDocument, exception);
             revision = null;
             return lastSaved = AccessWorkspaceDocument.empty();
         }
@@ -88,14 +88,9 @@ public final class AccessWorkspaceProjectRepository {
             return new AccessWorkspaceDocument(updated,
                     base.evidence(), base.latestSummary().orElse(null), base.reportDrafts());
         } catch (JsonProcessingException | IllegalArgumentException exception) {
-            dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Auth Profile state checkpoint", CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT_QUARANTINE);
-            try {
-                extensionData.setString(CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT_QUARANTINE, stored);
-            } catch (RuntimeException ignored) {
-                // Keep the valid base document usable even if quarantine cannot be written.
-            } finally {
-                extensionData.deleteString(CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT);
-            }
+            dev.nquangit.corestra.persistence.Quarantine.move(extensionData, "Auth Profile state checkpoint",
+                    CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT,
+                    CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT_QUARANTINE, stored, exception);
             return base;
         }
     }
@@ -177,14 +172,9 @@ public final class AccessWorkspaceProjectRepository {
         deleteCheckpointIfPresent();
     }
 
-    private void quarantineInvalidDocument(String serializedDocument) {
-        dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Access Testing workspace", CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT_QUARANTINE);
-        try {
-            extensionData.setString(CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT_QUARANTINE, serializedDocument);
-        } catch (RuntimeException ignored) {
-            // Recovery should still clear the primary document even when quarantine storage fails.
-        } finally {
-            extensionData.deleteString(CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT);
-        }
+    private void quarantineInvalidDocument(String serializedDocument, Exception cause) {
+        dev.nquangit.corestra.persistence.Quarantine.move(extensionData, "Access Testing workspace",
+                CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT, CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT_QUARANTINE,
+                serializedDocument, cause);
     }
 }

@@ -127,11 +127,13 @@ public final class CaptureRequestIntoFlowAction {
             pathAndQuery = "/";
         }
 
-        // Exclude the Host header — it is stored separately in the template fields.
+        // Host is stored as the template's host/port; a different Host (virtual host) is kept as a header line,
+        // otherwise the replay would silently send Host = the connect host.
+        String authority = new StoredRequestTemplate("GET", scheme, host, port, "/", List.of(), "").authority();
         List<String> headers = new ArrayList<>();
         for (HttpHeader h : request.headers()) {
-            if (!h.name().equalsIgnoreCase("host")) {
-                headers.add(h.toString());
+            if (!h.name().equalsIgnoreCase("host") || !h.value().strip().equalsIgnoreCase(authority)) {
+                headers.add(h.name() + ": " + h.value());
             }
         }
 

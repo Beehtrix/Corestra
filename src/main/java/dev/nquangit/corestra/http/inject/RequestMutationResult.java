@@ -2,6 +2,7 @@ package dev.nquangit.corestra.http.inject;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * Represents the outcome of applying a set of {@link dev.nquangit.corestra.flow.rule.InjectRule}
@@ -15,6 +16,21 @@ public final class RequestMutationResult {
     private final List<String> headers;
     private final String body;
     private final List<String> diagnostics;
+
+    /** Diagnostics of rules that did change the request, or skipped on purpose (SKIP_IF_PRESENT). */
+    private static final Pattern APPLIED = Pattern.compile("^Rule '.*?': (injected |removed |regex replacement applied"
+            + "|appended raw |replaced raw |signed with |skipped query parameter '.*' — already present"
+            + "|skipped form field '.*' — already present|Path '.*' already has a value; skipped \\(SKIP_IF_PRESENT)");
+
+    /**
+     * Diagnostics of rules that did not change the request: missing variable, failed transform, no match, invalid
+     * pattern. Callers log these, otherwise the request silently goes out with the template value.
+     *
+     * @return problem lines, in rule order
+     */
+    public List<String> problems() {
+        return diagnostics.stream().filter(line -> !APPLIED.matcher(line).find()).toList();
+    }
 
     private RequestMutationResult(String requestLine, List<String> headers, String body, List<String> diagnostics) {
         this.requestLine = Objects.requireNonNull(requestLine, "requestLine");

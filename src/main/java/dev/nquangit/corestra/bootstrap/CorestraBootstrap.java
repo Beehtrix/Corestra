@@ -389,8 +389,10 @@ public final class CorestraBootstrap {
 
         promptOwner.set(rootPanel);
         api.userInterface().registerSuiteTab("Corestra", rootPanel);
-        errorLog.log(CorestraLog.Level.INFO, CorestraLog.Area.EXTENSION, "", "Corestra "
-                + dev.nquangit.corestra.update.UpdateChecker.currentVersion() + " loaded", "");
+        String loaded = "Corestra " + dev.nquangit.corestra.update.UpdateChecker.currentVersion() + " loaded";
+        errorLog.log(CorestraLog.Level.INFO, CorestraLog.Area.EXTENSION, "", loaded, "");
+        // The one line in Burp's Extensions > Output: which build is loaded, visible without opening Corestra.
+        try { api.logging().logToOutput(loaded); } catch (RuntimeException ignored) { /* Output is optional. */ }
         // Burp user preferences (not project data): off by default, shared by every project.
         String updatePref = dev.nquangit.corestra.update.UpdateChecker.ENABLED_PREFERENCE;
         boolean checkUpdates = Boolean.TRUE.equals(api.persistence().preferences().getBoolean(updatePref));

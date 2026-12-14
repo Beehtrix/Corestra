@@ -35,7 +35,8 @@ public final class GlobalHotkey implements AutoCloseable {
         }
         String canonical = CorestraHotkeys.normalize(combo);
         return new GlobalHotkey(event -> {
-            if (event.getID() != KeyEvent.KEY_PRESSED || !matches(canonical, event.getModifiersEx(), event.getKeyCode())) {
+            if (event.getID() != KeyEvent.KEY_PRESSED || !matches(canonical, event.getModifiersEx(), event.getKeyCode())
+                    || !isHotkeyPress(event.getModifiersEx(), event.getKeyChar())) {
                 return false;
             }
             KeyboardFocusManager focus = KeyboardFocusManager.getCurrentKeyboardFocusManager();
@@ -45,6 +46,15 @@ public final class GlobalHotkey implements AutoCloseable {
             SwingUtilities.invokeLater(() -> action.accept(anchor));
             return true;
         });
+    }
+
+    /**
+     * False when the press is typing through AltGr, which Windows reports as Ctrl+Alt: AltGr held, or the key produced a
+     * non-ASCII character ('ó', 'ś', '€'). Plain Ctrl+Alt+letter yields no character or an ASCII one and still counts.
+     */
+    static boolean isHotkeyPress(int modifiersEx, char keyChar) {
+        if ((modifiersEx & InputEvent.ALT_GRAPH_DOWN_MASK) != 0) return false;
+        return keyChar == KeyEvent.CHAR_UNDEFINED || keyChar < 0x80;
     }
 
     /** Whether a key press (extended modifiers + key code) is exactly {@code combo}. */

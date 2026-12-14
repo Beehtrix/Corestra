@@ -42,6 +42,7 @@ public final class AuthenticationPanel extends JPanel {
 
         lockTimer = new Timer(500, event -> updateLockState());
         lockTimer.start();
+        // Stopped in removeNotify: a running Swing timer keeps an unloaded extension (and its credentials) in memory.
         updateLockState();
     }
 
@@ -65,5 +66,17 @@ public final class AuthenticationPanel extends JPanel {
         profilesPanel.setEditingEnabled(!locked);
         // Only shown while it matters: right-click actions are silently ignored during a running plan.
         statusLabel.setVisible(locked);
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        if (!lockTimer.isRunning()) lockTimer.start();
+    }
+
+    @Override
+    public void removeNotify() {
+        lockTimer.stop();
+        super.removeNotify();
     }
 }
