@@ -4,6 +4,7 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowRuleSet;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.flow.TargetRule;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.ui.access.AccessUiController;
@@ -13,6 +14,7 @@ import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.util.Duplicates;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -35,15 +37,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Flow settings of the active flow, shown in place of the step detail when the pinned "⚙ Flow settings" row is
- * selected: shared inject/extract rules (with excluded steps) and default variables. Every change is one
+ * selected: shared inject/extract rules, default variables, and ordered target rules. Every change is one
  * {@code controller.updateActiveFlowRules}. Call on the EDT.
  */
 public final class FlowSettingsPanel extends JPanel {
     private static final String[] INJECT_COLUMNS = {"On", "Name", "Target", "Selector", "Value", "Skips steps"};
     private static final String[] EXTRACT_COLUMNS = {"On", "Name", "Type", "Selector", "→ Variable", "Skips steps"};
+    private static final String[] TARGET_COLUMNS = {"On", "Name", "Match", "Connect to", "Path", "Host", "SNI", "Skips steps"};
 
     private final FlowWorkspaceController controller;
     private final AccessUiController accessController;
@@ -51,9 +55,11 @@ public final class FlowSettingsPanel extends JPanel {
     final DefaultTableModel injectModel = ruleModel(INJECT_COLUMNS);
     final DefaultTableModel extractModel = ruleModel(EXTRACT_COLUMNS);
     final DefaultTableModel variablesModel = new DefaultTableModel(new Object[]{"Key", "Value"}, 0);
+    final DefaultTableModel targetModel = ruleModel(TARGET_COLUMNS);
     final JTable injectTable = table(injectModel);
     final JTable extractTable = table(extractModel);
     final JTable variablesTable = table(variablesModel);
+    final JTable targetTable = table(targetModel);
     private boolean refreshing;
 
     public FlowSettingsPanel(FlowWorkspaceController controller, AccessUiController accessController) {
@@ -62,7 +68,7 @@ public final class FlowSettingsPanel extends JPanel {
         this.accessController = accessController;
         this.transfer = new RuleTransfer(controller);
         setName("flowSettingsPanel");
-        for (JTable rules : List.of(injectTable, extractTable)) {
+        for (JTable rules : List.of(injectTable, extractTable, targetTable)) {
             rules.getColumnModel().getColumn(0).setMaxWidth(40);
         }
 
@@ -85,10 +91,18 @@ public final class FlowSettingsPanel extends JPanel {
                 .copyValue("Copy value", row -> cell(variablesModel, row, 1))
                 .remove(this::removeVariables)
                 .clearAll("default variables", () -> saveVariables(Map.of())).install();
+        RowActions.on(targetTable).add("Add target rule", this::addTarget).edit(this::editTarget)
+                .item("Exclude steps…", this::excludeTargetSteps)
+                .item("Duplicate", this::duplicateTarget)
+                .item("Move up", () -> moveTarget(-1)).group(MenuGroup.EDIT)
+                .item("Move down", () -> moveTarget(1)).group(MenuGroup.EDIT)
+                .remove(this::removeTargets)
+                .clearAll("target rules", () -> saveTargets(List.of())).install();
 
         injectModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) toggle(false, event.getFirstRow()); });
         extractModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) toggle(true, event.getFirstRow()); });
         variablesModel.addTableModelListener(event -> { if (!refreshing) saveVariablesFromTable(); });
+        targetModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) toggleTarget(event.getFirstRow()); });
 
         JSplitPane rulesSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
                 section("Inject rules — applied to every step before the step's own rules; a step rule with the same target "
@@ -101,10 +115,14 @@ public final class FlowSettingsPanel extends JPanel {
         JPanel variables = section("Initial values of every run. A Run Context or lane value wins over a default; values "
                 + "extracted during the run win over both. Edit cells in place.", variablesTable,
                 "No default variables. Right-click to add.");
+        JPanel targets = section("First enabled rule whose Match fits a step's captured host decides where it connects; "
+                        + "a step's own target rule wins. Fields render at send time ({{var}}, pipes, $1).", targetTable,
+                "No target rules. Right-click to add one (e.g. dev → prod).");
 
         JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
         tabs.addTab("Header & rules", rulesSplit);
         tabs.addTab("Default variables", variables);
+        tabs.addTab("Target", targets);
         add(tabs, BorderLayout.CENTER);
 
         controller.addFlowChangeListener(this::refresh);
@@ -143,6 +161,12 @@ public final class FlowSettingsPanel extends JPanel {
             for (ExtractRule rule : rules.sharedExtractRules()) {
                 extractModel.addRow(new Object[]{rule.enabled(), rule.name(), rule.extractorType(),
                         rule.extractorType().usesSourceSelector() ? rule.sourceSelector() : "", rule.targetVariableName(),
+                        skips(flow, rules.excludedSteps(rule.id()))});
+            }
+            targetModel.setRowCount(0);
+            for (TargetRule rule : rules.targetRules()) {
+                targetModel.addRow(new Object[]{rule.enabled(), rule.name(), targetMatch(rule), targetConnect(rule),
+                        rule.pathFromUrl() ? "URL" : "Template", targetHost(rule), targetSni(rule),
                         skips(flow, rules.excludedSteps(rule.id()))});
             }
             List<Object[]> rows = new ArrayList<>();
@@ -299,6 +323,109 @@ public final class FlowSettingsPanel extends JPanel {
         ExcludeForm form = new ExcludeForm(flow, ruleName, flow.rules().excludedSteps(ruleId));
         if (!FormDialogs.showForm(this, form.panel, "Steps using '" + dev.nquangit.corestra.ui.component.ChooserPopup.clip(ruleName, 40) + "'")) return;
         controller.updateActiveFlowRules(rules().withExcludedSteps(ruleId, form.excluded()));
+    }
+
+    // -------------------------------------------------------------------------
+    // Target rules
+    // -------------------------------------------------------------------------
+
+    private void addTarget() {
+        FlowDefinition flow = controller.activeFlow();
+        if (flow == null) return;
+        TargetRule saved = TargetRuleForm.show(this, flow, null, null);
+        if (saved == null) return;
+        List<TargetRule> next = new ArrayList<>(rules().targetRules());
+        next.add(saved);
+        saveTargets(next);
+    }
+
+    private void editTarget() {
+        FlowDefinition flow = controller.activeFlow();
+        int row = targetTable.getSelectedRowCount() == 1 ? targetTable.getSelectedRow() : -1;
+        if (flow == null || row < 0 || row >= rules().targetRules().size()) return;
+        TargetRule existing = rules().targetRules().get(row);
+        TargetRule saved = TargetRuleForm.show(this, flow, null, existing);
+        if (saved != null) saveTargets(replace(rules().targetRules(), existing.id(), saved, TargetRule::id));
+    }
+
+    private void excludeTargetSteps() {
+        FlowDefinition flow = controller.activeFlow();
+        int row = targetTable.getSelectedRowCount() == 1 ? targetTable.getSelectedRow() : -1;
+        if (flow == null || row < 0 || row >= flow.rules().targetRules().size()) return;
+        TargetRule rule = flow.rules().targetRules().get(row);
+        ExcludeForm form = new ExcludeForm(flow, rule.name(), flow.rules().excludedSteps(rule.id()));
+        if (!FormDialogs.showForm(this, form.panel, "Steps using '"
+                + dev.nquangit.corestra.ui.component.ChooserPopup.clip(rule.name(), 40) + "'")) return;
+        controller.updateActiveFlowRules(rules().withExcludedSteps(rule.id(), form.excluded()));
+    }
+
+    private void duplicateTarget() {
+        int row = targetTable.getSelectedRowCount() == 1 ? targetTable.getSelectedRow() : -1;
+        List<TargetRule> targets = rules().targetRules();
+        if (row < 0 || row >= targets.size()) return;
+        TargetRule source = targets.get(row);
+        TargetRule copy = new TargetRule(UUID.randomUUID().toString(),
+                Duplicates.copyName(source.name(), targets.stream().map(TargetRule::name).toList()), source.enabled(),
+                source.match(), source.connectTo(), source.pathFromUrl(), source.hostMode(), source.host(),
+                source.sniMode(), source.sni());
+        saveTargets(Duplicates.insertAfter(targets, row, copy));
+    }
+
+    private void moveTarget(int delta) {
+        int row = targetTable.getSelectedRowCount() == 1 ? targetTable.getSelectedRow() : -1;
+        List<TargetRule> next = new ArrayList<>(rules().targetRules());
+        int destination = row + delta;
+        if (row < 0 || destination < 0 || destination >= next.size()) return;
+        TargetRule moved = next.remove(row);
+        next.add(destination, moved);
+        saveTargets(next);
+        targetTable.setRowSelectionInterval(destination, destination);
+    }
+
+    private void removeTargets() {
+        Set<Integer> rows = new LinkedHashSet<>();
+        Arrays.stream(targetTable.getSelectedRows()).forEach(rows::add);
+        if (rows.isEmpty()) return;
+        List<TargetRule> kept = new ArrayList<>();
+        for (int i = 0; i < rules().targetRules().size(); i++)
+            if (!rows.contains(i)) kept.add(rules().targetRules().get(i));
+        saveTargets(kept);
+    }
+
+    private void toggleTarget(int row) {
+        List<TargetRule> next = new ArrayList<>(rules().targetRules());
+        if (row < 0 || row >= next.size()) return;
+        next.set(row, next.get(row).withEnabled(Boolean.TRUE.equals(targetModel.getValueAt(row, 0))));
+        saveTargets(next);
+    }
+
+    private void saveTargets(List<TargetRule> targets) {
+        controller.updateActiveFlowRules(rules().withTargetRules(targets));
+    }
+
+    private static String targetMatch(TargetRule rule) {
+        if (rule.match().isBlank() || "*".equals(rule.match())) return "Any";
+        return rule.match().startsWith("re:") ? "Regex: " + rule.match().substring(3) : rule.match();
+    }
+
+    private static String targetConnect(TargetRule rule) {
+        return rule.connectTo().isBlank() ? "Captured origin" : rule.connectTo();
+    }
+
+    private static String targetHost(TargetRule rule) {
+        return switch (rule.hostMode()) {
+            case FOLLOW_CONNECT -> "Follow connect";
+            case KEEP -> "Keep original";
+            case CUSTOM -> rule.host();
+        };
+    }
+
+    private static String targetSni(TargetRule rule) {
+        return switch (rule.sniMode()) {
+            case DEFAULT -> "Burp default";
+            case FOLLOW_HOST -> "Same as Host";
+            case CUSTOM -> rule.sni();
+        };
     }
 
     /** Checklist of the flow's steps; unchecked = excluded. */

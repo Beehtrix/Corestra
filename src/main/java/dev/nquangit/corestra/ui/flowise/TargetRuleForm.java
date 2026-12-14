@@ -1,0 +1,283 @@
+package dev.nquangit.corestra.ui.flowise;
+
+import dev.nquangit.corestra.flow.FlowDefinition;
+import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.flow.TargetRule;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.WrappedText;
+
+import javax.swing.BorderFactory;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+/** Compact editor and deterministic preview for flow and step target rules. */
+final class TargetRuleForm extends JPanel {
+    private static final String ANY = "Any";
+    private static final String GLOB = "Host glob";
+    private static final String REGEX = "Regex";
+    private static final String[] HOST_LABELS = {"Follow connect host", "Keep original", "Custom"};
+    private static final String[] SNI_LABELS = {"Burp default", "Same as Host header", "Custom"};
+
+    private final FlowDefinition flow;
+    private final FlowStep stepOrNull;
+    private final String id;
+    final JTextField nameField = new JTextField(22);
+    final JCheckBox enabledBox = new JCheckBox("Enabled");
+    final JComboBox<String> matchMode = new JComboBox<>(new String[]{ANY, GLOB, REGEX});
+    final JTextField matchField = new JTextField(28);
+    final JTextField connectField = new JTextField(38);
+    final JCheckBox pathBox = new JCheckBox("Take path + query from the URL");
+    final JComboBox<String> hostMode = new JComboBox<>(HOST_LABELS);
+    final JTextField hostField = new JTextField(24);
+    final JComboBox<String> sniMode = new JComboBox<>(SNI_LABELS);
+    final JTextField sniField = new JTextField(24);
+    private final JLabel errorLabel = new JLabel(" ");
+    private final JTextArea preview = new JTextArea(5, 76);
+
+    TargetRuleForm(FlowDefinition flow, FlowStep stepOrNull, TargetRule existing) {
+        super(new GridBagLayout());
+        this.flow = Objects.requireNonNull(flow, "flow");
+        this.stepOrNull = stepOrNull;
+        this.id = existing == null ? UUID.randomUUID().toString() : existing.id();
+        setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+
+        TargetRule initial = existing == null
+                ? new TargetRule(id, "Target", true, "*", "", false,
+                TargetRule.HostMode.FOLLOW_CONNECT, "", TargetRule.SniMode.DEFAULT, "")
+                : existing;
+        nameField.setText(initial.name());
+        enabledBox.setSelected(initial.enabled());
+        setMatch(initial.match());
+        connectField.setText(initial.connectTo());
+        pathBox.setSelected(initial.pathFromUrl());
+        hostMode.setSelectedIndex(initial.hostMode().ordinal());
+        hostField.setText(initial.host());
+        sniMode.setSelectedIndex(initial.sniMode().ordinal());
+        sniField.setText(initial.sni());
+
+        int row = 0;
+        JPanel name = new JPanel(new GridBagLayout());
+        name.add(nameField, constraints(0, 0, 1, 1, 1));
+        name.add(enabledBox, constraints(1, 0, 1, 1, 0));
+        addRow(row++, "Name", name);
+        if (stepOrNull == null) {
+            JPanel match = new JPanel(new GridBagLayout());
+            match.add(matchMode, constraints(0, 0, 1, 1, 0));
+            match.add(matchField, constraints(1, 0, 1, 1, 1));
+            addRow(row++, "Match", match);
+        }
+        addRow(row++, "Connect to", connectField);
+        addWide(row++, new WrappedText("Origin or full URL · {{var}} · {{var | urlOrigin}} · $1 from Regex", 620));
+        addWide(row++, pathBox);
+
+        JPanel host = new JPanel(new GridBagLayout());
+        host.add(hostMode, constraints(0, 0, 1, 1, 0));
+        host.add(hostField, constraints(1, 0, 1, 1, 1));
+        addRow(row++, "Host header", host);
+        JPanel sni = new JPanel(new GridBagLayout());
+        sni.add(sniMode, constraints(0, 0, 1, 1, 0));
+        sni.add(sniField, constraints(1, 0, 1, 1, 1));
+        addRow(row++, "SNI", sni);
+        addWide(row++, new WrappedText("Custom SNI needs the Montoya send mode.", 620));
+
+        errorLabel.setForeground(UiTheme.pick(new Color(0xB42318), new Color(0xFFB4AB)));
+        addWide(row++, errorLabel);
+        preview.setEditable(false);
+        preview.setLineWrap(true);
+        preview.setWrapStyleWord(true);
+        preview.setName("targetRulePreview");
+        JPanel previewPanel = new JPanel(new GridBagLayout());
+        previewPanel.setBorder(BorderFactory.createTitledBorder("Preview"));
+        previewPanel.add(new JScrollPane(preview), constraints(0, 0, 1, 1, 1));
+        addWide(row, previewPanel);
+
+        wireListeners();
+        updateFields();
+    }
+
+    /** Opens a validated target-rule form; returns null when cancelled. */
+    static TargetRule show(Component parent, FlowDefinition flow, FlowStep stepOrNull, TargetRule existingOrNull) {
+        TargetRuleForm form = new TargetRuleForm(flow, stepOrNull, existingOrNull);
+        String title = existingOrNull == null ? "Add target rule" : "Edit target rule";
+        while (FormDialogs.showForm(parent, form, title)) {
+            TargetRule rule = form.ruleValue();
+            String error = rule.validate();
+            if (error == null) return rule;
+            form.errorLabel.setText(error);
+            form.updatePreview();
+        }
+        return null;
+    }
+
+    TargetRule ruleValue() {
+        return new TargetRule(id, nameField.getText(), enabledBox.isSelected(), matchValue(), connectField.getText(),
+                pathBox.isSelected(), TargetRule.HostMode.values()[hostMode.getSelectedIndex()], hostField.getText(),
+                TargetRule.SniMode.values()[sniMode.getSelectedIndex()], sniField.getText());
+    }
+
+    /** Pure preview used by both target UIs and unit tests. */
+    static List<String> previewLines(FlowDefinition flow, FlowStep stepOrNull, TargetRule rule) {
+        if (flow == null) return List.of();
+        if (rule == null) {
+            if (stepOrNull == null) return List.of();
+            StoredRequestTemplate template = stepOrNull.requestTemplate();
+            int number = stepNumber(flow, stepOrNull);
+            return List.of(number + ". " + FlowLabels.stepLabel(flow, stepOrNull.id()) + ": "
+                    + origin(template) + " → " + origin(template) + " · Host " + hostHeader(template));
+        }
+        List<FlowStep> steps = stepOrNull == null ? flow.steps() : List.of(stepOrNull);
+        Map<String, String> variables = flow.rules().defaultVariables();
+        List<String> lines = new ArrayList<>();
+        for (FlowStep step : steps) {
+            int number = stepNumber(flow, step);
+            String prefix = number + ". " + FlowLabels.stepLabel(flow, step.id()) + ": ";
+            if (stepOrNull == null && step.targetRule() != null && step.targetRule().enabled()) {
+                lines.add(prefix + "own step rule");
+                continue;
+            }
+            if (stepOrNull == null && flow.rules().excludedSteps(rule.id()).contains(step.id())) {
+                lines.add(prefix + "skipped");
+                continue;
+            }
+            if (stepOrNull == null && !rule.matches(step.requestTemplate())) {
+                lines.add(prefix + "not matched");
+                continue;
+            }
+            String missing = rule.variableKeys().stream().filter(key -> !variables.containsKey(key)).findFirst().orElse(null);
+            if (missing != null) {
+                lines.add(prefix + "needs {{" + missing + "}} (filled at run time)");
+                continue;
+            }
+            try {
+                StoredRequestTemplate before = step.requestTemplate();
+                TargetRule.Resolved resolved = rule.resolve(before, variables);
+                StoredRequestTemplate after = resolved.template();
+                String line = prefix + origin(before) + " → " + origin(after) + " · Host " + hostHeader(after);
+                if (resolved.sni() != null) line += " · SNI " + resolved.sni();
+                lines.add(line);
+            } catch (IllegalArgumentException error) {
+                lines.add(prefix + error.getMessage());
+            }
+        }
+        return List.copyOf(lines);
+    }
+
+    private void setMatch(String match) {
+        if (match == null || match.isBlank() || "*".equals(match)) {
+            matchMode.setSelectedItem(ANY);
+            matchField.setText("");
+        } else if (match.startsWith("re:")) {
+            matchMode.setSelectedItem(REGEX);
+            matchField.setText(match.substring(3));
+        } else {
+            matchMode.setSelectedItem(GLOB);
+            matchField.setText(match);
+        }
+    }
+
+    private String matchValue() {
+        if (stepOrNull != null) return "*";
+        return switch (Objects.toString(matchMode.getSelectedItem(), ANY)) {
+            case REGEX -> "re:" + matchField.getText().strip();
+            case GLOB -> matchField.getText().strip();
+            default -> "*";
+        };
+    }
+
+    private void wireListeners() {
+        DocumentListener update = new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent event) { updatePreview(); }
+            @Override public void removeUpdate(DocumentEvent event) { updatePreview(); }
+            @Override public void changedUpdate(DocumentEvent event) { updatePreview(); }
+        };
+        for (JTextField field : List.of(matchField, connectField, hostField, sniField))
+            field.getDocument().addDocumentListener(update);
+        matchMode.addActionListener(event -> updateFields());
+        hostMode.addActionListener(event -> updateFields());
+        sniMode.addActionListener(event -> updateFields());
+        pathBox.addActionListener(event -> updatePreview());
+        enabledBox.addActionListener(event -> updatePreview());
+    }
+
+    private void updateFields() {
+        matchField.setEnabled(!ANY.equals(matchMode.getSelectedItem()));
+        hostField.setEnabled(hostMode.getSelectedIndex() == TargetRule.HostMode.CUSTOM.ordinal());
+        sniField.setEnabled(sniMode.getSelectedIndex() == TargetRule.SniMode.CUSTOM.ordinal());
+        updatePreview();
+    }
+
+    private void updatePreview() {
+        TargetRule rule = ruleValue();
+        String validation = rule.validate();
+        errorLabel.setText(validation == null ? " " : validation);
+        List<String> lines = new ArrayList<>(previewLines(flow, stepOrNull, rule));
+        if (rule.connectTo().isBlank() && rule.host().isBlank() && rule.sni().isBlank()
+                && rule.hostMode() == TargetRule.HostMode.FOLLOW_CONNECT && rule.sniMode() == TargetRule.SniMode.DEFAULT) {
+            lines.add("Note: This rule keeps the captured target unchanged.");
+        }
+        preview.setText(String.join("\n", lines));
+        preview.setCaretPosition(0);
+    }
+
+    private void addRow(int row, String label, Component field) {
+        GridBagConstraints left = constraints(0, row, 1, 1, 0);
+        left.anchor = GridBagConstraints.LINE_END;
+        add(new JLabel(label), left);
+        GridBagConstraints right = constraints(1, row, 1, 1, 1);
+        right.fill = GridBagConstraints.HORIZONTAL;
+        add(field, right);
+    }
+
+    private void addWide(int row, Component component) {
+        GridBagConstraints wide = constraints(0, row, 2, 1, 1);
+        wide.fill = GridBagConstraints.HORIZONTAL;
+        add(component, wide);
+    }
+
+    private static GridBagConstraints constraints(int x, int y, int width, int height, double weightX) {
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = x;
+        c.gridy = y;
+        c.gridwidth = width;
+        c.gridheight = height;
+        c.weightx = weightX;
+        c.fill = weightX > 0 ? GridBagConstraints.HORIZONTAL : GridBagConstraints.NONE;
+        c.anchor = GridBagConstraints.LINE_START;
+        c.insets = new Insets(3, 4, 3, 4);
+        return c;
+    }
+
+    private static String origin(StoredRequestTemplate template) {
+        return template.scheme() + "://" + template.host() + ":" + template.port();
+    }
+
+    private static int stepNumber(FlowDefinition flow, FlowStep step) {
+        for (int i = 0; i < flow.steps().size(); i++)
+            if (flow.steps().get(i).id().equals(step.id())) return i + 1;
+        return 1;
+    }
+
+    private static String hostHeader(StoredRequestTemplate template) {
+        return template.headerLines().stream().filter(line -> line.regionMatches(true, 0, "Host:", 0, 5))
+                .map(line -> line.substring(5).strip()).findFirst().orElse(template.authority());
+    }
+}
