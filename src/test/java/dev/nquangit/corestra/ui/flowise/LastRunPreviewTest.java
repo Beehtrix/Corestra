@@ -90,6 +90,6 @@ class LastRunPreviewTest {
             String request,
             String response) {
         return new FlowExecutionLog.Entry("run", flowId, "Flow", stepId, success, error, status,
-                STARTED, STARTED + 184, request, response);
+                STARTED, STARTED + 184, request, response, null);
     }
 }

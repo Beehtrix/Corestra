@@ -158,6 +158,7 @@ public final class FlowWorkspacePanel extends JPanel {
 
         tabs.addTab("Rules", new RuleSummaryPanel(
                 controller, requestResponsePanel::regexSelection, accessController, requestResponsePanel::displayedResponse));
+        tabs.addTab("Target", new StepTargetPanel(controller));
         tabs.addTab("Conditions & Actions", new ConditionActionPanel(controller));
         tabs.addTab("Execution", new ExecutionPanel(controller, accessController));
         tabs.addTab("Auto Trigger Flow", new TriggerPanel(controller, accessController));

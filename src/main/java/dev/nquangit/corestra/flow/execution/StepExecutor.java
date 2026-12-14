@@ -6,6 +6,7 @@ import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.flow.TargetRule;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.http.extract.ExtractionResult;
@@ -124,6 +125,22 @@ public class StepExecutor {
             try { template = dev.nquangit.corestra.manual.ManualRequestTemplate.render(template, variables); }
             catch (IllegalArgumentException exception) { return injectionFailure(step, startedAt, exception.getMessage()); }
         }
+        // Target rules never apply in Manual Testing: its explicit target origin is the destination there.
+        String sni = null;
+        String target = null;
+        TargetRule targetRule = step.targetRule();
+        if (!exact && targetRule != null && targetRule.enabled()
+                && !"true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))) {
+            try {
+                TargetRule.Resolved resolved = targetRule.resolve(template, variables);
+                template = resolved.template();
+                sni = resolved.sni();
+                target = describe(targetRule, resolved);
+            } catch (IllegalArgumentException exception) {
+                return injectionFailure(step, startedAt, ruleLabel(targetRule) + " " + exception.getMessage()
+                        + "; request was not sent");
+            }
+        }
         MutableHttpRequest mutableRequest;
         if (exact) {
             mutableRequest = parseRaw(context.metadata().getOrDefault(REQUEST_OVERRIDE, ""), template.authority());
@@ -166,7 +183,7 @@ public class StepExecutor {
             if (step.id().equals(context.metadata().get(RENDER_ONLY_STEP))) {
                 long completedAt = System.currentTimeMillis();
                 return new StepExecutionRecord(step.id(), montoyaRequest.toString(), "", 0, false, RENDERED_MESSAGE,
-                        startedAt, Math.max(completedAt, startedAt), Map.of(), ExecutionFailureType.RENDERED);
+                        startedAt, Math.max(completedAt, startedAt), Map.of(), ExecutionFailureType.RENDERED, target);
             }
             // Record and extract from the prepared native message, including its updated framing.
             renderedRequest = montoyaRequest.toString();
@@ -174,7 +191,11 @@ public class StepExecutor {
             renderedHeaders = montoyaRequest.headers().stream().map(h -> h.name() + ": " + h.value()).toList();
             renderedBody = montoyaRequest.bodyToString();
             sending = true;
-            response = httpClient.send(montoyaRequest, step.sendModeOverride(), exact ? sendExact(context) : context);
+            HttpRequest toSend = montoyaRequest;
+            ExecutionContext sendContext = exact ? sendExact(context) : context;
+            var mode = step.sendModeOverride();
+            response = dev.nquangit.corestra.integration.TransportOptions.withSni(sni,
+                    () -> httpClient.send(toSend, mode, sendContext));
             if (response == null) throw new HttpTransportException(ExecutionFailureType.NO_RESPONSE, "No HTTP response received", null);
             receivedResponse = response.toString();
             statusCode = response.statusCode();
@@ -197,7 +218,7 @@ public class StepExecutor {
                     "Request failed: [" + type + "] " + e.getMessage(),
                     startedAt,
                     Math.max(completedAt, startedAt),
-                    Map.of(), type);
+                    Map.of(), type, target);
         }
 
         // 4. Build request snapshot for extraction
@@ -230,7 +251,22 @@ public class StepExecutor {
                 "",
                 startedAt,
                 Math.max(completedAt, startedAt),
-                extractedVariables);
+                extractedVariables, ExecutionFailureType.NONE, target);
+    }
+
+    private static String ruleLabel(TargetRule rule) {
+        return rule.name().isBlank() ? "Target rule" : "Target rule \"" + rule.name() + "\"";
+    }
+
+    /** "Target rule "X": https://host:443 · Host h · SNI s · path from URL" for logs and the Flow Log. */
+    static String describe(TargetRule rule, TargetRule.Resolved resolved) {
+        StoredRequestTemplate t = resolved.template();
+        String host = t.authority();
+        for (String line : t.headerLines())
+            if (line.regionMatches(true, 0, "Host:", 0, 5)) { host = line.substring(5).strip(); break; }
+        return ruleLabel(rule) + ": " + t.scheme() + "://" + t.host() + ":" + t.port() + " · Host " + host
+                + (resolved.sni() == null ? "" : " · SNI " + resolved.sni())
+                + (rule.pathFromUrl() && !rule.connectTo().isEmpty() ? " · path from URL" : "");
     }
 
     /**

@@ -81,6 +81,9 @@ public final class ProxyPipelineHttpClient implements HttpClient {
     @Override
     public HttpResponse send(HttpRequest request) {
         Objects.requireNonNull(request, "request");
+        if (TransportOptions.sni() != null)
+            throw new HttpTransportException(dev.nquangit.corestra.flow.execution.ExecutionFailureType.REQUEST_PREPARATION,
+                    "A custom SNI needs the Montoya send mode; the Proxy pipeline cannot set it. Request was not sent.", null);
         ProjectSettings settings = Objects.requireNonNullElse(settingsSupplier.get(), ProjectSettings.defaults());
         try {
             String rawResponse = request.httpService().secure()

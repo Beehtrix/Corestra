@@ -11,7 +11,7 @@ class FlowLogPanelFormattingTest {
         String path = "/" + "segment/".repeat(100);
         FlowExecutionLog.Entry entry = new FlowExecutionLog.Entry(
                 "run", "flow", "Flow", "step", true, "", 200, 1L, 2L,
-                "GET " + path + " HTTP/1.1\r\nHost: example.test\r\n\r\n", "");
+                "GET " + path + " HTTP/1.1\r\nHost: example.test\r\n\r\n", "", null);
 
         assertEquals("GET " + path + " HTTP/1.1", FlowLogPanel.requestLine(entry));
     }

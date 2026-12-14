@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.fail;
 
 class ProxyPipelineHttpClientTest {
 
@@ -111,6 +113,22 @@ class ProxyPipelineHttpClientTest {
 
         assertTrue(raw.startsWith("CONNECT [2001:db8::1]:8443 HTTP/1.1\r\n"));
         assertTrue(raw.contains("\r\nHost: [2001:db8::1]:8443\r\n"));
+    }
+
+    @Test
+    void customSniIsRefusedWithoutOpeningASocket() {
+        ProxyPipelineHttpClient client = new ProxyPipelineHttpClient(
+                () -> new ProjectSettings(HttpSendMode.PROXY_PIPELINE, "127.0.0.9", 9090),
+                (host, port, timeout) -> fail("must not connect"),
+                (SSLSocketFactory) SSLSocketFactory.getDefault(),
+                responseFactory());
+        HttpRequest request = request(true, "example.test", 443, "GET", "/", List.of(), "");
+
+        HttpTransportException error = assertThrows(HttpTransportException.class,
+                () -> TransportOptions.withSni("front.test", () -> client.send(request)));
+
+        assertTrue(error.getMessage().contains("SNI"), error.getMessage());
+        assertNull(TransportOptions.sni());
     }
 
     @Test

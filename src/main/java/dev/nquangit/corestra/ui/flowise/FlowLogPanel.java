@@ -198,6 +198,7 @@ public final class FlowLogPanel extends JPanel {
         displayedEntry = entry;
         viewersInitialized = true;
         String summary = entry.flowName() + " | " + stepName(entry) + " | " + entry.durationMillis() + " ms"
+                + (entry.target() == null ? "" : " | Target " + entry.target())
                 + (entry.errorMessage().isBlank() ? "" : " | " + entry.errorMessage());
         details.setText(summary); details.setCaretPosition(0); details.setToolTipText(summary);
         try {

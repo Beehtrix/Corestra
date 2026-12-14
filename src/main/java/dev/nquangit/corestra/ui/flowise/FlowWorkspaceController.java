@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.flowise;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.TargetRule;
 import dev.nquangit.corestra.flow.execution.ExecutionResult;
 import dev.nquangit.corestra.flow.execution.FlowEngine;
 import dev.nquangit.corestra.persistence.FlowRepository;
@@ -128,6 +129,18 @@ public final class FlowWorkspaceController {
         if (current == null || current.sendModeOverride() == mode) return;
         List<FlowStep> updated = activeFlow.steps().stream()
                 .map(step -> step.id().equals(current.id()) ? step.withSendModeOverride(mode) : step).toList();
+        updateFlow(new FlowDefinition(activeFlow.id(), activeFlow.name(), activeFlow.description(),
+                activeFlow.enabled(), updated, activeFlow.rules(), activeFlow.aggregation(), activeFlow.triggerConfig()));
+    }
+
+    /** Saves a target override for the selected step, or null to use the flow's target rules. */
+    public void setSelectedStepTargetRule(TargetRule rule) {
+        if (activeFlow == null || selectedStep == null) return;
+        FlowStep current = activeFlow.steps().stream()
+                .filter(step -> step.id().equals(selectedStep.id())).findFirst().orElse(null);
+        if (current == null || Objects.equals(current.targetRule(), rule)) return;
+        List<FlowStep> updated = activeFlow.steps().stream()
+                .map(step -> step.id().equals(current.id()) ? step.withTargetRule(rule) : step).toList();
         updateFlow(new FlowDefinition(activeFlow.id(), activeFlow.name(), activeFlow.description(),
                 activeFlow.enabled(), updated, activeFlow.rules(), activeFlow.aggregation(), activeFlow.triggerConfig()));
     }

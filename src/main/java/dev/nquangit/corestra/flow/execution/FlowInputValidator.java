@@ -90,6 +90,7 @@ public final class FlowInputValidator {
         for (InjectRule rule : step.injectRules()) {
             if (rule.enabled()) keys.addAll(rule.referencedVariableKeys());
         }
+        if (step.targetRule() != null && step.targetRule().enabled()) keys.addAll(step.targetRule().variableKeys());
         return keys;
     }
 }

@@ -23,6 +23,9 @@ public final class StepExecutionRecord {
     private final long completedAtEpochMillis;
     private final Map<String, String> extractedVariables;
     private final ExecutionFailureType failureType;
+    /** Where a target rule sent the request ("https://h:443 · Host … · SNI …"), or null when no rule applied. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private final String target;
 
     /**
      * Creates a step execution record.
@@ -51,6 +54,14 @@ public final class StepExecutionRecord {
                 startedAtEpochMillis, completedAtEpochMillis, extractedVariables, null);
     }
 
+    /** Creates a step outcome without target-rule details. */
+    public StepExecutionRecord(String stepId, String renderedRequest, String receivedResponse, int responseStatusCode,
+                               boolean success, String errorMessage, long startedAtEpochMillis, long completedAtEpochMillis,
+                               Map<String, String> extractedVariables, ExecutionFailureType failureType) {
+        this(stepId, renderedRequest, receivedResponse, responseStatusCode, success, errorMessage, startedAtEpochMillis,
+                completedAtEpochMillis, extractedVariables, failureType, null);
+    }
+
     /** Restores a step outcome; old records without a category remain UNKNOWN on failure. */
     @JsonCreator
     public StepExecutionRecord(
@@ -63,7 +74,9 @@ public final class StepExecutionRecord {
             @JsonProperty("startedAtEpochMillis") long startedAtEpochMillis,
             @JsonProperty("completedAtEpochMillis") long completedAtEpochMillis,
             @JsonProperty("extractedVariables") Map<String, String> extractedVariables,
-            @JsonProperty("failureType") ExecutionFailureType failureType) {
+            @JsonProperty("failureType") ExecutionFailureType failureType,
+            @JsonProperty("target") String target) {
+        this.target = target == null || target.isBlank() ? null : target;
         this.stepId = normalizeRequiredText(stepId, "stepId");
         this.renderedRequest = renderedRequest == null ? "" : renderedRequest;
         this.receivedResponse = receivedResponse == null ? "" : receivedResponse;
@@ -75,6 +88,15 @@ public final class StepExecutionRecord {
         this.extractedVariables = copyStringMap(extractedVariables);
         this.failureType = success ? ExecutionFailureType.NONE
                 : failureType == null || failureType == ExecutionFailureType.NONE ? ExecutionFailureType.UNKNOWN : failureType;
+    }
+
+    /** Returns where a target rule sent the request, or null when none applied. */
+    public String target() { return target; }
+
+    /** Returns a copy with target-rule details. */
+    public StepExecutionRecord withTarget(String value) {
+        return new StepExecutionRecord(stepId, renderedRequest, receivedResponse, responseStatusCode, success, errorMessage,
+                startedAtEpochMillis, completedAtEpochMillis, extractedVariables, failureType, value);
     }
 
     /** Returns the execution failure category; HTTP 403/429 alone are NONE. */
@@ -184,7 +206,8 @@ public final class StepExecutionRecord {
                 && Objects.equals(receivedResponse, that.receivedResponse)
                 && Objects.equals(errorMessage, that.errorMessage)
                 && failureType == that.failureType
-                && Objects.equals(extractedVariables, that.extractedVariables);
+                && Objects.equals(extractedVariables, that.extractedVariables)
+                && Objects.equals(target, that.target);
     }
 
     /**

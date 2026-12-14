@@ -85,6 +85,12 @@ large controllers/runners with unrelated responsibilities.
   `flow.FlowStepEffective` (`of(flow, step)`, `materialize(flow)`, `withDefaults(flow, vars)`): `FlowEngine`,
   Auto Trigger's live step, Access Flow Targets, teardown, validators, hasher and analyzers already do. Copies of a
   flow (slices, setup prefixes) must keep `flow.rules()`.
+- Target rules (`flow.TargetRule`): `FlowRuleSet.targetRules` (first enabled match on the template origin, `excludedSteps`)
+  and `FlowStep.targetRule` (wins; disabled = use the flow's). `FlowStepEffective.of` puts the effective rule on the step;
+  `StepExecutor` resolves it before inject rules (`TargetRule.resolve`: connect origin/URL, Host, SNI; render failure =
+  INPUT_ERROR, not sent) and skips it in Manual Testing. SNI rides `integration.TransportOptions` (thread-local for one
+  synchronous send) to `MontoyaHttpClient` → `RequestOptions.withServerNameIndicator`; `ProxyPipelineHttpClient` refuses it.
+  `StepExecutionRecord.target` / `FlowExecutionLog.Entry.target` carry the summary.
 - Every JSON value selection (extract, inject, conditions, auth/session outcome rules, Access evaluation,
   Global Retry, transforms, Watch, Manual ignore rules, Auto Trigger and Session scope criteria) goes through
   `access.evaluate.JsonPathSelector`: legacy dot/index paths keep their old meaning, other paths are full

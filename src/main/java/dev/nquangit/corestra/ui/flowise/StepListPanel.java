@@ -12,7 +12,9 @@ import dev.nquangit.corestra.access.variable.RenderMode;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.FlowStepEffective;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.flow.TargetRule;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.InlineEditor;
 import dev.nquangit.corestra.ui.component.MenuGroup;
@@ -389,8 +391,12 @@ public final class StepListPanel extends JPanel {
         StoredRequestTemplate tmpl = step.requestTemplate();
         String method = tmpl != null && tmpl.method() != null ? tmpl.method().toUpperCase() : "GET";
         String endpoint = tmpl == null ? "" : tmpl.scheme() + "://" + tmpl.host() + ":" + tmpl.port() + tmpl.pathAndQuery();
+        FlowDefinition active = controller.activeFlow();
+        TargetRule effectiveTarget = active == null ? null : FlowStepEffective.of(active, step).targetRule();
+        if (effectiveTarget != null && !effectiveTarget.enabled()) effectiveTarget = null; // a disabled own rule with no flow match
         String tooltip = step.name() + " · " + method + " " + endpoint
                 + (step.sendModeOverride() == null ? "" : " · Send via " + RequestSendModeControl.label(step.sendModeOverride()))
+                + (effectiveTarget == null ? "" : " · Target via '" + effectiveTarget.name() + "'")
                 + (progress == null ? "" : " · " + progressTooltip(progress));
         row.setToolTipText(tooltip);
         JLabel badge = buildMethodBadge(method.length() > 10 ? method.substring(0, 9) + "…" : method, dark, base);
@@ -457,8 +463,10 @@ public final class StepListPanel extends JPanel {
             String sendMarker = RequestSendModeControl.marker(step.sendModeOverride());
             if (sendMarker != null) addBadge(badges, buildMarkerBadge(sendMarker,
                     "Send via " + RequestSendModeControl.label(step.sendModeOverride()) + " (overrides Project settings; right-click to change)", dark, base));
+            if (effectiveTarget != null) addBadge(badges, buildMarkerBadge(
+                    "→ " + dev.nquangit.corestra.ui.component.ChooserPopup.clip(targetBadgeHost(effectiveTarget), 22),
+                    targetTooltip(step, effectiveTarget), dark, base));
             if (step.triggerRule().enabled()) addBadge(badges, buildMarkerBadge("Trigger", "Auto trigger rule enabled", dark, base));
-            FlowDefinition active = controller.activeFlow();
             if (step.includeInAggregation() && active != null && active.aggregation().enabled())
                 addBadge(badges, buildMarkerBadge("Agg", "Included in the flow's response aggregation", dark, base));
             // Reserve one badge height so every row has the same size with or without badges.
@@ -1066,6 +1074,40 @@ public final class StepListPanel extends JPanel {
         return label;
     }
 
+    private static String targetBadgeHost(TargetRule rule) {
+        String connect = rule.connectTo().strip();
+        if (!connect.isEmpty()) {
+            int scheme = connect.indexOf("://");
+            String authority = scheme >= 0 ? connect.substring(scheme + 3) : connect;
+            int end = authority.length();
+            for (char separator : new char[]{'/', '?', '#'}) {
+                int index = authority.indexOf(separator);
+                if (index >= 0) end = Math.min(end, index);
+            }
+            return authority.substring(0, end);
+        }
+        if (rule.hostMode() == TargetRule.HostMode.CUSTOM && !rule.host().isBlank()) return rule.host();
+        if (rule.sniMode() == TargetRule.SniMode.CUSTOM && !rule.sni().isBlank()) return rule.sni();
+        return "Host/SNI";
+    }
+
+    private static String targetTooltip(FlowStep step, TargetRule rule) {
+        String source = step.targetRule() != null && step.targetRule().id().equals(rule.id()) ? "step" : "flow";
+        String connect = rule.connectTo().isBlank() ? "captured origin" : rule.connectTo();
+        String host = switch (rule.hostMode()) {
+            case FOLLOW_CONNECT -> "follow connect";
+            case KEEP -> "keep original";
+            case CUSTOM -> rule.host();
+        };
+        String sni = switch (rule.sniMode()) {
+            case DEFAULT -> "Burp default";
+            case FOLLOW_HOST -> "same as Host";
+            case CUSTOM -> rule.sni();
+        };
+        return "Target rule '" + rule.name() + "' (" + source + "): connect " + connect + ", Host " + host
+                + ", SNI " + sni + "; change it in the step's Target tab or Flow settings";
+    }
+
     private static JLabel buildRuleBadge(String shortName, String name, int count, boolean dark, Font base) {
         Color background = switch (shortName) {
             case "E" -> dark ? new Color(0x16382B) : new Color(0xE4F3EB);
@@ -1189,7 +1231,7 @@ public final class StepListPanel extends JPanel {
     static FlowStep copyOf(FlowStep s, String newId) {
         return new FlowStep(newId, s.name() + " (copy)", s.enabled() && !s.triggerRule().enabled(), s.notes(), s.requestTemplate(), s.extractRules(),
                 s.injectRules(), s.preconditions(), s.errorStrategy(), s.lastResponseRaw(), s.triggerRule(),
-                s.includeInAggregation(), s.conditionActionRules(), s.sendModeOverride(), s.manualInjectRulesEnabled());
+                s.includeInAggregation(), s.conditionActionRules(), s.sendModeOverride(), s.manualInjectRulesEnabled(), s.targetRule());
     }
 
     private static int indexOf(FlowDefinition flow, String stepId) {
