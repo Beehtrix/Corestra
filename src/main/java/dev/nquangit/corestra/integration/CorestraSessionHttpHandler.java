@@ -150,15 +150,19 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             SessionSelectionConfig choiceConfig = sessionSelector == null ? null : sessionSelector.configuration();
             choosingSession = choiceConfig != null && choiceConfig.matches(context);
             SessionInjectionPlan plan;
+            String selectedId;
             if (choosingSession) {
                 plan = sessionSelector.choose(context, choiceConfig);
                 if (closed) throw new InteractionAbortedException("Extension unloaded while selecting a session");
+                selectedId = plan.profileId();
             } else {
                 SessionProfileSelection selection = sessionManager.selectProfile(context);
                 if (selection.profile().isEmpty()) {
                     debug("Skipped: no session profile matches", () -> CorestraLog.details("Request", describe(requestToBeSent)));
+                    noteDebug(requestToBeSent.messageId(), ResponseDebugHeaders.Note.none(context.toolTypeName()));
                     return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
                 }
+                selectedId = selection.profile().orElseThrow().id();
                 plan = sessionManager.prepareInjectionRules(selection.profile().orElseThrow(), context);
             }
             List<InjectRule> rules = plan.rules();
@@ -171,6 +175,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             // request resolve from the session chosen for this send, before its injection rules run.
             MutableHttpRequest templated = renderTemplates(mutable, plan.profileId());
             if (rules.isEmpty() && templated == mutable) {
+                noteDebug(requestToBeSent.messageId(), debugNote(plan, selectedId, choosingSession, context, 0, List.of(), false));
                 HttpRequest stripped = withoutActorHeader(requestToBeSent);
                 rememberGeneration(requestToBeSent.messageId(), plan, context, stripped);
                 debugApplied("Session selected; nothing to inject", plan, requestToBeSent);
@@ -182,6 +187,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     ? injectionService.applyRequired(rules, java.util.Map.of(), templated)
                     : injectionService.apply(rules, java.util.Map.of(), templated);
             warnProblems(mutated, plan.profileId(), requestToBeSent.messageId());
+            noteDebug(requestToBeSent.messageId(), debugNote(plan, selectedId, choosingSession, context,
+                    rules.size() - mutated.problems().size(), mutated.problems(), templated != mutable));
             HttpRequest modified = HttpRequestMutationAdapter.apply(requestToBeSent, mutated);
             if (choosingSession && closed) throw new InteractionAbortedException("Extension unloaded while preparing the selected session");
             rememberGeneration(requestToBeSent.messageId(), plan, context, modified);
@@ -314,7 +321,54 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived responseReceived) {
         // Re-login and resend run inside the message's trace, so the auth flow's entries carry L-<id> too.
         try (LogTrace.Scope ignored = openTrace(responseReceived::messageId)) {
-            return handleResponse(responseReceived);
+            ResponseReceivedAction action = handleResponse(responseReceived);
+            return withDebugHeaders(action, responseReceived.messageId());
+        }
+    }
+
+    // --- Optional debug headers (ResponseDebugHeaders, off by default) ---
+
+    private final Map<Integer, ResponseDebugHeaders.Note> debugNotes = new LinkedHashMap<>();
+    private final Map<Integer, String> reloginNotes = new LinkedHashMap<>();
+
+    private ResponseDebugHeaders.Note debugNote(SessionInjectionPlan plan, String selectedId, boolean chosen,
+            SessionTrafficContext context, int applied, List<String> problems, boolean templated) {
+        return new ResponseDebugHeaders.Note(profileName(plan.profileId()), profileName(selectedId), chosen ? "choice" : "scope",
+                context.toolTypeName(), plan.authenticationGeneration(), Math.max(0, applied), problems, templated);
+    }
+
+    private void noteDebug(int messageId, ResponseDebugHeaders.Note note) {
+        if (!ResponseDebugHeaders.isEnabled()) return;
+        synchronized (debugNotes) {
+            debugNotes.put(messageId, note);
+            while (debugNotes.size() > pendingLimit) debugNotes.remove(debugNotes.keySet().iterator().next());
+        }
+    }
+
+    private void noteRelogin(int messageId, String note) {
+        if (!ResponseDebugHeaders.isEnabled()) return;
+        synchronized (debugNotes) {
+            reloginNotes.put(messageId, note);
+            while (reloginNotes.size() > pendingLimit) reloginNotes.remove(reloginNotes.keySet().iterator().next());
+        }
+    }
+
+    private ResponseReceivedAction withDebugHeaders(ResponseReceivedAction action, int messageId) {
+        ResponseDebugHeaders.Note note;
+        String relogin;
+        synchronized (debugNotes) {
+            note = debugNotes.remove(messageId);
+            relogin = reloginNotes.remove(messageId);
+        }
+        if (note == null || !ResponseDebugHeaders.isEnabled() || action == null || action.response() == null) return action;
+        try {
+            HttpResponse decorated = ResponseDebugHeaders.apply(action.response(), note, relogin);
+            return action.annotations() == null ? ResponseReceivedAction.continueWith(decorated)
+                    : ResponseReceivedAction.continueWith(decorated, action.annotations());
+        } catch (RuntimeException failure) {
+            log(CorestraLog.Level.WARN, "Debug headers could not be added; response delivered without them",
+                    () -> CorestraLog.details("Message", messageId, "Error", CorestraLog.describe(failure)));
+            return action;
         }
     }
 
@@ -349,9 +403,11 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 if (recovery.resend() && !closed) {
                     Optional<HttpResponse> retried = resendWithCurrentSession(marker, initiating, context, binaryRules, live);
                     if (retried.isPresent()) {
+                        noteRelogin(responseReceived.messageId(), "session lost, re-login, resent");
                         return ResponseReceivedAction.continueWith(retried.get());
                     }
                 }
+                noteRelogin(responseReceived.messageId(), "session lost, not resent");
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
             Map<String, String> before = CorestraLog.isEnabled(CorestraLog.Level.DEBUG) ? stateValues(marker.profileId()) : null;
@@ -539,6 +595,10 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     public synchronized void close() {
         closed = true;
         requestMarkers.clear();
+        synchronized (debugNotes) {
+            debugNotes.clear();
+            reloginNotes.clear();
+        }
     }
 
     private record SessionRequestMarker(String profileId, long authenticationGeneration,

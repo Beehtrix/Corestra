@@ -129,6 +129,9 @@ public final class CorestraBootstrap {
         Boolean storedJwtExpiry = api.persistence().preferences().getBoolean(jwtExpiryPref);
         boolean jwtExpiry = storedJwtExpiry == null || storedJwtExpiry;
         dev.nquangit.corestra.http.transform.JwtExpiry.setEnabled(jwtExpiry);
+        String debugHeadersPref = dev.nquangit.corestra.integration.ResponseDebugHeaders.PREFERENCE;
+        boolean debugHeaders = Boolean.TRUE.equals(api.persistence().preferences().getBoolean(debugHeadersPref));
+        dev.nquangit.corestra.integration.ResponseDebugHeaders.setEnabled(debugHeaders);
         dev.nquangit.corestra.http.inject.AwsSigV4Signer.useBurpEncoding(
                 text -> burp.api.montoya.core.ByteArray.byteArray(text).getBytes());
         dev.nquangit.corestra.flow.FlowGroups.install(() -> settingsRepo.load().flowGroups());
@@ -190,6 +193,7 @@ public final class CorestraBootstrap {
         registry.registerCloseable(TransformGroups::reset);
         registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpReplayGuard::reset);
         registry.registerCloseable(() -> dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(0));
+        registry.registerCloseable(() -> dev.nquangit.corestra.integration.ResponseDebugHeaders.setEnabled(false));
         registry.registerCloseable(dev.nquangit.corestra.http.transform.JwtExpiry::reset);
         registry.registerCloseable(globalRetryHandler);
         registry.registerCloseable(trafficOrigin);
@@ -426,6 +430,16 @@ public final class CorestraBootstrap {
             api.persistence().preferences().setBoolean(jwtExpiryPref, selected);
             dev.nquangit.corestra.http.transform.JwtExpiry.setEnabled(selected);
         });
+        javax.swing.JCheckBox debugHeadersToggle = new javax.swing.JCheckBox(
+                "Debug: add X-Corestra-Session headers to live responses (profile used, bind, rules, re-login)",
+                debugHeaders);
+        debugHeadersToggle.addActionListener(e -> {
+            boolean selected = debugHeadersToggle.isSelected();
+            api.persistence().preferences().setBoolean(debugHeadersPref, selected);
+            dev.nquangit.corestra.integration.ResponseDebugHeaders.setEnabled(selected);
+            errorLog.log(CorestraLog.Level.INFO, CorestraLog.Area.SESSION, "Session Handler",
+                    "Debug response headers " + (selected ? "on" : "off"), "");
+        });
         // Hotkeys + context menu share one send path; hotkeys live in Burp preferences (all projects).
         var flowSender = new dev.nquangit.corestra.actions.FlowSender(controller, manualController,
                 manualPanel::assertIdle, rootPanel::showManualTesting);
@@ -448,6 +462,8 @@ public final class CorestraBootstrap {
         extensionSettings.add(totpOffsetRow);
         jwtExpiryToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         extensionSettings.add(jwtExpiryToggle);
+        debugHeadersToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        extensionSettings.add(debugHeadersToggle);
         var hotkeyPanel = new dev.nquangit.corestra.ui.project.HotkeySettingsPanel(hotkeys.current(), updated -> {
             updated.save(api.persistence().preferences());
             hotkeys.apply(updated);
