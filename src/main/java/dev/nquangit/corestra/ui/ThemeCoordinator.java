@@ -2,9 +2,17 @@ package dev.nquangit.corestra.ui;
 
 import burp.api.montoya.MontoyaApi;
 
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JList;
+import javax.swing.ListCellRenderer;
+import javax.swing.plaf.UIResource;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Font;
+import java.beans.PropertyChangeEvent;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Provides helper methods for applying the active Burp theme to Swing components.
@@ -33,7 +41,43 @@ public final class ThemeCoordinator {
     public static void applyTheme(Component component, MontoyaApi api) {
         Objects.requireNonNull(component, "component");
         Objects.requireNonNull(api, "api");
+        keepOwnRenderers(component);
         api.userInterface().applyThemeToComponent(component);
+    }
+
+    private static final String GUARDED = "corestra.keepOwnRenderer";
+
+    /**
+     * Burp's theming replaces the renderer of every JList and JComboBox it reaches with its own (Burp 2025:
+     * {@code JList.setCellRenderer(new burp.Zvh1())}), now and on each theme change, so custom rows never showed.
+     * Guards each list/combo below {@code root}: a renderer Corestra set is put back when a Burp class replaces it.
+     */
+    static void keepOwnRenderers(Component root) {
+        if (root instanceof JList<?> list) {
+            @SuppressWarnings("unchecked") JList<Object> l = (JList<Object>) list;
+            guard(l, "cellRenderer", old -> l.setCellRenderer((ListCellRenderer<Object>) old));
+        } else if (root instanceof JComboBox<?> combo) {
+            @SuppressWarnings("unchecked") JComboBox<Object> c = (JComboBox<Object>) combo;
+            guard(c, "renderer", old -> c.setRenderer((ListCellRenderer<Object>) old));
+        }
+        if (root instanceof Container container) {
+            for (Component child : container.getComponents()) keepOwnRenderers(child);
+        }
+    }
+
+    private static void guard(JComponent component, String property, Consumer<Object> restore) {
+        if (component.getClientProperty(GUARDED) != null) return;
+        component.putClientProperty(GUARDED, Boolean.TRUE);
+        component.addPropertyChangeListener(property, (PropertyChangeEvent event) -> {
+            Object old = event.getOldValue();
+            if (old != null && !(old instanceof UIResource) && !fromBurp(old) && fromBurp(event.getNewValue())) {
+                restore.accept(old);
+            }
+        });
+    }
+
+    private static boolean fromBurp(Object value) {
+        return value != null && value.getClass().getName().startsWith("burp.");
     }
 
     /**
