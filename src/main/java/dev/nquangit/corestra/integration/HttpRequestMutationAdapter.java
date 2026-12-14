@@ -5,7 +5,9 @@ import burp.api.montoya.http.message.requests.HttpRequest;
 import dev.nquangit.corestra.http.inject.RequestMutationResult;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -62,17 +64,57 @@ public final class HttpRequestMutationAdapter {
             desiredHeaders.add(HttpHeader.httpHeader(name, line.substring(colon + 1).stripLeading()));
         }
 
-        List<HttpHeader> originalHeaders = original.headers();
-        if (originalHeaders != null && !originalHeaders.isEmpty()) {
-            updated = updated.withRemovedHeaders(originalHeaders);
-        }
-        if (!desiredHeaders.isEmpty()) {
-            updated = updated.withAddedHeaders(desiredHeaders);
-        }
+        updated = applyHeaderChanges(updated, original.headers() == null ? List.of() : original.headers(),
+                desiredHeaders, bodyChanged);
         if (bodyChanged) {
             updated = updated.withBody(mutatedBody);
         }
         return updated;
+    }
+
+    /**
+     * Edits only the header names whose values changed. Removing and re-adding every header (the old way) also
+     * removed and re-added Host, which Burp maps to {@code :authority} on HTTP/2, and the Host could go missing
+     * from a request whose only change was a rendered placeholder. Unchanged headers keep their place.
+     */
+    private static HttpRequest applyHeaderChanges(HttpRequest request, List<HttpHeader> originalHeaders,
+            List<HttpHeader> desiredHeaders, boolean bodyChanged) {
+        Map<String, List<HttpHeader>> before = byName(originalHeaders);
+        Map<String, List<HttpHeader>> after = byName(desiredHeaders);
+        // withBody refreshes Content-Length itself.
+        if (bodyChanged) before.remove("content-length");
+        List<HttpHeader> removed = new ArrayList<>();
+        List<HttpHeader> added = new ArrayList<>();
+        HttpRequest updated = request;
+        for (Map.Entry<String, List<HttpHeader>> entry : before.entrySet()) {
+            List<HttpHeader> old = entry.getValue();
+            List<HttpHeader> now = after.getOrDefault(entry.getKey(), List.of());
+            if (lines(old).equals(lines(now))) continue;
+            if (old.size() == 1 && now.size() == 1) {
+                updated = updated.withUpdatedHeader(now.get(0).name(), now.get(0).value());
+            } else {
+                removed.addAll(old);
+                added.addAll(now);
+            }
+        }
+        after.forEach((name, now) -> {
+            if (!before.containsKey(name)) added.addAll(now);
+        });
+        if (!removed.isEmpty()) updated = updated.withRemovedHeaders(removed);
+        if (!added.isEmpty()) updated = updated.withAddedHeaders(added);
+        return updated;
+    }
+
+    private static Map<String, List<HttpHeader>> byName(List<HttpHeader> headers) {
+        Map<String, List<HttpHeader>> grouped = new LinkedHashMap<>();
+        for (HttpHeader header : headers) {
+            grouped.computeIfAbsent(header.name().toLowerCase(Locale.ROOT), key -> new ArrayList<>()).add(header);
+        }
+        return grouped;
+    }
+
+    private static List<String> lines(List<HttpHeader> headers) {
+        return headers.stream().map(header -> header.name() + ": " + header.value()).toList();
     }
 
     private static RequestLine parseRequestLine(String raw, String fallbackMethod, String fallbackPath) {

@@ -138,7 +138,31 @@ class HttpRequestMutationAdapterTest {
         assertSame(original, HttpRequestMutationAdapter.apply(original, mutation));
     }
 
+    @Test
+    void changedHeadersAreEditedInPlaceAndHostIsNeverRemovedOrReAdded() {
+        List<String> calls = new ArrayList<>();
+        HttpRequest original = request(new RequestState(
+                "GET", "/a", "HTTP/2", "",
+                List.of(header("Host", "virtual.example"), header("Accept", "*/*"), header("Cookie", "s=old"),
+                        header("X-Gone", "1"), header("X-Dup", "a"), header("X-Dup", "b"))), calls);
+        RequestMutationResult mutation = RequestMutationResult.of(
+                "GET /a HTTP/2",
+                List.of("Host: virtual.example", "Accept: */*", "Cookie: s=new", "X-Dup: c", "X-New: 1"),
+                "",
+                List.of());
+
+        HttpRequest updated = HttpRequestMutationAdapter.apply(original, mutation);
+
+        assertEquals(List.of("Host: virtual.example", "Accept: */*", "Cookie: s=new", "X-Dup: c", "X-New: 1"),
+                updated.headers().stream().map(h -> h.name() + ": " + h.value()).toList());
+        assertFalse(calls.stream().anyMatch(call -> call.contains("Host") || call.contains("Accept")), calls.toString());
+    }
+
     private static HttpRequest request(RequestState state) {
+        return request(state, new ArrayList<>());
+    }
+
+    private static HttpRequest request(RequestState state, List<String> calls) {
         return proxy(HttpRequest.class, (p, method, args) -> switch (method.getName()) {
             case "isInScope" -> true;
             case "httpService" -> proxy(burp.api.montoya.http.HttpService.class, (service, m, a) -> switch (m.getName()) {
@@ -156,11 +180,23 @@ class HttpRequestMutationAdapterTest {
                     .filter(header -> header.name().equalsIgnoreCase((String) args[0]))
                     .map(HttpHeader::value)
                     .findFirst().orElse(null);
-            case "withMethod" -> request(state.withMethod((String) args[0]));
-            case "withPath" -> request(state.withPath((String) args[0]));
-            case "withRemovedHeaders" -> request(state.withHeaders(List.of()));
-            case "withAddedHeaders" -> request(state.withAddedHeaders(castHeaders(args[0])));
-            case "withBody" -> request(state.withBody((String) args[0]));
+            case "withMethod" -> request(state.withMethod((String) args[0]), calls);
+            case "withPath" -> request(state.withPath((String) args[0]), calls);
+            case "withRemovedHeaders" -> {
+                List<HttpHeader> gone = castHeaders(args[0]);
+                calls.add("remove " + gone);
+                yield request(state.withHeaders(state.headers().stream().filter(h -> !gone.contains(h)).toList()), calls);
+            }
+            case "withAddedHeaders" -> {
+                calls.add("add " + args[0]);
+                yield request(state.withAddedHeaders(castHeaders(args[0])), calls);
+            }
+            case "withUpdatedHeader" -> {
+                calls.add("update " + args[0]);
+                yield request(state.withHeaders(state.headers().stream().map(h -> h.name().equalsIgnoreCase((String) args[0])
+                        ? header(h.name(), (String) args[1]) : h).toList()), calls);
+            }
+            case "withBody" -> request(state.withBody((String) args[0]), calls);
             case "toString" -> state.method() + " " + state.path() + " " + state.version();
             case "hashCode" -> System.identityHashCode(p);
             case "equals" -> p == args[0];

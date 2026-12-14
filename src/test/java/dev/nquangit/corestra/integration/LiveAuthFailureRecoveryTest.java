@@ -481,7 +481,8 @@ class LiveAuthFailureRecoveryTest {
                 yield request(id, updated, method, path, brokenBody);
             }
             case "withMethod", "withPath" -> request(id, headers, method, path, brokenBody);
-            case "withRemovedHeaders" -> request(id, List.of(), method, path, brokenBody);
+            case "withRemovedHeaders" -> request(id, headers.stream().filter(h -> ((List<?>) a[0]).stream().noneMatch(x -> x == h)).toList(), method, path, brokenBody);
+            case "withUpdatedHeader" -> request(id, headers.stream().map(h -> h.name().equalsIgnoreCase((String) a[0]) ? header((String) a[0], (String) a[1]) : h).toList(), method, path, brokenBody);
             case "withAddedHeaders" -> {
                 List<HttpHeader> combined = new ArrayList<>(headers);
                 @SuppressWarnings("unchecked") List<HttpHeader> added = (List<HttpHeader>) a[0];
