@@ -146,7 +146,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   to the live response only (never to the request); values are single-line.
 - `RequestMutationResult.problems()` = rules that did not change the request (missing var, failed transform, regex/JSON
   no match); every non-required caller logs them at WARN (never drop `diagnostics()` silently).
-- Transports report the request actually sent via `integration.TransportOptions.recordSent` (Montoya: `reqRes.request()`);
+- Transports report the request actually sent via `integration.TransportOptions.recordSent` (Montoya: the request Corestra handed to Burp, never `reqRes.request()`, which carries rewrites by extensions loaded below Corestra, e.g. body encryption);
   `StepExecutor` records/extracts from it (`capturingSent`), so the Flow Log includes unbound session injection.
 - Host: capture keeps a Host line only when it differs from the service authority (virtual host); every request builder
   adds `Host: authority` only when the template has none; proxy pipeline sends the request's own Host.

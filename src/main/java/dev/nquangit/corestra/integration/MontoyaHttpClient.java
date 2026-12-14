@@ -42,7 +42,11 @@ public final class MontoyaHttpClient implements HttpClient {
      */
     @Override
     public HttpResponse send(HttpRequest request) {
-        return origin == null ? sendNative(request) : origin.send(request, this::sendNative);
+        HttpResponse response = origin == null ? sendNative(request) : origin.send(request, this::sendNative);
+        // Record what Corestra handed to Burp, not reqRes.request(): that one also carries rewrites by HTTP handlers of
+        // extensions loaded below Corestra (e.g. body encryption), and Corestra logs, extracts and continues on plain text.
+        TransportOptions.recordSent(request);
+        return response;
     }
 
     private HttpResponse sendNative(HttpRequest request) {
@@ -76,9 +80,6 @@ public final class MontoyaHttpClient implements HttpClient {
         if (response == null) {
             throw new HttpTransportException(ExecutionFailureType.NO_RESPONSE, "No response received from Montoya HTTP send", null);
         }
-        HttpRequest sent = reqRes.request();
-        TransportOptions.recordSent(sent != null ? sent : request);
-
         return response;
     }
 }

@@ -106,6 +106,22 @@ class MontoyaHttpClientTest {
         assertThrows(IllegalStateException.class, () -> client.send(null));
     }
 
+    @Test
+    void send_recordsTheRequestCorestraHandedToBurp_notTheOneLaterExtensionsRewrote() {
+        // Burp's reqRes.request() carries rewrites by HTTP handlers of extensions loaded below Corestra (e.g. body
+        // encryption); the Flow Log, request-side extractors and lane variables must stay on Corestra's plain text.
+        var service = ManualTestMessages.service("a.test", 443, true);
+        HttpRequest plain = ManualTestMessages.request(service, "POST", "/", List.of(), "{\"a\":1}");
+        HttpRequest encrypted = ManualTestMessages.request(service, "POST", "/", List.of(), "ENCRYPTED");
+        HttpResponse response = ManualTestMessages.response("HTTP/1.1 200 OK\r\n\r\n");
+        MontoyaHttpClient client = new MontoyaHttpClient(new StubMontoyaApi(new StubHttp(new StubHttpRequestResponse(response, encrypted))));
+
+        var sent = TransportOptions.capturingSent(() -> client.send(plain));
+
+        assertSame(response, sent.value());
+        assertSame(plain, sent.request());
+    }
+
     // ---------------------------------------------------------------------------
     // Minimal stubs
     // ---------------------------------------------------------------------------
@@ -226,11 +242,13 @@ class MontoyaHttpClientTest {
     /** Stub HttpRequestResponse whose response() returns the provided value (possibly null). */
     private static final class StubHttpRequestResponse implements HttpRequestResponse {
         private final HttpResponse response;
+        private final HttpRequest request;
 
-        StubHttpRequestResponse(HttpResponse response) { this.response = response; }
+        StubHttpRequestResponse(HttpResponse response) { this(response, null); }
+        StubHttpRequestResponse(HttpResponse response, HttpRequest request) { this.response = response; this.request = request; }
 
         @Override public HttpResponse response()       { return response; }
-        @Override public HttpRequest request()         { throw new UnsupportedOperationException(); }
+        @Override public HttpRequest request()         { if (request == null) throw new UnsupportedOperationException(); return request; }
         @Override public burp.api.montoya.http.HttpService httpService() { throw new UnsupportedOperationException(); }
         @Override public Annotations annotations()     { throw new UnsupportedOperationException(); }
         @Override public Optional<TimingData> timingData() { throw new UnsupportedOperationException(); }
