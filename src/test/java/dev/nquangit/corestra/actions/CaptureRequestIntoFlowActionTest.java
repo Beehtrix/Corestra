@@ -21,4 +21,19 @@ class CaptureRequestIntoFlowActionTest {
 
         assertEquals("GET " + path, CaptureRequestIntoFlowAction.defaultName(request));
     }
+
+    @Test
+    void aVirtualHostDifferentFromTheServiceIsKeptOnCapture() {
+        var vhost = dev.nquangit.corestra.integration.ManualTestMessages.request(
+                dev.nquangit.corestra.integration.ManualTestMessages.service("10.0.0.5", 443, true), "GET", "/",
+                java.util.List.of(dev.nquangit.corestra.integration.ManualTestMessages.header("Host", "app.internal"),
+                        dev.nquangit.corestra.integration.ManualTestMessages.header("Accept", "*/*")), "");
+        var plain = dev.nquangit.corestra.integration.ManualTestMessages.request(
+                dev.nquangit.corestra.integration.ManualTestMessages.service("api.test", 8443, true), "GET", "/",
+                java.util.List.of(dev.nquangit.corestra.integration.ManualTestMessages.header("Host", "API.test:8443")), "");
+
+        assertEquals(java.util.List.of("Host: app.internal", "Accept: */*"),
+                CaptureRequestIntoFlowAction.toTemplate(vhost).headerLines());
+        assertEquals(java.util.List.of(), CaptureRequestIntoFlowAction.toTemplate(plain).headerLines());
+    }
 }

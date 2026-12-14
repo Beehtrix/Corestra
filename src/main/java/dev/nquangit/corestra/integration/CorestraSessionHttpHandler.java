@@ -181,6 +181,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     : choosingSession
                     ? injectionService.applyRequired(rules, java.util.Map.of(), templated)
                     : injectionService.apply(rules, java.util.Map.of(), templated);
+            warnProblems(mutated, plan.profileId(), requestToBeSent.messageId());
             HttpRequest modified = HttpRequestMutationAdapter.apply(requestToBeSent, mutated);
             if (choosingSession && closed) throw new InteractionAbortedException("Extension unloaded while preparing the selected session");
             rememberGeneration(requestToBeSent.messageId(), plan, context, modified);
@@ -290,6 +291,14 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         return request.hasHeader(SessionManager.ACTOR_HEADER) ? request.withRemovedHeader(SessionManager.ACTOR_HEADER) : request;
     }
 
+    /** Rules that did not apply would otherwise leave the request going out with no session and no reason. */
+    private void warnProblems(RequestMutationResult result, String profileId, int messageId) {
+        List<String> problems = result.problems();
+        if (problems.isEmpty()) return;
+        log(CorestraLog.Level.WARN, problems.size() + " session rule(s) of '" + profileName(profileId) + "' did not apply",
+                () -> CorestraLog.details("Message", messageId, "Rules", String.join("\n", problems)));
+    }
+
     private void reportStopped(String message) {
         try { diagnostics.accept("Corestra stopped request: " + message); }
         catch (RuntimeException ignored) { /* Logging must not override the drop action. */ }
@@ -397,8 +406,9 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             MutableHttpRequest mutable = new MutableHttpRequest(
                     initiating.method() + " " + requestPath(initiating) + " " + requestVersion(initiating),
                     headerLines(initiating), initiating.bodyToString());
-            HttpRequest retry = HttpRequestMutationAdapter.apply(initiating,
-                    injectionService.apply(plan.rules(), java.util.Map.of(), mutable));
+            RequestMutationResult resent = injectionService.apply(plan.rules(), java.util.Map.of(), mutable);
+            warnProblems(resent, plan.profileId(), live.messageId());
+            HttpRequest retry = HttpRequestMutationAdapter.apply(initiating, resent);
             HttpResponse response = sender.send(retry);
             if (response == null) {
                 log(CorestraLog.Level.WARN, "Resend after re-login got no response; the original response was delivered",

@@ -62,7 +62,7 @@ public final class FlowRepository {
             }
             return cachedFlows = List.copyOf(flowDefinitions);
         } catch (IllegalArgumentException exception) {
-            quarantineInvalidDocument(serializedDocument);
+            quarantineInvalidDocument(serializedDocument, exception);
             return cachedFlows = List.of();
         }
     }
@@ -95,14 +95,8 @@ public final class FlowRepository {
         cachedFlows = List.of();
     }
 
-    private void quarantineInvalidDocument(String serializedDocument) {
-        dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine(CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT.equals(storageKey) ? "Manual Testing flows" : "Flowise flows", quarantineKey);
-        try {
-            extensionData.setString(quarantineKey, serializedDocument);
-        } catch (RuntimeException ignored) {
-            // Recovery should still clear the primary document even when quarantine storage fails.
-        } finally {
-            extensionData.deleteString(storageKey);
-        }
+    private void quarantineInvalidDocument(String serializedDocument, Exception cause) {
+        Quarantine.move(extensionData, CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT.equals(storageKey)
+                ? "Manual Testing flows" : "Flowise flows", storageKey, quarantineKey, serializedDocument, cause);
     }
 }

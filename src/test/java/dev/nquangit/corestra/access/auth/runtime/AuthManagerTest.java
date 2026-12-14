@@ -70,6 +70,19 @@ class AuthManagerTest {
     }
 
     @Test
+    void expiresAtInEpochSecondsIsNotReadAsMillisecondsIn1970() {
+        InMemoryAccessRepository repository = repository(AuthFallbackPolicy.LOGIN_ONLY);
+        RecordingRunner runner = new RecordingRunner()
+                .then(AuthFlowPurpose.LOGIN, success("accessToken", "t", "expiresAt", "1800003600"));
+        Clock now = Clock.fixed(Instant.ofEpochMilli(1_800_000_000_000L), ZoneOffset.UTC);
+
+        AuthEnsureResult result = new AuthManager(repository, runner, new AuthRuleEvaluator(), now)
+                .ensureAuth("auth-1", "env-dev", Map.of("baseUrl", "https://example.test"), RenderMode.STRICT);
+
+        assertEquals(1_800_003_600_000L, result.updatedProfile().orElseThrow().state().expiresAtEpochMillis());
+    }
+
+    @Test
     void loginNormalizesLegacyAuthPrefixedOutputsIncludingExpiry() {
         InMemoryAccessRepository repository = repository(AuthFallbackPolicy.LOGIN_ONLY);
         RecordingRunner runner = new RecordingRunner()

@@ -163,6 +163,14 @@ public class StepExecutor {
             return injectionFailure(step, startedAt, exception.getMessage());
         }
 
+        List<String> problems = mutationResult.problems();
+        if (!problems.isEmpty()) {
+            boolean manual = "true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED));
+            dev.nquangit.corestra.diagnostics.CorestraLog.warn(manual ? dev.nquangit.corestra.diagnostics.CorestraLog.Area.MANUAL_TESTING
+                            : dev.nquangit.corestra.diagnostics.CorestraLog.Area.FLOWISE, step.name(),
+                    problems.size() + " inject rule(s) did not apply; the request was sent without them",
+                    String.join("\n", problems));
+        }
         String renderedRequestLine = mutationResult.requestLine();
         List<String> renderedHeaders = mutationResult.headers();
         String renderedBody = mutationResult.body();
@@ -194,8 +202,19 @@ public class StepExecutor {
             HttpRequest toSend = montoyaRequest;
             ExecutionContext sendContext = exact ? sendExact(context) : context;
             var mode = step.sendModeOverride();
-            response = dev.nquangit.corestra.integration.TransportOptions.withSni(sni,
-                    () -> httpClient.send(toSend, mode, sendContext));
+            String sendSni = sni;
+            var sent = dev.nquangit.corestra.integration.TransportOptions.capturingSent(() ->
+                    dev.nquangit.corestra.integration.TransportOptions.withSni(sendSni, () -> httpClient.send(toSend, mode, sendContext)));
+            response = sent.value();
+            if (sent.request() != null && sent.request() != montoyaRequest) {
+                // Session injection on unbound runs and Burp's session rules change the request after rendering:
+                // the Flow Log and request-side extractors must show what was actually sent.
+                montoyaRequest = sent.request();
+                renderedRequest = montoyaRequest.toString();
+                renderedRequestLine = montoyaRequest.method() + " " + montoyaRequest.path() + " " + montoyaRequest.httpVersion();
+                renderedHeaders = montoyaRequest.headers().stream().map(h -> h.name() + ": " + h.value()).toList();
+                renderedBody = montoyaRequest.bodyToString();
+            }
             if (response == null) throw new HttpTransportException(ExecutionFailureType.NO_RESPONSE, "No HTTP response received", null);
             receivedResponse = response.toString();
             statusCode = response.statusCode();
@@ -237,6 +256,14 @@ public class StepExecutor {
             ExtractionResult result = extractionService.extract(rule, requestSnapshot, responseSnapshot);
             if (result.isSuccess()) {
                 extractedVariables.put(result.targetVariable(), result.value());
+            } else {
+                // Without this the next step silently uses an empty or stale variable.
+                dev.nquangit.corestra.diagnostics.CorestraLog.info(
+                        "true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))
+                                ? dev.nquangit.corestra.diagnostics.CorestraLog.Area.MANUAL_TESTING
+                                : dev.nquangit.corestra.diagnostics.CorestraLog.Area.FLOWISE, step.name(),
+                        "Extractor '" + rule.name() + "' did not set {{" + result.targetVariable() + "}}",
+                        result.failureReason());
             }
         }
 

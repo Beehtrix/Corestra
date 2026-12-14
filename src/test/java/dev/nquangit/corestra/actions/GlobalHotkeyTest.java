@@ -22,6 +22,16 @@ class GlobalHotkeyTest {
     }
 
     @Test
+    void altGrTypingIsNotAHotkey() {
+        // Windows reports AltGr as Ctrl+Alt: AltGr+O on a Polish layout types 'ó' and must not open the picker.
+        assertFalse(GlobalHotkey.isHotkeyPress(CTRL_ALT, 'ó'));
+        assertFalse(GlobalHotkey.isHotkeyPress(CTRL_ALT | InputEvent.ALT_GRAPH_DOWN_MASK, KeyEvent.CHAR_UNDEFINED));
+        assertTrue(GlobalHotkey.isHotkeyPress(CTRL_ALT, KeyEvent.CHAR_UNDEFINED));
+        assertTrue(GlobalHotkey.isHotkeyPress(CTRL_ALT, (char) 0x0f)); // control character for Ctrl+O
+        assertTrue(GlobalHotkey.isHotkeyPress(CTRL_ALT, 'o'));
+    }
+
+    @Test
     void matchesDigitsAndFunctionKeys() {
         assertTrue(GlobalHotkey.matches("Ctrl+7", InputEvent.CTRL_DOWN_MASK, KeyEvent.VK_7));
         assertTrue(GlobalHotkey.matches("Ctrl+Shift+F5", InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK, KeyEvent.VK_F5));

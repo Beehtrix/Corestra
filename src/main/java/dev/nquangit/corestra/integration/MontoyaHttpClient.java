@@ -76,6 +76,8 @@ public final class MontoyaHttpClient implements HttpClient {
         if (response == null) {
             throw new HttpTransportException(ExecutionFailureType.NO_RESPONSE, "No response received from Montoya HTTP send", null);
         }
+        HttpRequest sent = reqRes.request();
+        TransportOptions.recordSent(sent != null ? sent : request);
 
         return response;
     }

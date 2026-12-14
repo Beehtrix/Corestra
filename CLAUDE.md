@@ -49,7 +49,7 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
 Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Authentication, Session Handler,
 Access Testing, Watch, Global Retry, Log, Project (+ Manual Testing).
 - **Log** tab (`ui.log.LogPanel`) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
-  (nothing goes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
+  (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
   `debug(area, source, message, Supplier<String>)` (supplier runs only when DEBUG is recorded — use it on hot paths),
   `details(label, value, …)`, `describe(Throwable)` (stack only in DEBUG), `report`/`reportQuarantine`, `sink(area[, level])`.
@@ -141,6 +141,12 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - `integration.HttpRequestMutationAdapter` edits only header names whose values changed (never remove-all/re-add:
   that also re-added Host, which Burp maps to `:authority` on HTTP/2). Test fakes must honour `withRemovedHeaders(list)`
   and `withUpdatedHeader`.
+- `RequestMutationResult.problems()` = rules that did not change the request (missing var, failed transform, regex/JSON
+  no match); every non-required caller logs them at WARN (never drop `diagnostics()` silently).
+- Transports report the request actually sent via `integration.TransportOptions.recordSent` (Montoya: `reqRes.request()`);
+  `StepExecutor` records/extracts from it (`capturingSent`), so the Flow Log includes unbound session injection.
+- Host: capture keeps a Host line only when it differs from the service authority (virtual host); every request builder
+  adds `Host: authority` only when the template has none; proxy pipeline sends the request's own Host.
 - `HttpMessageSnapshot.regexInput(source)` is the single source of truth for the text a regex
   searches; `ExtractionService` and `RegexSuggestionService` must both use it.
 - Build snapshots from Montoya messages with `integration.HttpMessageSnapshots` so every path
@@ -308,7 +314,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 
 ## Persistence (`persistence`, `access.persistence`)
 
-Versioned JSON in `extensionData()` (`FlowSerializer` + `PersistenceMigrationService`);
+Versioned JSON in `extensionData()` (`FlowSerializer` + `PersistenceMigrationService`); unreadable documents go through
+`persistence.Quarantine.move` (copy first, log the cause, delete the primary only after the copy succeeded);
 preferences in `preferences()`; `lastResponseRaw` is Base64. Project import/export
 (`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`). New enum values are
 appended so existing documents keep loading; add round-trip tests for schema changes. Malformed

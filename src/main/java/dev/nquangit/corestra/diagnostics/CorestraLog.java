@@ -234,6 +234,12 @@ public final class CorestraLog {
                 + "'; Corestra continued without it.");
     }
 
+    /** {@link #reportQuarantine(String, String)} with the parse error, so the user can tell what was wrong. */
+    public static void reportQuarantine(String what, String quarantineKey, Throwable cause) {
+        error(Area.STORAGE, what, "Saved data could not be read and was moved to project key '" + quarantineKey
+                + "'; Corestra continued without it.", cause == null ? "" : details("Cause", describe(cause)));
+    }
+
     /** Makes {@code log} the process-wide target of the static helpers; {@code null} uninstalls. */
     public static void install(CorestraLog log) {
         INSTALLED.set(log);

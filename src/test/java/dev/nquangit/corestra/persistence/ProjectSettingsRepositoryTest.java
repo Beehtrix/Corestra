@@ -11,6 +11,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProjectSettingsRepositoryTest {
 
@@ -49,9 +50,20 @@ class ProjectSettingsRepositoryTest {
         FakeState state = new FakeState();
         state.seed(CorestraSettingsKeys.PROJECT_SETTINGS, "not-json{{");
 
-        ProjectSettings settings = repo(state).load();
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
+        try {
+            ProjectSettingsRepository repo = repo(state);
+            ProjectSettings settings = repo.load();
+            repo.save(ProjectSettings.defaults()); // the next save must not be the only copy left
 
-        assertEquals(ProjectSettings.defaults(), settings);
+            assertEquals(ProjectSettings.defaults(), settings);
+            assertEquals("not-json{{", state.getString(CorestraSettingsKeys.PROJECT_SETTINGS_QUARANTINE));
+            assertTrue(log.snapshot().stream().anyMatch(e -> e.details().contains("Unrecognized token")),
+                    log.snapshot().toString());
+        } finally {
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
+        }
     }
 
     @Test

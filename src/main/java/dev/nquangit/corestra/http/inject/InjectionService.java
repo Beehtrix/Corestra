@@ -314,6 +314,11 @@ public final class InjectionService {
             if (interactive) throw new InteractionAbortedException("Regex did not match for rule '" + rule.name() + "'");
             throw new IllegalArgumentException("Rule '" + rule.name() + "': regex did not match " + scope);
         }
+        if (!pattern.matcher(text).find()) {
+            diagnostics.add("Rule '" + rule.name() + "': skipped — regex did not match " + scope
+                    + " for pattern '" + rule.targetSelector() + "'");
+            return null;
+        }
         boolean literal = interactive || rule.valueSourceType() == InjectRule.ValueSourceType.VARIABLE;
         try {
             String replaced = pattern.matcher(text).replaceAll(

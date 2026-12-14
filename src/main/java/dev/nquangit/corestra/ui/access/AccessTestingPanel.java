@@ -66,6 +66,7 @@ public final class AccessTestingPanel extends JPanel {
         });
         lockTimer = new Timer(500, event -> updateLockState());
         lockTimer.start();
+        // Stopped in removeNotify: a running Swing timer keeps an unloaded extension (and its credentials) in memory.
         add(toolbar(), BorderLayout.NORTH);
         add(tabs, BorderLayout.CENTER);
         updateLockState();
@@ -201,5 +202,17 @@ public final class AccessTestingPanel extends JPanel {
             }
             return null;
         }
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        if (!lockTimer.isRunning()) lockTimer.start();
+    }
+
+    @Override
+    public void removeNotify() {
+        lockTimer.stop();
+        super.removeNotify();
     }
 }

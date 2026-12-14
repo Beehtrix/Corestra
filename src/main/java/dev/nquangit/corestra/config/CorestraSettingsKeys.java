@@ -25,6 +25,9 @@ public final class CorestraSettingsKeys {
      */
     public static final String PROJECT_SETTINGS = "corestra.project.settings";
 
+    /** Unreadable project settings moved aside (never overwritten by the next save). */
+    public static final String PROJECT_SETTINGS_QUARANTINE = "corestra.project.settings.quarantine";
+
     /**
      * Stores persisted Access Testing configuration in Burp project data.
      */
