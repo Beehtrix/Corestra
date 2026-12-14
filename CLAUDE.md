@@ -141,6 +141,9 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - `integration.HttpRequestMutationAdapter` edits only header names whose values changed (never remove-all/re-add:
   that also re-added Host, which Burp maps to `:authority` on HTTP/2). Test fakes must honour `withRemovedHeaders(list)`
   and `withUpdatedHeader`.
+- Debug response headers (`integration.ResponseDebugHeaders`, pref `corestra.debug.responseHeaders`, default off, Project >
+  Extension): `CorestraSessionHttpHandler` notes profile/bind/rules per messageId and adds `X-Corestra-Session[-Bound|-Detail]`
+  to the live response only (never to the request); values are single-line.
 - `RequestMutationResult.problems()` = rules that did not change the request (missing var, failed transform, regex/JSON
   no match); every non-required caller logs them at WARN (never drop `diagnostics()` silently).
 - Transports report the request actually sent via `integration.TransportOptions.recordSent` (Montoya: `reqRes.request()`);

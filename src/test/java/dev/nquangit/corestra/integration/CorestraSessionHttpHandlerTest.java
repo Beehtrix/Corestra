@@ -127,6 +127,57 @@ class CorestraSessionHttpHandlerTest {
     }
 
     @Test
+    void debugHeadersNameTheSessionUsedOnlyWhenEnabled() {
+        HttpResponse plain = handler.handleHttpResponseReceived(
+                editable(130, request(130, "/api", List.of()))).response();
+        handler.handleHttpRequestToBeSent(request(130, "/api", List.of()));
+        assertFalse(handler.handleHttpResponseReceived(editable(130, request(130, "/api", List.of()))).response()
+                .hasHeader(ResponseDebugHeaders.SESSION), "off by default");
+        assertFalse(plain.hasHeader(ResponseDebugHeaders.SESSION));
+
+        ResponseDebugHeaders.setEnabled(true);
+        try {
+            handler.handleHttpRequestToBeSent(request(131, "/api", List.of()));
+            HttpResponse shown = handler.handleHttpResponseReceived(editable(131, request(131, "/api", List.of()))).response();
+
+            assertEquals("General", shown.headerValue(ResponseDebugHeaders.SESSION));
+            assertTrue(shown.headerValue(ResponseDebugHeaders.DETAIL).startsWith("tool=PROXY; selected-by=scope; generation="),
+                    shown.headerValue(ResponseDebugHeaders.DETAIL));
+            assertFalse(shown.hasHeader(ResponseDebugHeaders.BOUND));
+        } finally {
+            ResponseDebugHeaders.setEnabled(false);
+        }
+    }
+
+    /** A received response that supports the header edits the debug headers make. */
+    private static HttpResponseReceived editable(int id, HttpRequest request) {
+        return editable(id, request, List.of());
+    }
+
+    private static HttpResponseReceived editable(int id, HttpRequest request, List<HttpHeader> headers) {
+        return proxy(HttpResponseReceived.class, (p, m, a) -> switch (m.getName()) {
+            case "messageId" -> id;
+            case "initiatingRequest" -> request;
+            case "toolSource" -> proxy(ToolSource.class, (q, n, b) -> n.getName().equals("toolType") ? ToolType.PROXY : null);
+            case "statusCode" -> (short) 200;
+            case "httpVersion" -> "HTTP/1.1";
+            case "headers" -> headers;
+            case "bodyToString" -> "";
+            case "hasHeader" -> headers.stream().anyMatch(h -> h.name().equalsIgnoreCase((String) a[0]));
+            case "headerValue" -> headers.stream().filter(h -> h.name().equalsIgnoreCase((String) a[0]))
+                    .map(HttpHeader::value).findFirst().orElse(null);
+            case "withAddedHeader" -> {
+                List<HttpHeader> updated = new ArrayList<>(headers);
+                updated.add(header((String) a[0], (String) a[1]));
+                yield editable(id, request, updated);
+            }
+            case "withRemovedHeader" -> editable(id, request,
+                    headers.stream().filter(h -> !h.name().equalsIgnoreCase((String) a[0])).toList());
+            default -> throw new UnsupportedOperationException(m.getName());
+        });
+    }
+
+    @Test
     void currentResponseWithCopiedRequestStillUpdatesState() {
         handler.handleHttpRequestToBeSent(request(103, "/api", List.of()));
         handler.handleHttpResponseReceived(response(103, request(103, "/api", List.of()), "rotated"));

@@ -66,7 +66,10 @@ class ManualSwapDialogTest {
         SwingUtilities.invokeAndWait(() -> editors.get(0).setText(editors.get(0).getText().replace("/t", "/admin")));
         SwingUtilities.invokeAndWait(() -> { tabs.setSelectedIndex(0); model.edit("bob", "to", "mallory"); model.edit("alice", "to", "x"); tabs.setSelectedIndex(1); });
         settle();
-        assertEquals(List.of("alice", "bob", "bob"), rendered, "only the unedited actor is rendered again");
+        // The first two renders ran concurrently (any order); the re-render after the edit is bob's alone.
+        assertEquals(3, rendered.size(), rendered.toString());
+        assertEquals(List.of("alice", "bob"), rendered.subList(0, 2).stream().sorted().toList());
+        assertEquals("bob", rendered.get(2), "only the unedited actor is rendered again");
         assertTrue(requestEditors(dialog).get(1).getText().contains("mallory"));
         assertTrue(requestEditors(dialog).get(0).getText().contains("/admin"), "a hand edit is kept");
 
