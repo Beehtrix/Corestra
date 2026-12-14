@@ -261,7 +261,7 @@ public final class SessionManager {
     }
 
     /** A bind target counts as enabled while an enabled profile is bound to it (linked profiles start disabled). */
-    boolean effectivelyEnabled(SessionProfile profile) {
+    public boolean effectivelyEnabled(SessionProfile profile) {
         return profile.enabled() || bindings.entrySet().stream().anyMatch(e -> e.getValue().equals(profile.id())
                 && repository.profile(e.getKey()).map(SessionProfile::enabled).orElse(false));
     }

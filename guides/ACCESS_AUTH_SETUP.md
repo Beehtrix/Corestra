@@ -190,9 +190,11 @@ Placeholder `{{auth.accessToken}}`, `{{auth.header.Authorization}}`, `{{auth.coo
 
 ### Tạm dùng session của user khác (bind)
 
+Màu trong danh sách profile: chấm xanh lá = đang bật, xanh dương = đang tắt nhưng chạy nhờ có profile bật bind vào, vòng xám (tên xám) = tắt. Profile đang bind có chip cam `→ Alice` ngay sau tên; profile đích không có chip. Rê chuột vào dòng để xem trạng thái bằng chữ.
+
 Chọn profile ở chế độ **Linked Auth Profile**, rồi chọn linked profile khác trong dải **⇄ Session** phía trên các tab của editor (hiện ở mọi tab; chuột phải → **Bind to session…** mở đúng ô chọn này), vd. General → Alice. Dải được tô màu khi đang bind; chọn **None** hoặc bấm nút ↺ để quay về. Xem profile đích thì dải hiện **⇄ Used by** kèm nút **Release**. Profile được bind giữ nguyên scope của nó, nên traffic Proxy/Repeater/Flowise/Manual Testing vẫn rơi vào nó như cũ, nhưng mọi xử lý sau đó giống hệt Alice: injection, giá trị `{{auth.*}}`/`{{credentials.*}}`/`{{session.*}}`, login khi cần, re-login khi mất session, cập nhật state. State của General không bị đụng, nên chọn lại **None** là quay về ngay, không cần **Run auth now**.
 
-- **Auth Profile = None — no user** được phép: profile vẫn khớp scope nhưng không làm gì (không login, inject, extract, scheduler; request đi qua nguyên vẹn) cho tới khi bind sang một user — tiện cho một General luôn bật. Tên có ghi chú **(no user)**; làm nguồn bind được, không làm đích được.
+- **Auth Profile = None — no user** được phép: profile vẫn khớp scope nhưng không làm gì (không login, inject, extract, scheduler; request đi qua nguyên vẹn) cho tới khi bind sang một user — tiện cho một General luôn bật. Tên có chip xám **no user**; làm nguồn bind được, không làm đích được.
 - Thứ tự danh sách Session profile là độ ưu tiên: profile bật đầu tiên có scope khớp sẽ thắng, General (luôn ở đầu) là fallback. Kéo thả để sắp xếp, hoặc **Alt+↑/↓** / chuột phải **Move up/down**.
 - Nguồn phải ở chế độ Linked Auth Profile, đích phải có Auth Profile; một bước (đích không được bind tiếp, nguồn không được làm đích); nhiều profile có thể cùng trỏ về một đích.
 - Linked profile tạo tự động mặc định tắt nhưng vẫn làm đích được (đích được coi là bật, kể cả scheduler/keep-alive, khi có profile đang bật bind vào nó).
