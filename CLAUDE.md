@@ -296,6 +296,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Message/confirm/input dialogs: `ui.component.MessageDialogs.show*` (same signatures as `JOptionPane.show*`), never
   `JOptionPane.show*` directly: long text (URLs, step names) wraps/scrolls and inputs have a bounded width, so buttons stay
   on screen. Menu items built from names are clipped with `ChooserPopup.clip` (full text in the tooltip).
+- Burp's `applyThemeToComponent` replaces every JList/JComboBox renderer with its own; `ThemeCoordinator.applyTheme` guards
+  renderers Corestra set (restored when a `burp.*` class replaces them). Custom renderers need no extra work.
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
 - Use Burp-native editors, `StyledButton.primary/success/danger/neutral`, `UiTheme.pick(light, dark)`.
 - Network work off the EDT (`SwingWorker`); no business logic in Swing listeners.
