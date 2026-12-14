@@ -42,6 +42,8 @@ public final class FlowTargetHasher {
             update(digest, request.pathAndQuery());
             request.headerLines().forEach(header -> update(digest, header));
             update(digest, request.body());
+            // Only present when a target rule applies, so hashes of flows without one are unchanged.
+            if (step.targetRule() != null) update(digest, "target:" + step.targetRule());
             for (InjectRule rule : step.injectRules()) {
                 update(digest, rule.id());
                 update(digest, rule.name());

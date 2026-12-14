@@ -91,7 +91,7 @@ public final class AuthFlowVariableMigrator {
             migratedSteps.add(new FlowStep(
                     step.id(), step.name(), step.enabled(), step.notes(), step.requestTemplate(),
                     extractRules, injectRules, step.preconditions(), step.errorStrategy(), step.lastResponseRaw(),
-                    step.triggerRule(), step.includeInAggregation(), step.conditionActionRules(), step.sendModeOverride(), step.manualInjectRulesEnabled()));
+                    step.triggerRule(), step.includeInAggregation(), step.conditionActionRules(), step.sendModeOverride(), step.manualInjectRulesEnabled(), step.targetRule()));
         }
 
         FlowDefinition migrated = new FlowDefinition(

@@ -336,6 +336,8 @@ public final class FlowEngine {
     }
 
     private void logStep(FlowDefinition flow, FlowStep step, StepExecutionRecord record) {
+        if (record.target() != null && record.responseStatusCode() > 0)
+            CorestraLog.info(logArea, flow.name(), "Step '" + flow.stepLabel(step) + "' retargeted by " + record.target(), null);
         if (!CorestraLog.isEnabled(CorestraLog.Level.DEBUG)) return;
         try {
             String status = record.responseStatusCode() > 0 ? "HTTP " + record.responseStatusCode() : "no response";

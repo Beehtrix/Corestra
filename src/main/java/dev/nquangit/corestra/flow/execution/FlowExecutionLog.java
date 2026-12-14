@@ -52,7 +52,7 @@ public final class FlowExecutionLog {
         synchronized (entries) {
             if (result.stepRecords().isEmpty()) {
                 entries.addFirst(new Entry(runId, result.flowId(), result.flowName(), "", result.success(),
-                        result.failureMessage() == null ? "" : result.failureMessage(), 0, 0L, 0L, "", ""));
+                        result.failureMessage() == null ? "" : result.failureMessage(), 0, 0L, 0L, "", "", null));
             } else {
                 for (StepExecutionRecord step : result.stepRecords()) {
                     boolean oversized = payloadSize(step.renderedRequest(), step.receivedResponse()) > maxPayloadBytes;
@@ -61,7 +61,7 @@ public final class FlowExecutionLog {
                     Entry entry = new Entry(runId, result.flowId(), result.flowName(), step.stepId(),
                             step.success(), error, step.responseStatusCode(),
                             step.startedAtEpochMillis(), step.completedAtEpochMillis(),
-                            oversized ? "" : step.renderedRequest(), oversized ? "" : step.receivedResponse());
+                            oversized ? "" : step.renderedRequest(), oversized ? "" : step.receivedResponse(), step.target());
                     entries.addFirst(entry);
                     payloadBytes += payloadSize(entry.request(), entry.response());
                     trimToLimits();
@@ -104,7 +104,7 @@ public final class FlowExecutionLog {
         listeners.add(Objects.requireNonNull(listener, "listener"));
     }
 
-    /** One request/response exchange in a flow run. */
+    /** One request/response exchange in a flow run; {@code target} is the target-rule summary or null. */
     public record Entry(
             String runId,
             String flowId,
@@ -116,7 +116,8 @@ public final class FlowExecutionLog {
             long startedAtEpochMillis,
             long completedAtEpochMillis,
             String request,
-            String response) {
+            String response,
+            String target) {
         /** Returns elapsed milliseconds. */
         public long durationMillis() {
             return Math.max(0L, completedAtEpochMillis - startedAtEpochMillis);

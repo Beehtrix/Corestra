@@ -17,7 +17,8 @@ import java.util.Objects;
  * <p>Shared inject rules run before the step's own rules; an enabled step rule with the same
  * target and selector replaces the shared one for that step. Shared extract rules run after the
  * step's own extractors, unless an enabled step extractor writes the same variable. Disabled and
- * excluded shared rules are left out.
+ * excluded shared rules are left out. A step without an enabled target rule of its own gets the
+ * flow's first enabled, non-excluded target rule that matches its template origin.
  */
 public final class FlowStepEffective {
     private FlowStepEffective() { }
@@ -25,7 +26,11 @@ public final class FlowStepEffective {
     /** Returns {@code step} with the flow's shared rules merged in. */
     public static FlowStep of(FlowDefinition flow, FlowStep step) {
         FlowRuleSet rules = flow.rules();
-        if (rules.sharedInjectRules().isEmpty() && rules.sharedExtractRules().isEmpty()) return step;
+        if (!rules.hasStepRules()) return step;
+        if (!rules.targetRules().isEmpty() && (step.targetRule() == null || !step.targetRule().enabled())) {
+            TargetRule target = rules.targetRuleFor(step.id(), step.requestTemplate());
+            if (target != null) step = step.withTargetRule(target);
+        }
         List<InjectRule> inject = new ArrayList<>();
         for (InjectRule shared : rules.sharedInjectRules()) {
             if (shared.enabled() && !rules.excludedSteps(shared.id()).contains(step.id())
@@ -49,7 +54,7 @@ public final class FlowStepEffective {
     /** Returns the flow with shared rules merged into each step and removed from its settings (defaults kept); idempotent. */
     public static FlowDefinition materialize(FlowDefinition flow) {
         FlowRuleSet rules = flow.rules();
-        if (rules.sharedInjectRules().isEmpty() && rules.sharedExtractRules().isEmpty()) return flow;
+        if (!rules.hasStepRules()) return flow;
         return new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(),
                 flow.steps().stream().map(step -> of(flow, step)).toList(),
                 new FlowRuleSet(List.of(), List.of(), null, rules.defaultVariables()),

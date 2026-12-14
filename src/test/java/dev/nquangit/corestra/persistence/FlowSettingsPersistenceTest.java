@@ -34,6 +34,25 @@ class FlowSettingsPersistenceTest {
     }
 
     @Test
+    void targetRulesRoundTripOnFlowAndStep() {
+        dev.nquangit.corestra.flow.TargetRule flowRule = new dev.nquangit.corestra.flow.TargetRule("t", "Prod", true,
+                "re:^(.+)\\.dev\\.test$", "https://$1.test", false, dev.nquangit.corestra.flow.TargetRule.HostMode.CUSTOM,
+                "{{host}}", dev.nquangit.corestra.flow.TargetRule.SniMode.FOLLOW_HOST, "");
+        dev.nquangit.corestra.flow.TargetRule own = new dev.nquangit.corestra.flow.TargetRule("o", "", true, "",
+                "{{url}}", true, null, null, dev.nquangit.corestra.flow.TargetRule.SniMode.CUSTOM, "front.test");
+        FlowDefinition flow = flow(new FlowRuleSet(List.of(), List.of(), Map.of("t", List.of("s")), null, List.of(flowRule)),
+                step("s").withTargetRule(own));
+
+        String json = serializer.serialize(List.of(flow));
+        FlowDefinition restored = serializer.deserialize(json).getFirst();
+
+        assertEquals(flow, restored);
+        assertEquals(java.util.Set.of("s"), restored.rules().excludedSteps("t"));
+        assertFalse(serializer.serialize(List.of(flow(FlowRuleSet.empty(), step("s")))).contains("\"targetRule\""),
+                "steps without a rule do not write the field");
+    }
+
+    @Test
     void documentWithoutSettingsFieldsStillLoads() {
         String json = serializer.serialize(List.of(flow(FlowRuleSet.empty(), step("s"))))
                 .replace("\"excludedSteps\":{},", "").replace(",\"defaultVariables\":{}", "")

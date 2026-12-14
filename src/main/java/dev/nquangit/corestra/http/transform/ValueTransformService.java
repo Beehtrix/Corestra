@@ -12,6 +12,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -47,8 +48,8 @@ import java.util.zip.InflaterInputStream;
  * {@code jsonEscape}, {@code jsonUnescape}, {@code unicodeUnescape}, {@code gunzip},
  * {@code inflate[:raw]}, {@code qrDecode[:all]},
  * {@code substring:START[:END]}, {@code prefix:TEXT}, {@code suffix:TEXT},
- * {@code stripPrefix:TEXT}, {@code stripSuffix:TEXT}, and
- * {@code replaceRegex:PATTERN=>REPLACEMENT}, {@code hexEncode}, and
+ * {@code stripPrefix:TEXT}, {@code stripSuffix:TEXT}, {@code urlOrigin}, {@code urlHost},
+ * {@code urlPort}, {@code urlPath}, {@code replaceRegex:PATTERN=>REPLACEMENT}, {@code hexEncode}, and
  * {@code decodeText[:CHARSET]}, checksums, HMAC, PKCE S256, JWT decoding/claims,
  * {@code group:NAME}, and {@code totp[:DIGITS[:PERIOD[:ALGORITHM]]]}. Binary inputs remain bytes until an encoding or decoding
  * operation produces text; the final output must be text for storage in execution variables.</p>
@@ -449,6 +450,7 @@ public final class ValueTransformService {
                     ? value.substring(argument.length()) : value;
             case "stripsuffix" -> value.endsWith(requiredArgument(operation, argument))
                     ? value.substring(0, value.length() - argument.length()) : value;
+            case "urlorigin", "urlhost", "urlport", "urlpath" -> urlPart(value, operation);
             case "replaceregex" -> replaceRegex(value, requiredArgument(operation, argument));
             default -> throw new IllegalArgumentException("unknown transform");
         };
@@ -645,6 +647,31 @@ public final class ValueTransformService {
         } catch (PatternSyntaxException exception) {
             throw new IllegalArgumentException("invalid regex: " + exception.getDescription(), exception);
         }
+    }
+
+    private String urlPart(String value, String operation) {
+        URI uri;
+        try {
+            uri = URI.create(value.strip());
+        } catch (IllegalArgumentException ignored) {
+            throw new IllegalArgumentException("expected an absolute http(s) URL with a host");
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        String host = uri.getHost();
+        if ((!scheme.equals("http") && !scheme.equals("https")) || host == null) {
+            throw new IllegalArgumentException("expected an absolute http(s) URL with a host");
+        }
+        int defaultPort = scheme.equals("http") ? 80 : 443;
+        int port = uri.getPort();
+        return switch (operation) {
+            case "urlorigin" -> scheme + "://" + host
+                    + (port >= 0 && port != defaultPort ? ":" + port : "");
+            case "urlhost" -> host;
+            case "urlport" -> Integer.toString(port >= 0 ? port : defaultPort);
+            case "urlpath" -> (uri.getRawPath().isEmpty() ? "/" : uri.getRawPath())
+                    + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
+            default -> throw new IllegalArgumentException("unknown URL part transform");
+        };
     }
 
     private int parseIndex(String raw, String name) {

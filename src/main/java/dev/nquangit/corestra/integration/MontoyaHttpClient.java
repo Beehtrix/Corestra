@@ -2,6 +2,7 @@ package dev.nquangit.corestra.integration;
 
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.Http;
+import burp.api.montoya.http.RequestOptions;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
@@ -58,7 +59,9 @@ public final class MontoyaHttpClient implements HttpClient {
         }
         HttpRequestResponse reqRes;
         try {
-            reqRes = http.sendRequest(request);
+            String sni = TransportOptions.sni();
+            reqRes = sni == null ? http.sendRequest(request)
+                    : http.sendRequest(request, RequestOptions.requestOptions().withServerNameIndicator(sni));
         } catch (RuntimeException exception) {
             throw new HttpTransportException(HttpTransportException.classify(exception), "Montoya HTTP send failed; Burp HTTP API may be unavailable during "
                     + "startup, project close, or extension unload.", exception);

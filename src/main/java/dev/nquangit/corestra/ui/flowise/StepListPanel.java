@@ -1189,7 +1189,7 @@ public final class StepListPanel extends JPanel {
     static FlowStep copyOf(FlowStep s, String newId) {
         return new FlowStep(newId, s.name() + " (copy)", s.enabled() && !s.triggerRule().enabled(), s.notes(), s.requestTemplate(), s.extractRules(),
                 s.injectRules(), s.preconditions(), s.errorStrategy(), s.lastResponseRaw(), s.triggerRule(),
-                s.includeInAggregation(), s.conditionActionRules(), s.sendModeOverride(), s.manualInjectRulesEnabled());
+                s.includeInAggregation(), s.conditionActionRules(), s.sendModeOverride(), s.manualInjectRulesEnabled(), s.targetRule());
     }
 
     private static int indexOf(FlowDefinition flow, String stepId) {
