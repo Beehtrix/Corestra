@@ -91,6 +91,12 @@ everything and registers tabs, context menus, the session-handling action and HT
   `ManualPromoteDialog`; promoted targets set `AccessFlowTarget.inlineTemplates` (Access runner renders manual
   `{{var}}` itself). No automatic verdict anywhere in Manual Testing. UI shows raw values (no masking);
   only file exports/finding drafts are redacted.
+- Organizer evidence (`flow.execution.OrganizerLog`, sink installed by bootstrap): `StepExecutor` calls `OrganizerLog.sent` after a
+  send with the recorded request (`recordSent`); `FlowEngine` sets the flow/step scope (`OrganizerLog.during`). Only contexts with
+  metadata `OrganizerLog.AREA` (Flowise Execution `RunFlowAction(engine, metadata)`, `ManualTestRunner`) are copied; items go to the
+  Organizer Inbox (no collection API) with Notes `[Corestra <Area> #flowKey] flow · step · run`; `flowKey` = 8 hex of
+  SHA-256("corestra:"+area+":"+flowId). Modes `flow.OrganizerLogMode` (FULL/NO_RESPONSE_BODY/OFF): `FlowRuleSet.organizerLog`
+  (absent = FULL) < `FlowStep.organizerLog` (null = flow's). Project switch `ProjectSettings.organizerLog` (absent = on; project-scoped).
 - `SessionManager` is late-bound through an `AtomicReference` to break the engine ↔ session cycle.
 - Three independent automatic paths on live traffic — keep them separate:
   `CorestraSessionHandlingAction` (Burp session rules), `CorestraSessionHttpHandler`

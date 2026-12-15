@@ -95,6 +95,8 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private final JLabel storageUsageLabel = new JLabel(" ");
     private final JRadioButton standardSendRadio = new JRadioButton("Standard");
     private final JRadioButton proxyPipelineRadio = new JRadioButton("Proxy Pipeline");
+    private final javax.swing.JCheckBox organizerLogBox = new javax.swing.JCheckBox(
+            "Copy requests sent by Flowise and Manual Testing runs to Burp Organizer");
     private final JTextField proxyHostField = new JTextField();
     private final JTextField proxyPortField = new JTextField();
     private final JComboBox<ExportMode> accessExportModeCombo = new JComboBox<>(
@@ -236,7 +238,10 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     private JPanel buildContent() {
         JPanel stack = new JPanel(new BorderLayout(0, 4));
-        stack.add(buildSettingsSection(), BorderLayout.NORTH);
+        JPanel settings = new JPanel(new BorderLayout(0, 4));
+        settings.add(buildSettingsSection(), BorderLayout.NORTH);
+        settings.add(buildOrganizerSection(), BorderLayout.SOUTH);
+        stack.add(settings, BorderLayout.NORTH);
         JPanel middle = new JPanel(new BorderLayout(0, 4));
         middle.add(buildTransferSection(), BorderLayout.NORTH);
         middle.add(buildTransformGroupsSection(), BorderLayout.SOUTH);
@@ -341,6 +346,22 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         section.setBorder(BorderFactory.createTitledBorder("HTTP send mode"));
         section.add(mode);
         section.add(proxy);
+        return section;
+    }
+
+    private JPanel buildOrganizerSection() {
+        organizerLogBox.setToolTipText("Evidence that survives a Burp restart and is found by Burp Search: items land in "
+                + "Organizer's Inbox, Notes tagged [Corestra Flowise|Manual #flow-key]. Per flow and per step: Flow settings "
+                + "and the step's right-click menu. Auth, setup, session-rule and Auto Trigger runs are never copied.");
+        organizerLogBox.addActionListener(e -> {
+            if (refreshingSettingsControls) return;
+            currentSettings = settingsRepo.load().withOrganizerLog(organizerLogBox.isSelected());
+            settingsRepo.save(currentSettings);
+            touchProject();
+        });
+        JPanel section = new JPanel(new BorderLayout());
+        section.setBorder(BorderFactory.createTitledBorder("Organizer evidence (saved in this project)"));
+        section.add(organizerLogBox, BorderLayout.CENTER);
         return section;
     }
 
@@ -490,6 +511,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         try {
             standardSendRadio.setSelected(currentSettings.sendMode() == HttpSendMode.STANDARD);
             proxyPipelineRadio.setSelected(currentSettings.sendMode() == HttpSendMode.PROXY_PIPELINE);
+            organizerLogBox.setSelected(currentSettings.organizerLog());
             proxyHostField.setText(currentSettings.proxyHost());
             proxyPortField.setText(Integer.toString(currentSettings.proxyPort()));
             // Requests may opt into Proxy Pipeline even when the project default is Standard.

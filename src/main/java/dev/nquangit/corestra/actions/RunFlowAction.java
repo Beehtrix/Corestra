@@ -23,6 +23,7 @@ import java.util.UUID;
 public final class RunFlowAction {
 
     private final FlowEngine engine;
+    private final Map<String, String> metadata;
 
     /**
      * Creates a run action backed by the supplied engine.
@@ -31,7 +32,13 @@ public final class RunFlowAction {
      * @throws NullPointerException if {@code engine} is {@code null}
      */
     public RunFlowAction(FlowEngine engine) {
+        this(engine, Map.of());
+    }
+
+    /** Creates a run action whose runs carry {@code metadata} (e.g. the Organizer area of user-started runs). */
+    public RunFlowAction(FlowEngine engine, Map<String, String> metadata) {
         this.engine = Objects.requireNonNull(engine, "engine");
+        this.metadata = Map.copyOf(metadata);
     }
 
     /**
@@ -102,11 +109,11 @@ public final class RunFlowAction {
         return step.withEnabled(true);
     }
 
-    private static ExecutionContext newContext(
+    private ExecutionContext newContext(
             FlowDefinition flow,
             Map<String, String> initialVariables) {
         ExecutionContext context = ExecutionContext.start(
-                UUID.randomUUID().toString(), flow.id(), Map.of(), System.currentTimeMillis());
+                UUID.randomUUID().toString(), flow.id(), metadata, System.currentTimeMillis());
         if (initialVariables != null) {
             for (Map.Entry<String, String> entry : initialVariables.entrySet()) {
                 context = context.withVariable(entry.getKey(), entry.getValue());

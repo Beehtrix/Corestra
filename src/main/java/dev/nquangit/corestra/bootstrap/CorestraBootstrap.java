@@ -195,6 +195,12 @@ public final class CorestraBootstrap {
         registry.registerCloseable(() -> dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(0));
         registry.registerCloseable(() -> dev.nquangit.corestra.integration.ResponseDebugHeaders.setEnabled(false));
         registry.registerCloseable(dev.nquangit.corestra.http.transform.JwtExpiry::reset);
+        // Evidence of user-started Flowise/Manual runs: Organizer Inbox, Notes tagged per flow (no collection API in Montoya).
+        dev.nquangit.corestra.flow.execution.OrganizerLog.install((request, response, notes, omitBody) ->
+                api.organizer().sendToOrganizer(burp.api.montoya.http.message.HttpRequestResponse.httpRequestResponse(
+                        request, omitBody ? response.withBody("") : response,
+                        burp.api.montoya.core.Annotations.annotations(notes))), () -> settingsRepo.load().organizerLog());
+        registry.registerCloseable(dev.nquangit.corestra.flow.execution.OrganizerLog::reset);
         registry.registerCloseable(globalRetryHandler);
         registry.registerCloseable(trafficOrigin);
 

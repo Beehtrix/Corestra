@@ -57,7 +57,7 @@ public final class FlowStepEffective {
         if (!rules.hasStepRules()) return flow;
         return new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(),
                 flow.steps().stream().map(step -> of(flow, step)).toList(),
-                new FlowRuleSet(List.of(), List.of(), null, rules.defaultVariables()),
+                new FlowRuleSet(List.of(), List.of(), null, rules.defaultVariables()).withOrganizerLog(rules.organizerLog()),
                 flow.aggregation(), flow.triggerConfig());
     }
 

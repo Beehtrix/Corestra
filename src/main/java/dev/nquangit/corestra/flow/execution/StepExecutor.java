@@ -219,6 +219,7 @@ public class StepExecutor {
             receivedResponse = response.toString();
             statusCode = response.statusCode();
             if (statusCode <= 0) throw new HttpTransportException(ExecutionFailureType.NO_RESPONSE, "No valid HTTP response status received", null);
+            OrganizerLog.sent(context, montoyaRequest, response);
         } catch (Exception e) {
             long completedAt = System.currentTimeMillis();
             boolean interrupted = Thread.currentThread().isInterrupted() || HttpTransportException.wasInterrupted(e);

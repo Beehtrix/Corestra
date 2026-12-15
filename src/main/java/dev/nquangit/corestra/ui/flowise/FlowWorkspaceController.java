@@ -133,6 +133,15 @@ public final class FlowWorkspaceController {
                 activeFlow.enabled(), updated, activeFlow.rules(), activeFlow.aggregation(), activeFlow.triggerConfig()));
     }
 
+    /** Saves a step's own Organizer log mode, or null to use the flow's. */
+    public void setStepOrganizerLog(String stepId, dev.nquangit.corestra.flow.OrganizerLogMode mode) {
+        if (activeFlow == null || activeFlow.steps().stream().noneMatch(step -> step.id().equals(stepId) && step.organizerLog() != mode)) return;
+        List<FlowStep> updated = activeFlow.steps().stream()
+                .map(step -> step.id().equals(stepId) ? step.withOrganizerLog(mode) : step).toList();
+        updateFlow(new FlowDefinition(activeFlow.id(), activeFlow.name(), activeFlow.description(),
+                activeFlow.enabled(), updated, activeFlow.rules(), activeFlow.aggregation(), activeFlow.triggerConfig()));
+    }
+
     /** Saves a target override for the selected step, or null to use the flow's target rules. */
     public void setSelectedStepTargetRule(TargetRule rule) {
         if (activeFlow == null || selectedStep == null) return;

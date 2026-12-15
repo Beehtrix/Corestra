@@ -19,6 +19,7 @@ import dev.nquangit.corestra.util.Duplicates;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -61,6 +62,7 @@ public final class FlowSettingsPanel extends JPanel {
     final JTable variablesTable = table(variablesModel);
     final JTable targetTable = table(targetModel);
     private boolean refreshing;
+    private final JComboBox<dev.nquangit.corestra.flow.OrganizerLogMode> organizerLog = OrganizerLogControl.flowSelector();
 
     public FlowSettingsPanel(FlowWorkspaceController controller, AccessUiController accessController) {
         super(new BorderLayout());
@@ -123,6 +125,18 @@ public final class FlowSettingsPanel extends JPanel {
         tabs.addTab("Header & rules", rulesSplit);
         tabs.addTab("Default variables", variables);
         tabs.addTab("Target", targets);
+        JPanel organizer = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 2));
+        JLabel organizerLabel = new JLabel("Organizer log (steps without their own):");
+        organizerLabel.setLabelFor(organizerLog);
+        organizerLabel.setToolTipText(OrganizerLogControl.HINT);
+        organizer.add(organizerLabel);
+        organizer.add(organizerLog);
+        organizerLog.addActionListener(event -> {
+            if (refreshing || controller.activeFlow() == null) return;
+            var mode = (dev.nquangit.corestra.flow.OrganizerLogMode) organizerLog.getSelectedItem();
+            if (mode != null && mode != rules().organizerLog()) controller.updateActiveFlowRules(rules().withOrganizerLog(mode));
+        });
+        add(organizer, BorderLayout.NORTH);
         add(tabs, BorderLayout.CENTER);
 
         controller.addFlowChangeListener(this::refresh);
@@ -163,6 +177,8 @@ public final class FlowSettingsPanel extends JPanel {
                         rule.extractorType().usesSourceSelector() ? rule.sourceSelector() : "", rule.targetVariableName(),
                         skips(flow, rules.excludedSteps(rule.id()))});
             }
+            organizerLog.setSelectedItem(rules.organizerLog());
+            organizerLog.setEnabled(flow != null);
             targetModel.setRowCount(0);
             for (TargetRule rule : rules.targetRules()) {
                 targetModel.addRow(new Object[]{rule.enabled(), rule.name(), targetMatch(rule), targetConnect(rule),

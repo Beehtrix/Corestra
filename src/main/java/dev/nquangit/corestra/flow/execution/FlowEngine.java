@@ -227,7 +227,8 @@ public final class FlowEngine {
                     StepExecutionProgress.Phase.STARTED, attempt, 0, ""));
             StepExecutionRecord record;
             FlowStep effective = FlowStepEffective.of(flow, step);
-            try { record = stepExecutor.execute(effective, currentContext, httpClient); }
+            ExecutionContext stepContext = currentContext;
+            try { record = OrganizerLog.during(flow, step, () -> stepExecutor.execute(effective, stepContext, httpClient)); }
             catch (RuntimeException failure) {
                 if (observing) report(controlState, new StepExecutionProgress(context.runId(), flow.id(), flow.name(), step.id(), step.name(),
                         StepExecutionProgress.Phase.FAILED, attempt, 0, Objects.requireNonNullElse(failure.getMessage(), "Step failed")));
