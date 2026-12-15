@@ -9,6 +9,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SessionScopeTest {
     @Test
+    void toolsRoundTripDefaultForLegacyJsonAndParticipateInValueSemantics() throws Exception {
+        var mapper = new ObjectMapper();
+        var criterion = criterion(SessionCriterionType.HOST, "", "^api\\.example$");
+        var rule = new SessionScopeRule("API", List.of(criterion(SessionCriterionType.PATH, "", "^/api")));
+        var tools = new SessionToolSources(false, List.of("PROXY", "OTHER"), true);
+        var scope = new SessionScope(SessionScopeMode.CUSTOM, List.of(criterion), List.of(rule), tools);
+
+        assertEquals(scope, mapper.readValue(mapper.writeValueAsString(scope), SessionScope.class));
+        assertEquals(SessionToolSources.DEFAULT, mapper.readValue(
+                "{\"mode\":\"CUSTOM\",\"criteria\":[],\"rules\":[]}", SessionScope.class).tools());
+        assertFalse(scope.equals(scope.withTools(SessionToolSources.DEFAULT)));
+
+        SessionScope changed = scope.withTools(new SessionToolSources(false, List.of("REPEATER"), false));
+        assertEquals(scope.mode(), changed.mode());
+        assertEquals(scope.criteria(), changed.criteria());
+        assertEquals(scope.rules(), changed.rules());
+    }
+
+    @Test
     void jsonPathCriterionMatchesJsonBodyValuesAndRoundTrips() throws Exception {
         var role = new SessionScopeCriterion(SessionCriterionType.JSON_PATH, "$.users[?(@.active)].role", "^admin$");
         String body = "{\"users\":[{\"active\":false,\"role\":\"user\"},{\"active\":true,\"role\":\"admin\"}]}";

@@ -109,14 +109,20 @@ Các placeholder `Empty custom scope` do bản cũ tự tạo được loại b�
 
 Chế độ **BURP_TARGET_SCOPE** tiếp tục dùng Target scope của Burp; bảng Custom không tham gia matching. Các điều kiện Custom vẫn được lưu để bạn chuyển lại.
 
-## 6. Kiểm tra trong Burp
+## 6. Nguồn request: Proxy, Repeater, … và extension khác
+
+**Requests from** (đầu tab **Scope**, áp dụng ở cả hai chế độ scope) chọn traffic live nào profile xử lý: **All Burp tools** (mặc định, profile cũ giữ nguyên) hoặc **Only:** Proxy, Repeater, Intruder, Scanner, Other (Target, Sequencer, Organizer, Burp AI, Recorded login replayer). **Also requests sent by other extensions** là lựa chọn riêng, phải tick rõ: bật nó thì request do extension khác gửi (ví dụ một extension fuzz) được gắn session này. Burp chỉ cho biết request đến từ một extension, không cho biết extension nào, nên hãy giữ scope hẹp (ví dụ header `X-Corestra-User`): request khớp scope của mọi extension đều nhận session, kể cả các công cụ như Autorize cố tình gửi session của user khác. Nguồn không được tick thì profile không khớp, request rơi xuống profile kế tiếp và cuối cùng là General. Dòng đầu của ô Preview nhắc lại lựa chọn này. Request do chính Corestra gửi (Flowise, Manual Testing, Access) không bao giờ bị lọc. Với profile standalone, cột **Tools** trên từng rule injection/extraction vẫn lọc hẹp thêm: rule chỉ cho một tool mà profile đã tắt thì không bao giờ chạy. **Select session** (Ctrl+Alt+S) hiện profile không nhận request Repeater là không chọn được (`not applied to Repeater requests`).
+
+Ví dụ: một extension fuzz nằm trên Corestra gửi request bằng API của Burp, nên Burp báo tool là **Extensions**. Mở Session Profile của user cần dùng, tab **Scope**, tick **Also requests sent by other extensions**, và để request của extension mang header `X-Corestra-User: <tên>` (hoặc giới hạn bằng host/path). Từ đó request của extension được inject session của user này; các extension khác không mang header đó thì không bị ảnh hưởng.
+
+## 7. Kiểm tra trong Burp
 
 1. Gửi request đến host đã cấu hình, đúng port/path và có đúng header `X-User`.
 2. Kiểm tra Logger/request gửi đi có session của profile mong muốn.
 3. Thử bỏ header, đổi header, đổi host hoặc port; profile đó phải không được chọn.
 4. Kiểm tra host thứ hai với đúng bộ điều kiện của rule thứ hai.
 
-Nếu nhiều Session Profile cùng khớp, hệ thống vẫn chọn profile đầu tiên và đưa cảnh báo. Nếu không có custom profile khớp, **General** vẫn có thể được chọn nếu đang bật và scope của General khớp; hãy kiểm tra General khi thấy injection ngoài dự kiến. Các giới hạn tool của injection/extraction rule vẫn áp dụng như trước.
+Nếu nhiều Session Profile cùng khớp, hệ thống vẫn chọn profile đầu tiên và đưa cảnh báo. Nếu không có custom profile khớp, **General** vẫn có thể được chọn nếu đang bật và scope của General khớp; hãy kiểm tra General khi thấy injection ngoài dự kiến. Các giới hạn tool của injection/extraction rule vẫn áp dụng như trước, sau khi profile đã khớp theo **Requests from**.
 
 Xem thêm [hướng dẫn chung](../USAGE.md), [Keep-alive](KEEP_ALIVE.md) và [session renewal](SESSION_RENEWAL.md).
 

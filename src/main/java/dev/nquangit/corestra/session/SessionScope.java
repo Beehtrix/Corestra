@@ -18,6 +18,7 @@ public final class SessionScope {
     private final SessionScopeMode mode;
     private final List<SessionScopeCriterion> criteria;
     private final List<SessionScopeRule> rules;
+    private final SessionToolSources tools;
 
     /**
      * Creates a session scope.
@@ -31,10 +32,18 @@ public final class SessionScope {
     }
 
     /** Creates shared AND criteria and optional alternative OR rules; without alternatives only shared criteria apply. */
-    @JsonCreator
     public SessionScope(@JsonProperty("mode") SessionScopeMode mode,
                         @JsonProperty("criteria") List<SessionScopeCriterion> criteria,
                         @JsonProperty("rules") List<SessionScopeRule> rules) {
+        this(mode, criteria, rules, SessionToolSources.DEFAULT);
+    }
+
+    /** Creates shared criteria, alternative rules, and the live-traffic source filter. */
+    @JsonCreator
+    public SessionScope(@JsonProperty("mode") SessionScopeMode mode,
+                        @JsonProperty("criteria") List<SessionScopeCriterion> criteria,
+                        @JsonProperty("rules") List<SessionScopeRule> rules,
+                        @JsonProperty("tools") SessionToolSources tools) {
         this.mode = Objects.requireNonNullElse(mode, SessionScopeMode.BURP_TARGET_SCOPE);
         this.criteria = copyCriteria(criteria);
         List<SessionScopeRule> configuredRules = List.copyOf(Objects.requireNonNullElse(rules, List.of()));
@@ -45,6 +54,7 @@ public final class SessionScope {
         // Normalize it at the domain boundary so runtime matching and the editor agree.
         this.rules = configuredRules.stream()
                 .filter(rule -> !isLegacyEmptyScopePlaceholder(rule)).toList();
+        this.tools = Objects.requireNonNullElse(tools, SessionToolSources.DEFAULT);
     }
 
     /**
@@ -89,6 +99,16 @@ public final class SessionScope {
         return rules;
     }
 
+    /** Returns the live-traffic source filter. */
+    public SessionToolSources tools() {
+        return tools;
+    }
+
+    /** Returns this scope with a different live-traffic source filter. */
+    public SessionScope withTools(SessionToolSources tools) {
+        return new SessionScope(mode, criteria, rules, tools);
+    }
+
     /** Matches shared criteria AND any alternative, or just shared criteria when no alternatives exist. */
     public boolean matches(SessionTrafficContext context) {
         Objects.requireNonNull(context, "context");
@@ -126,7 +146,8 @@ public final class SessionScope {
         if (!(other instanceof SessionScope that)) {
             return false;
         }
-        return mode == that.mode && Objects.equals(criteria, that.criteria) && Objects.equals(rules, that.rules);
+        return mode == that.mode && Objects.equals(criteria, that.criteria) && Objects.equals(rules, that.rules)
+                && Objects.equals(tools, that.tools);
     }
 
     /**
@@ -136,7 +157,7 @@ public final class SessionScope {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(mode, criteria, rules);
+        return Objects.hash(mode, criteria, rules, tools);
     }
 
     private static boolean isLegacyEmptyScopePlaceholder(SessionScopeRule rule) {
