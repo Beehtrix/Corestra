@@ -243,6 +243,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - `SessionProfile.authSource` (`SessionAuthSource` STANDALONE/LINKED; derived from the Auth Profile id when absent): LINKED
   without an Auth Profile = idle slot (`idleLinked()`: matches scope, does nothing; bind source only). List order = match
   priority; `SessionManager.moveProfile` keeps General first. UI: "⇄ Session" strip (`bindCombo`, ↺ reset) above the tabs.
+- Request sources (Scope tab "Requests from", `ui.session.SessionToolSourcesPanel`): `SessionScope.tools()` =
+  `SessionToolSources` (All Burp tools | Only PROXY/REPEATER/INTRUDER/SCANNER/OTHER, + opt-in EXTENSIONS; absent = all Burp
+  tools, no extensions). Checked only for live traffic by `SessionManager.selectLiveProfile` (`CorestraSessionHttpHandler`);
+  `selectProfile` (Flowise/Manual sends) ignores it; an inherit-session Auto Trigger match keeps the unfiltered path.
+  `SessionTargeting` reports `not applied to <Tool> requests`. Per-rule Tools columns narrow further inside a matched profile.
 - Session bind (runtime only): `SessionManager.bind(source, target)` between linked profiles (one hop, no cycles;
   pruned on delete/unlink). Source keeps its scope; `prepareInjectionRules`/`prepareExisting*`/`prepareBound`/`prepareScoped`
   and `requestTemplateValues` resolve to the target, so `plan.profileId()` (extraction, re-login, templates) is the target.

@@ -136,6 +136,7 @@ public final class SessionHandlerPanel extends JPanel {
     private final JCheckBox schedulerStartupCheck = new JCheckBox("Run at startup");
     private final SessionScopeTableModel criteriaModel = new SessionScopeTableModel();
     private final JLabel scopeLogicHint = new JLabel();
+    private final SessionToolSourcesPanel toolSourcesPanel = new SessionToolSourcesPanel(this::toolSourcesChanged);
     private ProjectSettingsRepository settingsRepository;
     private final DefaultTableModel injectionModel = injectionTableModel();
     private final DefaultTableModel extractionModel = extractionTableModel();
@@ -377,9 +378,13 @@ public final class SessionHandlerPanel extends JPanel {
         top.add(new JLabel("Scope mode:"));
         top.add(scopeModeCombo);
         top.add(scopeLogicHint);
+        // Request sources apply in both scope modes, so they sit above the mode selector.
+        JPanel north = new JPanel(new BorderLayout(0, 6));
+        north.add(toolSourcesPanel, BorderLayout.NORTH);
+        north.add(top, BorderLayout.SOUTH);
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         updateScopeRuleChoices();
-        panel.add(top, BorderLayout.NORTH);
+        panel.add(north, BorderLayout.NORTH);
         panel.add(scopeEditor, BorderLayout.CENTER);
         return panel;
     }
@@ -1180,6 +1185,8 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     private void fillCriteria(SessionProfile profile) {
+        toolSourcesPanel.setSources(profile.scope().tools());
+        scopeEditor.setSources(profile.scope().tools());
         criteriaModel.load(profile.scope());
         updateScopeRuleChoices();
         scopeEditor.selectFirstRule();
@@ -1353,7 +1360,13 @@ public final class SessionHandlerPanel extends JPanel {
 
     private SessionScope readScope() {
         SessionScopeMode mode = (SessionScopeMode) scopeModeCombo.getSelectedItem();
-        return criteriaModel.scope(mode == null ? SessionScopeMode.BURP_TARGET_SCOPE : mode);
+        return criteriaModel.scope(mode == null ? SessionScopeMode.BURP_TARGET_SCOPE : mode)
+                .withTools(toolSourcesPanel.sources());
+    }
+
+    private void toolSourcesChanged() {
+        scopeEditor.setSources(toolSourcesPanel.sources());
+        saveCurrentProfileFromUi();
     }
 
     private SessionAuthConfig readAuthConfig(SessionProfile existing) {

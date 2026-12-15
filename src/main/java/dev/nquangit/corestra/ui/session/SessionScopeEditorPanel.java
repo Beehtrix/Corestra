@@ -4,6 +4,7 @@ import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.session.SessionCriterionType;
+import dev.nquangit.corestra.session.SessionToolSources;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
@@ -49,6 +50,7 @@ final class SessionScopeEditorPanel extends JPanel {
     private final JTextArea summary = new JTextArea(3, 30);
     private boolean rebuilding;
     private boolean custom;
+    private SessionToolSources sources = SessionToolSources.DEFAULT;
 
     SessionScopeEditorPanel(SessionScopeTableModel model, JTable table, Consumer<Runnable> mutate) {
         super(new BorderLayout(0, 6));
@@ -138,8 +140,7 @@ final class SessionScopeEditorPanel extends JPanel {
             rebuilding = false;
         }
         showSelectedGroup();
-        summary.setText(model.description());
-        summary.setCaretPosition(0);
+        showSummary();
     }
 
     void selectGroup(String name) {
@@ -189,6 +190,19 @@ final class SessionScopeEditorPanel extends JPanel {
                 model.removeCondition(table.convertRowIndexToModel(view));
             }
         });
+    }
+
+    /** Shows the profile's request sources as the Preview's first line (they apply in every scope mode). */
+    void setSources(SessionToolSources sources) {
+        this.sources = sources;
+        showSummary();
+    }
+
+    private void showSummary() {
+        String from = sources.matchesNothing() ? "Requests from: none selected, so this profile matches no request."
+                : "Requests from: " + sources.describe() + ".";
+        summary.setText(from + "\n" + model.description());
+        summary.setCaretPosition(0);
     }
 
     void setCustomEnabled(boolean enabled) {

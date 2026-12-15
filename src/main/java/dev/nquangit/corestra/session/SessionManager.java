@@ -458,7 +458,7 @@ public final class SessionManager {
                             && generatedPatterns.contains(c.pattern())
                             ? new SessionScopeCriterion(SessionCriterionType.HEADER, c.selector(), newPattern) : c)
                     .toList();
-            SessionScope scope = new SessionScope(linked.scope().mode(), criteria, linked.scope().rules());
+            SessionScope scope = new SessionScope(linked.scope().mode(), criteria, linked.scope().rules(), linked.scope().tools());
             if (name.equals(linked.name()) && scope.equals(linked.scope())) return false;
             updated = repository.saveProfile(linked.withConfig(name, scope, linked.authConfig(), linked.scheduler(),
                     linked.injectionRules(), linked.extractionRules()));
@@ -546,11 +546,25 @@ public final class SessionManager {
      * @return selected profile and warnings
      */
     public SessionProfileSelection selectProfile(SessionTrafficContext context) {
+        return select(context, false);
+    }
+
+    /**
+     * Selects a profile for live Burp traffic: like {@link #selectProfile} but a profile also needs its scope's
+     * request sources ({@link SessionScope#tools()}) to allow the request's tool. Corestra's own sends use
+     * {@link #selectProfile}, which ignores the sources.
+     */
+    public SessionProfileSelection selectLiveProfile(SessionTrafficContext context) {
+        return select(context, true);
+    }
+
+    private SessionProfileSelection select(SessionTrafficContext context, boolean live) {
         Objects.requireNonNull(context, "context");
         List<SessionProfile> profiles = repository.loadProfiles();
         SessionProfile general = null;
         List<SessionProfile> matches = new ArrayList<>();
         for (SessionProfile profile : profiles) {
+            if (live && !profile.scope().tools().allows(context.toolTypeName())) continue;
             if (profile.isGeneral()) {
                 general = profile;
                 continue;

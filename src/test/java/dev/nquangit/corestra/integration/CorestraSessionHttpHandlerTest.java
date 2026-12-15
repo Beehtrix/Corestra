@@ -42,6 +42,7 @@ import dev.nquangit.corestra.session.SessionProfileRepository;
 import dev.nquangit.corestra.session.SessionSchedulerConfig;
 import dev.nquangit.corestra.session.SessionScope;
 import dev.nquangit.corestra.session.SessionState;
+import dev.nquangit.corestra.session.SessionToolSources;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -175,6 +176,49 @@ class CorestraSessionHttpHandlerTest {
                     headers.stream().filter(h -> !h.name().equalsIgnoreCase((String) a[0])).toList());
             default -> throw new UnsupportedOperationException(m.getName());
         });
+    }
+
+    @Test
+    void extensionTrafficIsLeftAloneUnlessTheScopeOptsIn() {
+        SessionInjectionRule bearer = new SessionInjectionRule("auth", true, InjectRule.Target.REQUEST_HEADER,
+                "Authorization", "Bearer {{session.accessToken}}", InjectRule.WriteStrategy.OVERWRITE, List.of());
+        repository.saveProfile(profile("", List.of(bearer)));
+        handler = liveHandler();
+
+        assertNull(handler.handleHttpRequestToBeSent(request(140, "/api", List.of(), ToolType.EXTENSIONS))
+                .request().headerValue("Authorization"), "Extensions are off by default");
+
+        SessionProfile general = repository.profile(SessionProfile.GENERAL_ID).orElseThrow();
+        repository.saveProfile(general.withConfig(general.name(),
+                general.scope().withTools(new SessionToolSources(true, List.of(), true)), general.authConfig(),
+                general.scheduler(), general.injectionRules(), general.extractionRules()));
+
+        assertEquals("Bearer old", handler.handleHttpRequestToBeSent(
+                request(141, "/api", List.of(), ToolType.EXTENSIONS)).request().headerValue("Authorization"));
+    }
+
+    @Test
+    void scopeToolSourcesDecideWhichBurpToolsAProfileApplies() {
+        SessionInjectionRule bearer = new SessionInjectionRule("auth", true, InjectRule.Target.REQUEST_HEADER,
+                "Authorization", "Bearer {{session.accessToken}}", InjectRule.WriteStrategy.OVERWRITE, List.of());
+        SessionProfile general = profile("", List.of(bearer));
+        repository.saveProfile(general.withConfig(general.name(),
+                general.scope().withTools(new SessionToolSources(false, List.of("REPEATER"), false)), general.authConfig(),
+                general.scheduler(), general.injectionRules(), general.extractionRules()));
+        handler = liveHandler();
+
+        assertNull(handler.handleHttpRequestToBeSent(request(142, "/api", List.of(), ToolType.PROXY))
+                .request().headerValue("Authorization"));
+        assertEquals("Bearer old", handler.handleHttpRequestToBeSent(
+                request(143, "/api", List.of(), ToolType.REPEATER)).request().headerValue("Authorization"));
+    }
+
+    /** The production wiring: a traffic origin, so foreign extension traffic can be told apart from Corestra's own. */
+    private CorestraSessionHttpHandler liveHandler() {
+        var selector = new dev.nquangit.corestra.session.SessionSelectionService(manager,
+                dev.nquangit.corestra.session.SessionSelectionConfig::disabled, (context, choices, timeout) -> java.util.Optional.empty());
+        return new CorestraSessionHttpHandler(manager, new InjectionService(), selector, message -> { },
+                traffic -> false, new CorestraTrafficOrigin());
     }
 
     @Test
@@ -540,13 +584,17 @@ class CorestraSessionHttpHandlerTest {
     }
 
     private static HttpRequestToBeSent request(int id, String path, List<HttpHeader> headers) {
+        return request(id, path, headers, ToolType.PROXY);
+    }
+
+    private static HttpRequestToBeSent request(int id, String path, List<HttpHeader> headers, ToolType toolType) {
         HttpService service = proxy(HttpService.class, (p, m, a) -> switch (m.getName()) {
             case "host" -> "example.com";
             case "port" -> 443;
             case "secure" -> true;
             default -> null;
         });
-        ToolSource tool = proxy(ToolSource.class, (p, m, a) -> m.getName().equals("toolType") ? ToolType.PROXY : null);
+        ToolSource tool = proxy(ToolSource.class, (p, m, a) -> m.getName().equals("toolType") ? toolType : null);
         return proxy(HttpRequestToBeSent.class, (p, m, a) -> switch (m.getName()) {
             case "messageId" -> id;
             case "toolSource" -> tool;
@@ -564,20 +612,20 @@ class CorestraSessionHttpHandlerTest {
                 List<HttpHeader> updated = new ArrayList<>(headers.stream()
                         .filter(h -> !h.name().equalsIgnoreCase((String) a[0])).toList());
                 updated.add(header((String) a[0], (String) a[1]));
-                yield request(id, path, updated);
+                yield request(id, path, updated, toolType);
             }
-            case "withMethod" -> request(id, path, headers);
-            case "withPath" -> request(id, (String) a[0], headers);
-            case "withRemovedHeaders" -> request(id, path, headers.stream().filter(h -> ((List<?>) a[0]).stream().noneMatch(x -> x == h)).toList());
-            case "withUpdatedHeader" -> request(id, path, headers.stream().map(h -> h.name().equalsIgnoreCase((String) a[0]) ? header((String) a[0], (String) a[1]) : h).toList());
+            case "withMethod" -> request(id, path, headers, toolType);
+            case "withPath" -> request(id, (String) a[0], headers, toolType);
+            case "withRemovedHeaders" -> request(id, path, headers.stream().filter(h -> ((List<?>) a[0]).stream().noneMatch(x -> x == h)).toList(), toolType);
+            case "withUpdatedHeader" -> request(id, path, headers.stream().map(h -> h.name().equalsIgnoreCase((String) a[0]) ? header((String) a[0], (String) a[1]) : h).toList(), toolType);
             case "withAddedHeaders" -> {
                 List<HttpHeader> combined = new ArrayList<>(headers);
                 @SuppressWarnings("unchecked") List<HttpHeader> added = (List<HttpHeader>) a[0];
                 combined.addAll(added);
-                yield request(id, path, combined);
+                yield request(id, path, combined, toolType);
             }
             case "withRemovedHeader" -> request(id, path,
-                    headers.stream().filter(h -> !h.name().equalsIgnoreCase((String) a[0])).toList());
+                    headers.stream().filter(h -> !h.name().equalsIgnoreCase((String) a[0])).toList(), toolType);
             case "hashCode" -> System.identityHashCode(p);
             case "equals" -> p == a[0];
             default -> throw new UnsupportedOperationException(m.getName());

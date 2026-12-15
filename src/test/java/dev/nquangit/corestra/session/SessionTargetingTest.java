@@ -78,6 +78,28 @@ class SessionTargetingTest {
         assertEquals("X-User conditions conflict", candidate.reason());
     }
 
+    @Test
+    void profileExcludedFromRepeaterIsNotSelectable() {
+        SessionProfile proxyOnly = profile("Proxy only", true, SessionScope.custom(List.of())
+                .withTools(new SessionToolSources(false, List.of("PROXY"), false)));
+
+        SessionTargeting.Candidate candidate = SessionTargeting.plan(List.of(proxyOnly), REQUEST).getFirst();
+
+        assertFalse(candidate.selectable());
+        assertEquals("not applied to Repeater requests", candidate.reason());
+    }
+
+    @Test
+    void profileExcludedFromRepeaterDoesNotProduceMatchesFirstWarning() {
+        SessionProfile proxyOnly = profile("Proxy only", true, SessionScope.custom(List.of())
+                .withTools(new SessionToolSources(false, List.of("PROXY"), false)));
+        SessionProfile repeater = profile("Repeater", true, SessionScope.custom(List.of()));
+
+        List<SessionTargeting.Candidate> plan = SessionTargeting.plan(List.of(proxyOnly, repeater), REQUEST);
+
+        assertEquals("", plan.get(1).warning());
+    }
+
     private static SessionScopeCriterion criterion(SessionCriterionType type, String selector, String pattern) {
         return new SessionScopeCriterion(type, selector, pattern);
     }

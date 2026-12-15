@@ -154,7 +154,7 @@ alias); legacy empty tool lists exclude this source. `CorestraTrafficOrigin` use
 nonces and live message IDs across callback threads and strips its private header before
 transmission. Bootstrap shares it with the native sender, trigger and session boundaries.
 Preserve this guard; a thread-local alone is insufficient, and blanket EXTENSIONS exclusion
-would disable foreign-extension triggers. Network failures have `ExecutionFailureType` in
+would disable foreign-extension triggers. Session Handler: `SessionScope.tools()` (`SessionToolSources`: All Burp tools / Only PROXY,REPEATER,INTRUDER,SCANNER,OTHER + opt-in EXTENSIONS; absent = all Burp tools, no extensions) is checked by `SessionManager.selectLiveProfile` for live traffic only; `selectProfile` (Corestra's own sends) ignores it; an inherit-session Auto Trigger match keeps the unfiltered path. Network failures have `ExecutionFailureType` in
 `StepExecutionRecord`; cancellation/input/session-binding safeguards precede retry actions.
 The live Burp target does not execute through the engine's send/retry loop.
 

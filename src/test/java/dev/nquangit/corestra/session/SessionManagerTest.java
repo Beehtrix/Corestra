@@ -75,6 +75,22 @@ class SessionManagerTest {
     }
 
     @Test
+    void liveSelectionSkipsProfilesWhoseRequestSourcesExcludeTheTool() {
+        SessionScope api = SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HOST, "", "api\\.example")));
+        SessionManager manager = managerWithProfiles(List.of(
+                profile("fuzz", "Fuzz", api.withTools(new SessionToolSources(false, List.of(), true))),
+                profile("web", "Web", api.withTools(new SessionToolSources(false, List.of("REPEATER"), false)))));
+
+        assertEquals("fuzz", manager.selectLiveProfile(context("EXTENSIONS", true, "api.example")).profile().orElseThrow().id());
+        assertEquals("web", manager.selectLiveProfile(context("REPEATER", true, "api.example")).profile().orElseThrow().id());
+        // Neither applies to Proxy, so the General fallback (default sources) takes it.
+        assertEquals(SessionProfile.GENERAL_ID,
+                manager.selectLiveProfile(context("PROXY", true, "api.example")).profile().orElseThrow().id());
+        // Corestra's own sends ignore the sources.
+        assertEquals("fuzz", manager.selectProfile(context("PROXY", true, "api.example")).profile().orElseThrow().id());
+    }
+
+    @Test
     void multipleMatchingProfilesUseFirstAndWarn() {
         SessionManager manager = managerWithProfiles(List.of(
                 profile("a", "A", SessionScope.custom(List.of(

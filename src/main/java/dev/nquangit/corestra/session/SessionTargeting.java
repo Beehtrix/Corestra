@@ -48,7 +48,8 @@ public final class SessionTargeting {
             String warning = "";
             if (profile.enabled()) {
                 // Mirrors SessionManager.selectProfile: the first enabled matching profile wins.
-                warning = all.stream().filter(p -> !p.isGeneral() && p.matches(after)).findFirst()
+                warning = all.stream().filter(p -> !p.isGeneral() && p.scope().tools().allows(after.toolTypeName())
+                                && p.matches(after)).findFirst()
                         .filter(p -> p != profile).map(p -> p.name() + " matches first").orElse("");
             }
             out.add(new Candidate(profile, true, "", plan.headers, warning));
@@ -73,6 +74,9 @@ public final class SessionTargeting {
 
     private static Plan plan(SessionProfile profile, SessionTrafficContext context) {
         SessionScope scope = profile.scope();
+        if (!scope.tools().allows(context.toolTypeName())) {
+            return new Plan("not applied to " + displayTool(context.toolTypeName()) + " requests", List.of());
+        }
         if (scope.mode() == SessionScopeMode.BURP_TARGET_SCOPE) {
             return context.burpInScope() ? new Plan(null, List.of()) : new Plan("outside Burp target scope", List.of());
         }
@@ -94,6 +98,17 @@ public final class SessionTargeting {
         }
         if (best != null) return best;
         return firstFailure != null ? firstFailure : new Plan("no usable scope rule", List.of());
+    }
+
+    private static String displayTool(String toolTypeName) {
+        String value = toolTypeName.strip().toLowerCase(Locale.ROOT).replace('_', ' ');
+        StringBuilder title = new StringBuilder(value.length());
+        boolean capitalize = true;
+        for (char character : value.toCharArray()) {
+            title.append(capitalize ? Character.toUpperCase(character) : character);
+            capitalize = character == ' ';
+        }
+        return title.toString();
     }
 
     private static Plan plan(List<SessionScopeCriterion> criteria, String label, SessionTrafficContext context) {

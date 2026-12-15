@@ -142,11 +142,13 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
             SessionTrafficContext context = requestContext(requestToBeSent);
-            if (requestToBeSent.toolSource().toolType() == ToolType.EXTENSIONS
-                    && (origin == null || !captureSession.test(context))) {
+            boolean extension = requestToBeSent.toolSource().toolType() == ToolType.EXTENSIONS;
+            if (extension && origin == null) { // without the origin tracker Corestra's own sends look like foreign ones
                 debug("Skipped: EXTENSIONS tool traffic", () -> CorestraLog.details("Request", describe(requestToBeSent)));
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
+            // An Auto Trigger rule that inherits the session keeps its legacy path: any matching profile, whatever its sources.
+            boolean inheritedByTrigger = extension && captureSession.test(context);
             SessionSelectionConfig choiceConfig = sessionSelector == null ? null : sessionSelector.configuration();
             choosingSession = choiceConfig != null && choiceConfig.matches(context);
             SessionInjectionPlan plan;
@@ -156,9 +158,11 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 if (closed) throw new InteractionAbortedException("Extension unloaded while selecting a session");
                 selectedId = plan.profileId();
             } else {
-                SessionProfileSelection selection = sessionManager.selectProfile(context);
+                SessionProfileSelection selection = inheritedByTrigger
+                        ? sessionManager.selectProfile(context) : sessionManager.selectLiveProfile(context);
                 if (selection.profile().isEmpty()) {
-                    debug("Skipped: no session profile matches", () -> CorestraLog.details("Request", describe(requestToBeSent)));
+                    debug("Skipped: no session profile matches", () -> CorestraLog.details("Request", describe(requestToBeSent),
+                            "Tool", context.toolTypeName() + " (a profile applies only to the sources ticked under Scope > Requests from)"));
                     noteDebug(requestToBeSent.messageId(), ResponseDebugHeaders.Note.none(context.toolTypeName()));
                     return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
                 }
