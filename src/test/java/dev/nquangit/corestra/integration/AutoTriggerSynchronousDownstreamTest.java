@@ -67,9 +67,14 @@ class AutoTriggerSynchronousDownstreamTest {
         });
     }
 
-    @AfterEach void tearDown() {
-        try { if (handler != null) handler.close(); }
-        finally {
+    @AfterEach void tearDown() throws InterruptedException {
+        try {
+            if (handler != null) {
+                handler.close();
+                // A downstream run still finishing would log into the next test's CorestraLog (flaky trace assertion).
+                assertTrue(handler.awaitTermination(5_000), "downstream runs did not stop");
+            }
+        } finally {
             ObjectFactoryLocator.FACTORY = previous;
             dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
         }
@@ -79,24 +84,29 @@ class AutoTriggerSynchronousDownstreamTest {
         var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
         log.setRecordLevel(dev.nquangit.corestra.diagnostics.CorestraLog.Level.DEBUG);
         dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
-        handler = handler(flow(AggregationPlan.disabled(), StepTriggerRule.ExecutionScope.FULL_FLOW, ""), defaultClient());
+        FlowDefinition base = flow(AggregationPlan.disabled(), StepTriggerRule.ExecutionScope.FULL_FLOW, "");
+        // A unique flow name: CorestraLog is process-wide, so a run another test left behind may log here too.
+        handler = handler(new FlowDefinition(base.id(), "Trace flow", "", true, base.steps(), null, base.aggregation(), null),
+                defaultClient());
+        java.util.function.Supplier<java.util.List<dev.nquangit.corestra.diagnostics.CorestraLog.Entry>> mine = () ->
+                log.snapshot().stream().filter(entry -> entry.source().startsWith("Trace flow")).toList();
 
         HttpRequestToBeSent live = live(21);
         RequestToBeSentAction action = handler.handleHttpRequestToBeSent(live);
         handler.handleHttpResponseReceived(received(21, action.request(), LIVE));
 
-        var triggered = log.snapshot().stream().filter(entry -> entry.message().startsWith("Triggered by")).findFirst().orElseThrow();
+        var triggered = mine.get().stream().filter(entry -> entry.message().startsWith("Triggered by")).findFirst().orElseThrow();
         assertEquals("Triggered by REPEATER GET https://api.test/s1", triggered.message());
-        assertEquals("Flow › s1", triggered.source());
+        assertEquals("Trace flow › s1", triggered.source());
         assertEquals("L-21", triggered.trace());
         assertTrue(triggered.details().contains("4 step(s) after the response"), triggered.details());
         long deadline = System.currentTimeMillis() + 5_000;
-        while (log.snapshot().stream().noneMatch(entry -> entry.message().startsWith("Downstream steps completed"))
+        while (mine.get().stream().noneMatch(entry -> entry.message().startsWith("Downstream steps completed"))
                 && System.currentTimeMillis() < deadline) Thread.sleep(10);
-        var done = log.snapshot().stream().filter(entry -> entry.message().startsWith("Downstream steps completed"))
+        var done = mine.get().stream().filter(entry -> entry.message().startsWith("Downstream steps completed"))
                 .findFirst().orElseThrow();
         assertEquals("L-21", done.trace(), "the trace is carried into the downstream executor thread");
-        assertTrue(log.snapshot().stream().allMatch(entry -> entry.trace().equals("L-21")), log.snapshot().toString());
+        assertTrue(mine.get().stream().allMatch(entry -> entry.trace().equals("L-21")), log.snapshot().toString());
     }
 
     @Test void disabledAggregationRunsDownstreamBeforeCallbackReturnsWithoutChangingBody() {

@@ -596,6 +596,11 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         }
     }
 
+    /** Waits until downstream runs stopped after {@link #close()}; tests use it so no run logs into the next test. */
+    boolean awaitTermination(long millis) throws InterruptedException {
+        return phase3Executor.awaitTermination(millis, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
     private ExecutionContext runPrerequisites(FlowDefinition flow, List<FlowStep> steps,
                                               int matchedIndex, ExecutionContext context) {
         boolean hasRetry = steps.subList(0, matchedIndex).stream().filter(FlowStep::enabled)
