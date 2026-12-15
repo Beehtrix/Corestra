@@ -42,7 +42,7 @@ public final class ManualFlowImporter {
                         p.preconditionType() == FlowStep.PreconditionType.STEP_COMPLETED ? stepIds.get(p.subjectKey()) : p.subjectKey(), p.description())).toList();
                 steps.add(new FlowStep(stepIds.get(step.id()), step.name(), step.enabled(), step.notes(), converted.requestTemplate(),
                         step.extractRules(), converted.injectRules(), preconditions, step.errorStrategy(), null, StepTriggerRule.disabled(),
-                        step.includeInAggregation(), actions, step.sendModeOverride()));
+                        step.includeInAggregation(), actions, step.sendModeOverride()).withOrganizerLog(step.organizerLog()));
             }
             drafts.add(new FlowDefinition(ids.get(oldId), flow.name() + " (manual)", flow.description(), true, steps,
                     flow.rules().withTargetRules(List.of()), AggregationPlan.disabled(), FlowTriggerConfig.none()));

@@ -28,6 +28,9 @@ public final class FlowRuleSet {
     private final Map<String, String> defaultVariables;
     /** Ordered target rules; the first enabled one matching a step's template applies (see {@link FlowStepEffective}). */
     private final List<TargetRule> targetRules;
+    /** Organizer evidence mode of steps without their own; null (absent) means {@link OrganizerLogMode#FULL}. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private final OrganizerLogMode organizerLog;
 
     /** Creates a rule set without exclusions or default variables. */
     public FlowRuleSet(List<ExtractRule> sharedExtractRules, List<InjectRule> sharedInjectRules) {
@@ -48,13 +51,22 @@ public final class FlowRuleSet {
     }
 
     /** Creates a flow-wide rule set with target rules; {@code null} lists mean none. */
+    public FlowRuleSet(List<ExtractRule> sharedExtractRules, List<InjectRule> sharedInjectRules,
+                       Map<String, List<String>> excludedSteps, Map<String, String> defaultVariables,
+                       List<TargetRule> targetRules) {
+        this(sharedExtractRules, sharedInjectRules, excludedSteps, defaultVariables, targetRules, null);
+    }
+
+    /** Creates a flow-wide rule set; {@code null} lists mean none, a {@code null} Organizer mode means Full. */
     @JsonCreator
     public FlowRuleSet(
             @JsonProperty("sharedExtractRules") List<ExtractRule> sharedExtractRules,
             @JsonProperty("sharedInjectRules") List<InjectRule> sharedInjectRules,
             @JsonProperty("excludedSteps") Map<String, List<String>> excludedSteps,
             @JsonProperty("defaultVariables") Map<String, String> defaultVariables,
-            @JsonProperty("targetRules") List<TargetRule> targetRules) {
+            @JsonProperty("targetRules") List<TargetRule> targetRules,
+            @JsonProperty("organizerLog") OrganizerLogMode organizerLog) {
+        this.organizerLog = organizerLog == OrganizerLogMode.FULL ? null : organizerLog;
         this.targetRules = targetRules == null ? List.of() : targetRules.stream().filter(Objects::nonNull).toList();
         this.sharedExtractRules = List.copyOf(sharedExtractRules == null ? List.of() : new ArrayList<>(sharedExtractRules));
         this.sharedInjectRules = List.copyOf(sharedInjectRules == null ? List.of() : new ArrayList<>(sharedInjectRules));
@@ -149,19 +161,29 @@ public final class FlowRuleSet {
         targets.forEach(rule -> ids.add(rule.id()));
         LinkedHashMap<String, List<String>> kept = new LinkedHashMap<>(excludedSteps);
         kept.keySet().retainAll(ids);
-        return new FlowRuleSet(extract, inject, kept, defaultVariables, targets);
+        return new FlowRuleSet(extract, inject, kept, defaultVariables, targets, organizerLog);
     }
 
     /** Returns a copy where {@code ruleId} skips {@code stepIds}. */
     public FlowRuleSet withExcludedSteps(String ruleId, List<String> stepIds) {
         LinkedHashMap<String, List<String>> next = new LinkedHashMap<>(excludedSteps);
         next.put(ruleId, stepIds);
-        return new FlowRuleSet(sharedExtractRules, sharedInjectRules, next, defaultVariables, targetRules);
+        return new FlowRuleSet(sharedExtractRules, sharedInjectRules, next, defaultVariables, targetRules, organizerLog);
     }
 
     /** Returns a copy with other default variables. */
     public FlowRuleSet withDefaultVariables(Map<String, String> variables) {
-        return new FlowRuleSet(sharedExtractRules, sharedInjectRules, excludedSteps, variables, targetRules);
+        return new FlowRuleSet(sharedExtractRules, sharedInjectRules, excludedSteps, variables, targetRules, organizerLog);
+    }
+
+    /** Returns the Organizer evidence mode of steps without their own (Full by default). */
+    public OrganizerLogMode organizerLog() {
+        return organizerLog == null ? OrganizerLogMode.FULL : organizerLog;
+    }
+
+    /** Returns a copy with another Organizer evidence mode for steps without their own. */
+    public FlowRuleSet withOrganizerLog(OrganizerLogMode mode) {
+        return new FlowRuleSet(sharedExtractRules, sharedInjectRules, excludedSteps, defaultVariables, targetRules, mode);
     }
 
     @Override
@@ -176,12 +198,13 @@ public final class FlowRuleSet {
                 && Objects.equals(sharedInjectRules, that.sharedInjectRules)
                 && Objects.equals(excludedSteps, that.excludedSteps)
                 && Objects.equals(List.copyOf(defaultVariables.entrySet()), List.copyOf(that.defaultVariables.entrySet()))
-                && Objects.equals(targetRules, that.targetRules);
+                && Objects.equals(targetRules, that.targetRules)
+                && organizerLog == that.organizerLog;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sharedExtractRules, sharedInjectRules, excludedSteps, defaultVariables, targetRules);
+        return Objects.hash(sharedExtractRules, sharedInjectRules, excludedSteps, defaultVariables, targetRules, organizerLog);
     }
 
     @Override

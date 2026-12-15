@@ -463,6 +463,9 @@ public final class StepListPanel extends JPanel {
             String sendMarker = RequestSendModeControl.marker(step.sendModeOverride());
             if (sendMarker != null) addBadge(badges, buildMarkerBadge(sendMarker,
                     "Send via " + RequestSendModeControl.label(step.sendModeOverride()) + " (overrides Project settings; right-click to change)", dark, base));
+            String organizerMarker = OrganizerLogControl.marker(active, step);
+            if (organizerMarker != null) addBadge(badges, buildMarkerBadge(organizerMarker,
+                    OrganizerLogControl.markerTooltip(active, step), dark, base));
             if (effectiveTarget != null) addBadge(badges, buildMarkerBadge(
                     "→ " + dev.nquangit.corestra.ui.component.ChooserPopup.clip(targetBadgeHost(effectiveTarget), 22),
                     targetTooltip(step, effectiveTarget), dark, base));
@@ -956,6 +959,7 @@ public final class StepListPanel extends JPanel {
         entries.add(entry(MenuGroup.EDIT, "Rename…", null, () -> SwingUtilities.invokeLater(() -> renameStep(step))));
         entries.add(entry(MenuGroup.EDIT, step.enabled() ? "Disable" : "Enable", null, () -> toggleStepEnabled(step, !step.enabled())));
         entries.add(new MenuGroup.Entry(MenuGroup.EDIT, RequestSendModeControl.menu(controller, step)));
+        entries.add(new MenuGroup.Entry(MenuGroup.EDIT, OrganizerLogControl.menu(controller, latest(step))));
         entries.add(entry(MenuGroup.CLIPBOARD, "Copy all rules of step", RuleSummaryPanel.COPY_RULES_KEY, () -> copyStepRules(latest(step))));
         entries.add(entry(MenuGroup.CLIPBOARD, "Paste rules", RuleSummaryPanel.PASTE_RULES_KEY, () -> pasteStepRules(step.id())));
         if (breakpointGutterEnabled) {
@@ -1231,7 +1235,7 @@ public final class StepListPanel extends JPanel {
     static FlowStep copyOf(FlowStep s, String newId) {
         return new FlowStep(newId, s.name() + " (copy)", s.enabled() && !s.triggerRule().enabled(), s.notes(), s.requestTemplate(), s.extractRules(),
                 s.injectRules(), s.preconditions(), s.errorStrategy(), s.lastResponseRaw(), s.triggerRule(),
-                s.includeInAggregation(), s.conditionActionRules(), s.sendModeOverride(), s.manualInjectRulesEnabled(), s.targetRule());
+                s.includeInAggregation(), s.conditionActionRules(), s.sendModeOverride(), s.manualInjectRulesEnabled(), s.targetRule(), s.organizerLog());
     }
 
     private static int indexOf(FlowDefinition flow, String stepId) {

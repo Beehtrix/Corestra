@@ -97,7 +97,8 @@ public final class ManualTestRunner {
         }
         var runnable = new FlowDefinition(flow.id(), flow.name(), flow.description(), true, steps, flow.rules(), AggregationPlan.disabled(), FlowTriggerConfig.none());
         boolean same = options.equals(previous.options());
-        Map<String, String> metadata = new HashMap<>(Map.of(ManualRequestTemplate.ENABLED, "true", FlowInputValidator.REQUIRE_INPUTS, "true"));
+        Map<String, String> metadata = new HashMap<>(Map.of(ManualRequestTemplate.ENABLED, "true", FlowInputValidator.REQUIRE_INPUTS, "true",
+                dev.nquangit.corestra.flow.execution.OrganizerLog.AREA, dev.nquangit.corestra.flow.execution.OrganizerLog.MANUAL));
         if (renderStepId != null) metadata.put(StepExecutor.RENDER_ONLY_STEP, renderStepId);
         if (override != null) { metadata.put(StepExecutor.REQUEST_OVERRIDE_STEP, override.stepId()); metadata.put(StepExecutor.REQUEST_OVERRIDE, override.raw()); }
         var context = new ExecutionContext(Objects.requireNonNull(runId), flow.id(), metadata, variables, "",

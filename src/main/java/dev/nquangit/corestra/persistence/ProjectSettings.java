@@ -34,6 +34,8 @@ public final class ProjectSettings {
     private final RetryConfig retry;
     private final List<TransformGroup> transformGroups;
     private final List<FlowGroup> flowGroups;
+    /** Whether Flowise and Manual Testing runs copy their sent requests to Burp Organizer (absent = on). */
+    private final boolean organizerLog;
 
     /**
      * Creates project settings.
@@ -46,7 +48,7 @@ public final class ProjectSettings {
      */
     public ProjectSettings(HttpSendMode sendMode, String proxyHost, int proxyPort,
                            SessionSelectionConfig sessionSelection, RetryConfig retry) {
-        this(sendMode, proxyHost, proxyPort, sessionSelection, retry, List.of(), List.of(), null);
+        this(sendMode, proxyHost, proxyPort, sessionSelection, retry, List.of(), List.of(), true, null);
     }
 
     /**
@@ -62,15 +64,19 @@ public final class ProjectSettings {
             @JsonProperty("retry") RetryConfig retry,
             @JsonProperty("transformGroups") List<TransformGroup> transformGroups,
             @JsonProperty("flowGroups") List<FlowGroup> flowGroups,
+            @JsonProperty("organizerLog") Boolean organizerLog,
             @JsonProperty("globalRetry") LegacyGlobalRetryPolicy legacyRetry) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, legacyRetry);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups,
+                organizerLog == null || organizerLog, legacyRetry);
     }
 
     private ProjectSettings(HttpSendMode sendMode, String proxyHost, int proxyPort,
                             SessionSelectionConfig sessionSelection, RetryConfig retry,
                             List<TransformGroup> transformGroups,
                             List<FlowGroup> flowGroups,
+                            boolean organizerLog,
                             LegacyGlobalRetryPolicy legacyRetry) {
+        this.organizerLog = organizerLog;
         this.sendMode = sendMode == null ? HttpSendMode.STANDARD : sendMode;
         this.proxyHost = normalizeHost(proxyHost);
         this.proxyPort = normalizePort(proxyPort);
@@ -96,7 +102,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with updated interactive selection conditions. */
     public ProjectSettings withSessionSelection(SessionSelectionConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, config, retry, transformGroups, flowGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, config, retry, transformGroups, flowGroups, organizerLog, null);
     }
 
     /** Returns the project-wide live-traffic retry profiles. */
@@ -104,7 +110,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with updated live-traffic retry profiles. */
     public ProjectSettings withRetry(RetryConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, config, transformGroups, flowGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, config, transformGroups, flowGroups, organizerLog, null);
     }
 
     /** Returns project-scoped reusable transform groups. */
@@ -112,7 +118,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with replacement project-scoped transform groups. */
     public ProjectSettings withTransformGroups(List<TransformGroup> groups) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, groups, flowGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, groups, flowGroups, organizerLog, null);
     }
 
     /** Returns the Flowise flow groups. */
@@ -120,7 +126,15 @@ public final class ProjectSettings {
 
     /** Returns a copy with replacement Flowise flow groups. */
     public ProjectSettings withFlowGroups(List<FlowGroup> groups) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, groups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, groups, organizerLog, null);
+    }
+
+    /** Returns whether Flowise and Manual Testing runs copy their sent requests to Burp Organizer. */
+    public boolean organizerLog() { return organizerLog; }
+
+    /** Returns a copy with Organizer evidence logging switched on or off. */
+    public ProjectSettings withOrganizerLog(boolean enabled) {
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, enabled, null);
     }
 
     /**
@@ -166,7 +180,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withSendMode(HttpSendMode sendMode) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, organizerLog, null);
     }
 
     /**
@@ -176,7 +190,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withProxyHost(String proxyHost) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, organizerLog, null);
     }
 
     /**
@@ -186,7 +200,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withProxyPort(int proxyPort) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, organizerLog, null);
     }
 
     @Override
@@ -203,12 +217,13 @@ public final class ProjectSettings {
                 && Objects.equals(sessionSelection, that.sessionSelection)
                 && Objects.equals(retry, that.retry)
                 && Objects.equals(transformGroups, that.transformGroups)
-                && Objects.equals(flowGroups, that.flowGroups);
+                && Objects.equals(flowGroups, that.flowGroups)
+                && organizerLog == that.organizerLog;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups);
+        return Objects.hash(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, organizerLog);
     }
 
     @Override

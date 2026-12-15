@@ -49,7 +49,8 @@ public final class FlowExportSanitizer {
                         .toList(),
                 flow.rules().excludedSteps(),
                 defaults,
-                flow.rules().targetRules());
+                flow.rules().targetRules(),
+                flow.rules().organizerLog());
         return new FlowDefinition(
                 flow.id(),
                 flow.name(),
@@ -151,7 +152,7 @@ public final class FlowExportSanitizer {
                 null,
                 step.triggerRule(),
                 step.includeInAggregation(),
-                step.conditionActionRules(), step.sendModeOverride(), step.manualInjectRulesEnabled(), step.targetRule());
+                step.conditionActionRules(), step.sendModeOverride(), step.manualInjectRulesEnabled(), step.targetRule(), step.organizerLog());
     }
 
     private InjectRule sanitizeInjectRule(InjectRule rule, boolean excludeSecrets) {

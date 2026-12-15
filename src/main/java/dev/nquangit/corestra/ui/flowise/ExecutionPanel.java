@@ -6,6 +6,7 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.execution.ExecutionResult;
 import dev.nquangit.corestra.flow.execution.FlowEngine;
+import dev.nquangit.corestra.flow.execution.OrganizerLog;
 import dev.nquangit.corestra.flow.execution.StepExecutionRecord;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.access.auth.AuthProfile;
@@ -154,7 +155,7 @@ public final class ExecutionPanel extends JPanel {
         if (engine == null || active == null) {
             return;
         }
-        RunFlowAction action = new RunFlowAction(engine);
+        RunFlowAction action = new RunFlowAction(engine, Map.of(OrganizerLog.AREA, OrganizerLog.FLOWISE));
         Map<String, String> variables = initialVariables(active, null);
         if (variables == null) {
             return;
@@ -169,7 +170,7 @@ public final class ExecutionPanel extends JPanel {
         if (engine == null || active == null || step == null) {
             return;
         }
-        RunFlowAction action = new RunFlowAction(engine);
+        RunFlowAction action = new RunFlowAction(engine, Map.of(OrganizerLog.AREA, OrganizerLog.FLOWISE));
         Map<String, String> variables = initialVariables(active, step);
         if (variables == null) {
             return;
