@@ -247,6 +247,16 @@ class ManualTestingPanelTest {
             assertTrue(field("keepVariables",JCheckBox.class).isSelected());assertEquals("https://other.test",field("origins",JTextField.class).getText());
             assertEquals(Map.of("a","1"),table());selectLane(1);assertEquals(Map.of("b","2"),table());});
     }
+    @Test void breakpointTabOptionIsAUserPreferenceSavedOnOk() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();
+            assertEquals(ManualSwapDialog.OpenTab.VARIABLES,panel.breakpointTab());
+            panel.optionsForm=form->{((JComboBox<?>)findNamed(form,"manualOptionBreakpointTab")).setSelectedItem(ManualSwapDialog.OpenTab.BODY);return false;};
+            panel.showOptions();assertEquals(ManualSwapDialog.OpenTab.VARIABLES,panel.breakpointTab(),"Cancel keeps the preference");
+            panel.optionsForm=form->{((JComboBox<?>)findNamed(form,"manualOptionBreakpointTab")).setSelectedItem(ManualSwapDialog.OpenTab.LAST_USED);return true;};
+            panel.showOptions();assertEquals("LAST_USED",prefs.get(ManualTestingPanel.BREAKPOINT_TAB_PREF));
+            panel.optionsForm=form->{assertEquals(ManualSwapDialog.OpenTab.LAST_USED,((JComboBox<?>)findNamed(form,"manualOptionBreakpointTab")).getSelectedItem());return false;};
+            panel.showOptions();});
+    }
     @Test void optionsApplyOnlyOnOkAndResetBindingsOnlyWhenToolOrOriginsChange() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();var vars=field("variables",DefaultTableModel.class);vars.addRow(new String[]{"a","1"});
             AtomicInteger shown=new AtomicInteger();
