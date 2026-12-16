@@ -105,7 +105,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final AtomicReference<Thread> activeThread = new AtomicReference<>();
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final List<JButton> idleButtons = new ArrayList<>();
-    private final JButton stop = iconButton(StyledButton.danger(""), RunIcon.STOP, "Stop the run (a request already sent cannot be recalled) · Ctrl+Alt+X");
+    private final JButton stop = iconButton(StyledButton.danger(""), RunIcon.STOP, "");
+    /** Tooltips that name a hotkey; re-run when the user changes hotkeys. */
+    private final List<Runnable> keyHints = new ArrayList<>();
+    private final Runnable keyHintRefresh = () -> SwingUtilities.invokeLater(() -> keyHints.forEach(Runnable::run));
     private volatile boolean running, closed;
     private boolean refreshing;
     private String displayedFlow, displayedStep;
@@ -163,7 +166,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         steps.addRowAction("Promote to Access Testing…", dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST, step -> guarded(this::promote).run());
         flowList = new ManualFlowListPanel(new FlowActions(), id -> lanes(id).stream()
                 .map(l -> progressByLane.get(new LaneKey(id, l.id()))).map(p -> p == null ? null : p.overall()).toList());
-        flowList.filterField().setToolTipText("Filter manual flows by name. Ctrl+Alt+P switches flow from anywhere in this tab.");
+        hinted(flowList.filterField(), "Filter manual flows by name. Switch flow from anywhere in this tab", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_QUICK_SWITCH);
+        hinted(stop, "Stop the run (a request already sent cannot be recalled)", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_CANCEL);
         stepLayer = new JLayer<>(steps);
         add(toolbar(), BorderLayout.NORTH);
         JPanel stepPane = new JPanel(new BorderLayout()); stepPane.add(stepLayer, BorderLayout.CENTER);
@@ -182,8 +186,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         targetButton.setMargin(new Insets(1, 6, 1, 6));
         targetButton.addActionListener(e -> guarded(this::editTarget).run());
         leftView.setName("manualLeftView"); rightView.setName("manualRightView");
-        leftView.setToolTipText("Left side: the editable template, or the latest prepared request (all {{variables}}, rules and session applied). Ctrl+Alt+L cycles layouts.");
-        rightView.setToolTipText("Right side: the latest response, or the latest prepared request. Ctrl+Alt+L cycles layouts.");
+        hinted(leftView, "Left side: the editable template, or the latest prepared request (all {{variables}}, rules and session applied). Cycle layouts", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_CYCLE_VIEW);
+        hinted(rightView, "Right side: the latest response, or the latest prepared request. Cycle layouts", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_CYCLE_VIEW);
         leftView.setSelectedItem(Objects.requireNonNullElse(prefs.getString(LEFT_VIEW_PREF), "Template"));
         rightView.setSelectedItem(Objects.requireNonNullElse(prefs.getString(RIGHT_VIEW_PREF), "Response"));
         if ("Rendered".equals(leftView.getSelectedItem()) && "Rendered".equals(rightView.getSelectedItem())) rightView.setSelectedItem("Response");
@@ -269,11 +273,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         });
         stop.setEnabled(false); stop.addActionListener(e -> cancel());
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("permanentFocusOwner", focusSaver);
-        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke("ctrl S"), "manualSave");
         getActionMap().put("manualSave", new AbstractAction() {
             @Override public void actionPerformed(java.awt.event.ActionEvent e) { guarded(() -> saveNow()).run(); }
         });
+        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, dev.nquangit.corestra.actions.HotkeyAction.MANUAL_SAVE, "manualSave");
         installHotkeys();
+        dev.nquangit.corestra.actions.Hotkeys.addListener(keyHintRefresh);
         controller.addFlowChangeListener(this::refresh);
         refresh();
     }
@@ -283,8 +288,18 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         button.getAccessibleContext().setAccessibleName(tooltip); button.setMargin(new Insets(4, 7, 4, 7));
         return button;
     }
-    private JButton runButton(RunIcon icon, String tooltip, Runnable action) {
-        JButton b = iconButton(StyledButton.success(""), icon, tooltip); idleButtons.add(b);
+    /** Sets {@code text} plus the current key of {@code key} as tooltip, now and whenever hotkeys change. */
+    private void hinted(JComponent component, String text, dev.nquangit.corestra.actions.HotkeyAction key) {
+        Runnable apply = () -> {
+            String tip = text + dev.nquangit.corestra.actions.Hotkeys.hint(key);
+            component.setToolTipText(tip);
+            if (component instanceof JButton && ((JButton) component).getText().isEmpty()) component.getAccessibleContext().setAccessibleName(tip);
+        };
+        apply.run(); keyHints.add(apply);
+    }
+
+    private JButton runButton(RunIcon icon, String tooltip, dev.nquangit.corestra.actions.HotkeyAction key, Runnable action) {
+        JButton b = iconButton(StyledButton.success(""), icon, tooltip); idleButtons.add(b); hinted(b, tooltip, key);
         b.addActionListener(e -> guarded(action).run()); return b;
     }
 
@@ -292,15 +307,15 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private JPanel toolbar() {
         JPanel all = new JPanel(new BorderLayout(4, 0));
         JPanel run = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        run.add(runButton(RunIcon.PLAY, "Run the selected request · Ctrl+Enter", () -> run(0)));
-        run.add(runButton(RunIcon.PLAY_FROM, "Run from the selected request to the end · Ctrl+Shift+Enter", () -> run(1)));
-        run.add(runButton(RunIcon.PLAY_TO, "Run from the first request to the selected one · Ctrl+Alt+Shift+Enter", () -> run(3)));
-        run.add(runButton(RunIcon.PLAY_ALL, "Run all requests · Ctrl+Alt+Enter", () -> run(2)));
+        run.add(runButton(RunIcon.PLAY, "Run the selected request", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_SELECTED, () -> run(0)));
+        run.add(runButton(RunIcon.PLAY_FROM, "Run from the selected request to the end", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_FROM, () -> run(1)));
+        run.add(runButton(RunIcon.PLAY_TO, "Run from the first request to the selected one", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_TO_HERE, () -> run(3)));
+        run.add(runButton(RunIcon.PLAY_ALL, "Run all requests", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_ALL, () -> run(2)));
         run.add(stop);
         JButton render = StyledButton.neutral("Render");
         render.setName("manualRender");
-        render.setToolTipText("Send every enabled request before the selected one, then prepare the selected request with every variable,"
-                + " rule and session applied and stop without sending it · Ctrl+Alt+R");
+        hinted(render, "Send every enabled request before the selected one, then prepare the selected request with every variable,"
+                + " rule and session applied and stop without sending it", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RENDER);
         render.addActionListener(e -> guarded(() -> run(4)).run());
         idleButtons.add(render); run.add(render);
         JButton reset = iconButton(StyledButton.neutral(""), RunIcon.RESET, "Reset runtime of every actor: clear variables, session binding and progress (templates and rules are kept)");
@@ -349,26 +364,26 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
 
     /** Manual Testing keys; active while focus is anywhere in this tab (Burp editors may keep keys they use themselves). */
     private void installHotkeys() {
-        Map<String, Runnable> keys = new LinkedHashMap<>();
-        keys.put("ctrl ENTER", () -> run(0));
-        keys.put("ctrl shift ENTER", () -> run(1));
-        keys.put("ctrl alt ENTER", () -> run(2));
-        keys.put("ctrl alt X", () -> { if (running) cancel(); });
-        keys.put("ctrl alt shift ENTER", () -> run(3));
-        keys.put("ctrl alt R", () -> run(4));
-        keys.put("ctrl alt L", this::cycleView);
-        keys.put("F9", () -> { var step = controller.selectedStep(); if (step != null) { toggleBreakpoint(step.id()); steps.repaint(); } });
-        keys.put("ctrl alt LEFT", () -> stepLane(-1));
-        keys.put("ctrl alt RIGHT", () -> stepLane(1));
+        Map<dev.nquangit.corestra.actions.HotkeyAction, Runnable> keys = new java.util.EnumMap<>(dev.nquangit.corestra.actions.HotkeyAction.class);
+        keys.put(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_SELECTED, () -> run(0));
+        keys.put(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_FROM, () -> run(1));
+        keys.put(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_ALL, () -> run(2));
+        keys.put(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_CANCEL, () -> { if (running) cancel(); });
+        keys.put(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_TO_HERE, () -> run(3));
+        keys.put(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RENDER, () -> run(4));
+        keys.put(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_CYCLE_VIEW, this::cycleView);
+        keys.put(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_BREAKPOINT, () -> { var step = controller.selectedStep(); if (step != null) { toggleBreakpoint(step.id()); steps.repaint(); } });
+        keys.put(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_PREVIOUS_LANE, () -> stepLane(-1));
+        keys.put(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_NEXT_LANE, () -> stepLane(1));
         keys.forEach((key, action) -> {
-            String name = "manualHotkey " + key;
-            getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(key), name);
+            String name = "manualHotkey " + key.id();
             getActionMap().put(name, new AbstractAction() {
                 @Override public void actionPerformed(java.awt.event.ActionEvent e) { guarded(action).run(); }
             });
+            dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, key, name);
         });
     }
-    /** Ctrl+Alt+Left/Right: previous/next actor of the displayed flow. */
+    /** Previous/next actor of the displayed flow. */
     private void stepLane(int delta) {
         if (running || displayedFlow == null) return;
         var lanes = lanes(displayedFlow); if (lanes.size() < 2) return;
@@ -443,10 +458,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
 
     /** Ctrl+Alt+P anywhere in this tab: keyboard-first flow picker. */
     private void installQuickSwitch() {
-        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke("ctrl alt P"), "manualQuickSwitch");
         getActionMap().put("manualQuickSwitch", new AbstractAction() {
             @Override public void actionPerformed(java.awt.event.ActionEvent e) { guarded(() -> quickSwitch()).run(); }
         });
+        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, dev.nquangit.corestra.actions.HotkeyAction.MANUAL_QUICK_SWITCH, "manualQuickSwitch");
     }
     void quickSwitch() {
         ChooserPopup.show(this, "Switch manual flow", "Type to filter · Enter to open", quickSwitchOptions());
@@ -1270,7 +1285,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(text); }
     private void error(RuntimeException e) { status(e.getMessage()); MessageDialogs.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }
     @Override public void close() {
-        closed = true; removeTotpListener.run(); cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();
+        closed = true; dev.nquangit.corestra.actions.Hotkeys.removeListener(keyHintRefresh); removeTotpListener.run(); cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("permanentFocusOwner", focusSaver);
         Runnable cleanup = () -> { states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear();
             log.clear(); refreshInjectionGate(); status("Manual Testing closed"); };

@@ -60,10 +60,6 @@ public final class RuleSummaryPanel extends JPanel {
     private final AccessUiController accessController;
     private final Supplier<Optional<burp.api.montoya.http.message.responses.HttpResponse>> responseSupplier;
 
-    /** Copy selected rules as clipboard JSON (Ctrl/Cmd+Alt+C); also used by the step list. */
-    static final javax.swing.KeyStroke COPY_RULES_KEY = RowActions.menuShortcut(java.awt.event.KeyEvent.VK_C, java.awt.event.InputEvent.ALT_DOWN_MASK);
-    /** Paste clipboard rules (Ctrl/Cmd+V); also used by the step list. */
-    static final javax.swing.KeyStroke PASTE_RULES_KEY = RowActions.menuShortcut(java.awt.event.KeyEvent.VK_V, 0);
     final RuleTransfer transfer;
     private final WrappedText sharedNote = new WrappedText("", 640);
     private java.util.function.BooleanSupplier beforeBulkEdit = () -> true;
@@ -131,16 +127,16 @@ public final class RuleSummaryPanel extends JPanel {
         RowActions.on(extractTable).add("Add extract rule", this::addExtractRule).edit(this::editSelectedExtractRule)
                 .copy("Copy placeholder", row -> cellText(extractModel, row, 6).isBlank() ? null : "{{" + cellText(extractModel, row, 6) + "}}")
                 .copyValue("Copy selector", row -> cellText(extractModel, row, 4))
-                .item("Copy rule(s) to clipboard", COPY_RULES_KEY, () -> copySelectedRules(true)).group(MenuGroup.CLIPBOARD)
-                .add("Paste rules", PASTE_RULES_KEY, () -> pasteRules(true)).group(MenuGroup.CLIPBOARD)
+                .item("Copy rule(s) to clipboard", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copySelectedRules(true)).group(MenuGroup.CLIPBOARD)
+                .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> pasteRules(true)).group(MenuGroup.CLIPBOARD)
                 .item("Copy rule(s) to steps…", () -> copySelectedToSteps(true)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicateSelected(extractTable, true))
                 .add("Auto-extract from response…", this::suggestExtractRules).group(MenuGroup.SUGGEST)
                 .remove(this::removeSelectedExtractRule)
                 .clearAll("extract rules", this::clearAllExtractRules).install();
         RowActions.on(injectTable).add("Add inject rule", this::addInjectRule).edit(this::editSelectedInjectRule)
-                .item("Copy rule(s) to clipboard", COPY_RULES_KEY, () -> copySelectedRules(false)).group(MenuGroup.CLIPBOARD)
-                .add("Paste rules", PASTE_RULES_KEY, () -> pasteRules(false)).group(MenuGroup.CLIPBOARD)
+                .item("Copy rule(s) to clipboard", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copySelectedRules(false)).group(MenuGroup.CLIPBOARD)
+                .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> pasteRules(false)).group(MenuGroup.CLIPBOARD)
                 .item("Copy rule(s) to steps…", () -> copySelectedToSteps(false)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicateSelected(injectTable, false))
                 .add("Suggest from earlier steps…", this::suggestInjectRules).group(MenuGroup.SUGGEST)

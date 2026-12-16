@@ -148,7 +148,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   that also re-added Host, which Burp maps to `:authority` on HTTP/2). Test fakes must honour `withRemovedHeaders(list)`
   and `withUpdatedHeader`.
 - Debug response headers (`integration.ResponseDebugHeaders`, pref `corestra.debug.responseHeaders`, default off, Project >
-  Extension): `CorestraSessionHttpHandler` notes profile/bind/rules per messageId and adds `X-Corestra-Session[-Bound|-Detail]`
+  General): `CorestraSessionHttpHandler` notes profile/bind/rules per messageId and adds `X-Corestra-Session[-Bound|-Detail]`
   to the live response only (never to the request); values are single-line.
 - `RequestMutationResult.problems()` = rules that did not change the request (missing var, failed transform, regex/JSON
   no match); every non-required caller logs them at WARN (never drop `diagnostics()` silently).
@@ -304,7 +304,15 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   conflict = same inject target+selector / extract target variable → SKIP/REPLACE/ADD_COPY). UI: `ui.flowise.RuleTransfer`
   (Ctrl+Alt+C / Ctrl+V on rule tables and the step list, focus-scoped; asks before copying STATIC/SigV4 values;
   `RuleSummaryPanel.setBeforeBulkEdit` lets Manual Testing save its editor first).
-- Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Extension): Ctrl+Alt+F/J send
+- Project tab = `ui.project.SettingsSidebar` (Burp Settings-style searchable page list): "This project" pages (Details,
+  Sending & evidence, Import / Export, Transform groups, Scheduler, Danger Zone) then "Extension (all projects)" pages added
+  by bootstrap via `ProjectPanel.addExtensionPage` (General, Hotkeys). New settings = a new page or a section on one.
+- Every command key is customizable: `actions.HotkeyAction` (id, label, group, kind BURP/GLOBAL/LOCAL, default) +
+  `actions.Hotkeys` registry (prefs `corestra.hotkey.<id>`, `validate` checks format only, duplicates allowed; LOCAL keys
+  need Ctrl/Alt/Meta unless F1-F24). Never hardcode a command `KeyStroke`: bind with `ui.component.HotkeyBinder.bind`
+  (re-binds on save) or `RowActions.item/add(label, HotkeyAction, …)`; tooltips use `Hotkeys.hint`. Navigation keys
+  (Enter/Delete/Esc/arrows, table Ctrl+C) stay fixed. Editor: `ui.project.HotkeySettingsPanel` (Project > Hotkeys, records key presses).
+- Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Hotkeys): Ctrl+Alt+F/J send
   selection via `actions.FlowSender` (shared with the context menu); Ctrl+Alt+H inserts a session header from
   `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.CredentialCopyAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API) copies any
   Auth Profile credential raw, or a live TOTP code for otpauth values, from any Burp window (users as `ChooserPopup.Option.folder` rows, last user reopened for 5 min; `ChooserPopup` supports `inGroup` headers, folder drill-down with search across levels, ≤10 single-line rows + scroll; `filter` matches every word); Ctrl+Alt+V (`actions.InsertVariableAction`) inserts `{{auth.*}}`/`{{credentials.*}}`/

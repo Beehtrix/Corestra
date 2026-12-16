@@ -140,7 +140,7 @@ Một chuỗi transform dùng lặp lại ở nhiều rule (ví dụ `stripPrefi
 3. Các dòng được gom thành group; rule hiện tại chỉ còn một dòng `group:NAME`.
 4. Ở rule khác: **Groups ▾ > Insert group**, hoặc gõ `group:NAME`. Dùng được cả trong ô Transforms của Session Handler và trong Manual Testing (`{{key|group:NAME}}`).
 
-Sửa group thì mọi rule dùng nó đổi theo. Quản lý ở **Groups ▾ > Manage groups…** hoặc **Project > Transform groups…** (chuột phải: tạo, sửa kèm tester, nhân bản, copy reference, xóa). Group có thể gọi group khác (tối đa 5 tầng, không cho vòng lặp). Group không tồn tại làm rule lỗi, thông báo có tên group. `totp` nằm trong group vẫn bị Extract Rule từ chối.
+Sửa group thì mọi rule dùng nó đổi theo. Quản lý ở **Groups ▾ > Manage groups…** hoặc **Project > Transform groups** (chuột phải: tạo, sửa kèm tester, nhân bản, copy reference, xóa). Group có thể gọi group khác (tối đa 5 tầng, không cho vòng lặp). Group không tồn tại làm rule lỗi, thông báo có tên group. `totp` nằm trong group vẫn bị Extract Rule từ chối.
 
 Group lưu trong Burp project và đi kèm **Export Project**, không đi kèm export từng flow. Rule tham chiếu group theo tên, nên đổi tên hoặc xóa group sẽ làm các tham chiếu cũ lỗi.
 

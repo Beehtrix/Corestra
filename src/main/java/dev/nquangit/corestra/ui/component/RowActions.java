@@ -40,9 +40,12 @@ import java.util.function.IntPredicate;
  * <pre>RowActions.on(table).add("Add provider", this::add).edit(this::edit).remove(this::remove).install();</pre>
  */
 public final class RowActions {
-    private record Item(String label, Runnable action, boolean needsSelection, boolean needsRows, KeyStroke accelerator, MenuGroup group) {
-        Item(String label, Runnable action, boolean needsSelection, MenuGroup group) { this(label, action, needsSelection, false, null, group); }
-        Item withGroup(MenuGroup value) { return new Item(label, action, needsSelection, needsRows, accelerator, value); }
+    private record Item(String label, Runnable action, boolean needsSelection, boolean needsRows, KeyStroke key,
+                        dev.nquangit.corestra.actions.HotkeyAction hotkey, MenuGroup group) {
+        Item(String label, Runnable action, boolean needsSelection, MenuGroup group) { this(label, action, needsSelection, false, null, null, group); }
+        Item withGroup(MenuGroup value) { return new Item(label, action, needsSelection, needsRows, key, hotkey, value); }
+        /** The key shown now: a customizable hotkey is read when the menu opens. */
+        KeyStroke accelerator() { return hotkey == null ? key : dev.nquangit.corestra.actions.Hotkeys.stroke(hotkey); }
     }
     private final java.util.Map<Integer, java.util.function.Supplier<String>> shownLabels = new java.util.HashMap<>();
 
@@ -105,7 +108,14 @@ public final class RowActions {
      * works on an empty table (for example "Paste rules").
      */
     public RowActions add(String label, KeyStroke key, Runnable action) {
-        Item item = new Item(label, action, false, false, java.util.Objects.requireNonNull(key, "key"), MenuGroup.CREATE);
+        Item item = new Item(label, action, false, false, java.util.Objects.requireNonNull(key, "key"), null, MenuGroup.CREATE);
+        items.add(item); keyed.add(item);
+        return this;
+    }
+
+    /** Like {@link #add(String, KeyStroke, Runnable)} with a user-customizable hotkey (re-bound when it changes). */
+    public RowActions add(String label, dev.nquangit.corestra.actions.HotkeyAction key, Runnable action) {
+        Item item = new Item(label, action, false, false, null, java.util.Objects.requireNonNull(key, "key"), MenuGroup.CREATE);
         items.add(item); keyed.add(item);
         return this;
     }
@@ -145,7 +155,14 @@ public final class RowActions {
 
     /** Adds a selected-row action that is also bound to {@code key} (shown as the menu item's accelerator). */
     public RowActions item(String label, KeyStroke key, Runnable action) {
-        Item item = new Item(label, action, true, false, java.util.Objects.requireNonNull(key, "key"), defaultGroup(label));
+        Item item = new Item(label, action, true, false, java.util.Objects.requireNonNull(key, "key"), null, defaultGroup(label));
+        items.add(item); keyed.add(item);
+        return this;
+    }
+
+    /** Like {@link #item(String, KeyStroke, Runnable)} with a user-customizable hotkey (re-bound when it changes). */
+    public RowActions item(String label, dev.nquangit.corestra.actions.HotkeyAction key, Runnable action) {
+        Item item = new Item(label, action, true, false, null, java.util.Objects.requireNonNull(key, "key"), defaultGroup(label));
         items.add(item); keyed.add(item);
         return this;
     }
@@ -191,7 +208,7 @@ public final class RowActions {
     public RowActions copyReported(String label, boolean value, IntFunction<Copied> rowCopy) {
         Runnable action = () -> copySelection(rowCopy, value);
         if (value) copyValue = action; else copy = action;
-        items.add(new Item(label, action, true, false, value ? COPY_VALUE_KEY : COPY_KEY, MenuGroup.CLIPBOARD));
+        items.add(new Item(label, action, true, false, value ? COPY_VALUE_KEY : COPY_KEY, null, MenuGroup.CLIPBOARD));
         return this;
     }
 
@@ -215,7 +232,7 @@ public final class RowActions {
         items.add(new Item("Clear all…", () -> {
             int count = rowCount.getAsInt();
             if (count > 0 && confirmClear.test(count + " " + what)) action.run();
-        }, false, true, null, MenuGroup.DELETE));
+        }, false, true, null, null, MenuGroup.DELETE));
         return this;
     }
 
@@ -244,7 +261,7 @@ public final class RowActions {
         });
         if (edit != null) bindKey(KeyEvent.VK_ENTER, "corestra.rowEdit", edit);
         if (remove != null) bindKey(KeyEvent.VK_DELETE, "corestra.rowRemove", remove);
-        for (Item item : keyed) bindKey(item.accelerator(), "corestra.row." + item.label(), item.action(), item.needsSelection());
+        for (Item item : keyed) bindKey(item, "corestra.row." + item.label());
         if (copy != null) {
             // The look and feel maps Ctrl+C / Cmd+C / COPY to "copy" and Ctrl+X / Shift+Delete / CUT to "cut";
             // replacing both keeps raw (possibly secret) cells off the clipboard.
@@ -357,8 +374,21 @@ public final class RowActions {
         bindKey(KeyStroke.getKeyStroke(key, 0), name, action, true);
     }
 
+    private void bindKey(Item item, String name) {
+        if (item.hotkey() != null) {
+            bindAction(name, item.action(), item.needsSelection());
+            HotkeyBinder.bind(target, JComponent.WHEN_FOCUSED, item.hotkey(), name);
+        } else {
+            bindKey(item.key(), name, item.action(), item.needsSelection());
+        }
+    }
+
     private void bindKey(KeyStroke key, String name, Runnable action, boolean needsSelection) {
         target.getInputMap(JComponent.WHEN_FOCUSED).put(key, name);
+        bindAction(name, action, needsSelection);
+    }
+
+    private void bindAction(String name, Runnable action, boolean needsSelection) {
         target.getActionMap().put(name, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent event) {

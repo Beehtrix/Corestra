@@ -126,7 +126,7 @@ class RuleTransferTest {
                 JPopupMenu menu = (JPopupMenu) menuFor.invoke(panel, step(0));
                 JMenuItem copy = item(menu, "Copy all rules of step");
                 assertEquals(MenuGroup.CLIPBOARD, MenuGroup.of(copy));
-                assertEquals(RuleSummaryPanel.COPY_RULES_KEY, copy.getAccelerator());
+                assertEquals(dev.nquangit.corestra.actions.Hotkeys.stroke(dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES), copy.getAccelerator());
                 JMenuItem last = (JMenuItem) menu.getComponent(menu.getComponentCount() - 1);
                 assertEquals("Delete…", last.getText());
                 assertEquals(MenuGroup.DELETE, MenuGroup.of(last));
@@ -134,8 +134,8 @@ class RuleTransferTest {
                 throw new AssertionError(e);
             }
             assertEquals("corestra.steps.pasteRules",
-                    panel.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(RuleSummaryPanel.PASTE_RULES_KEY));
-            assertEquals(null, panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(RuleSummaryPanel.PASTE_RULES_KEY));
+                    panel.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(dev.nquangit.corestra.actions.Hotkeys.stroke(dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES)));
+            assertEquals(null, panel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(dev.nquangit.corestra.actions.Hotkeys.stroke(dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES)));
 
             List<String> clipboard = new ArrayList<>();
             panel.transfer.clipboardWriter = clipboard::add;

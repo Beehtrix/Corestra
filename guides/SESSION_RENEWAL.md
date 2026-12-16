@@ -79,7 +79,7 @@ extract được JWT nằm trong biến mà injection rule đang dùng, Corestra
 (20% thời gian còn lại với token ngắn) và không bao giờ muộn hơn TTL đã cấu hình. TTL `0`
 thì JWT tự quyết định. Scheduler và on-demand auth dùng thời điểm này nên session được
 làm mới trước khi token chết. Token còn dưới 10 giây bị bỏ qua để tránh vòng lặp login.
-Tắt ở **Project > Extension**.
+Tắt ở **Project > General**.
 
 ## Đăng nhập lại khi traffic thật báo mất session
 

@@ -76,15 +76,15 @@ public final class FlowSettingsPanel extends JPanel {
 
         RowActions.on(injectTable).add("Add inject rule", this::addInject).edit(this::editInject)
                 .item("Exclude steps…", () -> excludeSteps(false))
-                .item("Copy rule(s) to clipboard", RuleSummaryPanel.COPY_RULES_KEY, () -> copySelected(false)).group(MenuGroup.CLIPBOARD)
-                .add("Paste rules", RuleSummaryPanel.PASTE_RULES_KEY, () -> transfer.pasteToSettings(this, false)).group(MenuGroup.CLIPBOARD)
+                .item("Copy rule(s) to clipboard", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copySelected(false)).group(MenuGroup.CLIPBOARD)
+                .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> transfer.pasteToSettings(this, false)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicate(false))
                 .remove(() -> remove(false))
                 .clearAll("shared inject rules", () -> saveRules(rules().sharedExtractRules(), List.of())).install();
         RowActions.on(extractTable).add("Add extract rule", this::addExtract).edit(this::editExtract)
                 .item("Exclude steps…", () -> excludeSteps(true))
-                .item("Copy rule(s) to clipboard", RuleSummaryPanel.COPY_RULES_KEY, () -> copySelected(true)).group(MenuGroup.CLIPBOARD)
-                .add("Paste rules", RuleSummaryPanel.PASTE_RULES_KEY, () -> transfer.pasteToSettings(this, true)).group(MenuGroup.CLIPBOARD)
+                .item("Copy rule(s) to clipboard", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copySelected(true)).group(MenuGroup.CLIPBOARD)
+                .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> transfer.pasteToSettings(this, true)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicate(true))
                 .remove(() -> remove(true))
                 .clearAll("shared extract rules", () -> saveRules(List.of(), rules().sharedInjectRules())).install();
