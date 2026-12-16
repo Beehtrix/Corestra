@@ -23,7 +23,7 @@ Montoya API chưa cho extension tạo hay chọn collection, nên mọi item và
 
 ## Tắt theo project, theo flow, theo step
 
-- **Project > Organizer evidence (saved in this project)**: công tắc chung, **mặc định bật**. Lưu trong project (không theo Burp settings), nên mỗi project bật/tắt riêng và đi theo khi export/import project.
+- **Project > Sending & evidence > Organizer evidence**: công tắc chung, **mặc định bật**. Lưu trong project (không theo Burp settings), nên mỗi project bật/tắt riêng và đi theo khi export/import project.
 - **⚙ Flow settings**, dòng **Organizer log (steps without their own)**: `Full`, `Omit response body`, `Off` cho mọi step chưa đặt riêng.
 - Chuột phải step → **Organizer log**: `Same as flow (…)`, `Full`, `Omit response body`, `Off`. Step đặt riêng thắng Flow settings. Step không ở mức Full có nhãn `Org: no body` / `Org: off` trên dòng step.
 - `Omit response body` giữ request và header response, bỏ body; Notes có thêm dòng `[response body omitted: 2.4 MB image/png]`. Dùng cho step tải ảnh/file lớn.

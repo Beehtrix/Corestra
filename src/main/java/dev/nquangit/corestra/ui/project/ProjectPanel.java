@@ -25,27 +25,25 @@ import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
 import javax.swing.JFileChooser;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
-import javax.swing.Scrollable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.UIManager;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.BorderLayout;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
-import java.awt.Rectangle;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.io.File;
@@ -206,10 +204,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         accessExportModeCombo.addActionListener(event ->
                 accessExportModeCombo.setToolTipText(exportModeDescription(currentAccessExportMode())));
 
-        JScrollPane content = new JScrollPane(buildContent());
-        content.setBorder(BorderFactory.createEmptyBorder());
-        content.getVerticalScrollBar().setUnitIncrement(16);
-        add(content, BorderLayout.CENTER);
+        add(buildContent(), BorderLayout.CENTER);
 
         wireListeners();
         refreshAll();
@@ -230,62 +225,40 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     // ── Layout ───────────────────────────────────────────────────────────────
 
-    /**
-     * Compact layout for small screens: details beside settings and import/export on top, the
-     * scheduler monitor taking the remaining height, and the danger zone at the bottom.
-     */
-    private final JPanel extensionSlot = new JPanel(new BorderLayout());
+    static final String PROJECT_GROUP = "This project";
+    static final String EXTENSION_GROUP = "Extension (all projects)";
+    private final SettingsSidebar sidebar = new SettingsSidebar();
 
-    private JPanel buildContent() {
-        JPanel stack = new JPanel(new BorderLayout(0, 4));
-        JPanel settings = new JPanel(new BorderLayout(0, 4));
-        settings.add(buildSettingsSection(), BorderLayout.NORTH);
-        settings.add(buildOrganizerSection(), BorderLayout.SOUTH);
-        stack.add(settings, BorderLayout.NORTH);
-        JPanel middle = new JPanel(new BorderLayout(0, 4));
-        middle.add(buildTransferSection(), BorderLayout.NORTH);
-        middle.add(buildTransformGroupsSection(), BorderLayout.SOUTH);
-        stack.add(middle, BorderLayout.CENTER);
-        stack.add(extensionSlot, BorderLayout.SOUTH);
-        JPanel right = new JPanel(new BorderLayout());
-        right.add(stack, BorderLayout.NORTH);
-
-        JPanel top = new JPanel(new GridBagLayout());
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.gridy = 0;
-        gbc.fill = GridBagConstraints.BOTH;
-        gbc.anchor = GridBagConstraints.NORTHWEST;
-        gbc.gridx = 0; gbc.weightx = 0.55; gbc.insets = new Insets(0, 0, 0, 8);
-        top.add(buildFormSection(), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.45; gbc.insets = new Insets(0, 0, 0, 0);
-        top.add(right, gbc);
-
-        JPanel panel = new ProjectContent();
-        panel.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
-        panel.add(top, BorderLayout.NORTH);
-        if (schedulerJobsPanel != null) panel.add(schedulerJobsPanel, BorderLayout.CENTER);
-        panel.add(buildDangerZone(), BorderLayout.SOUTH);
-        return panel;
+    /** Burp Settings-style layout: project pages, then extension pages added by {@link #addExtensionPage}. */
+    private JComponent buildContent() {
+        sidebar.addPage(PROJECT_GROUP, "Details", "Name, owner and notes of this project", buildFormSection(), true);
+        JPanel sending = new JPanel(new BorderLayout(0, 8));
+        sending.add(buildSettingsSection(), BorderLayout.NORTH);
+        sending.add(buildOrganizerSection(), BorderLayout.CENTER);
+        sidebar.addPage(PROJECT_GROUP, "Sending & evidence", "How Corestra sends requests, and what it copies to Burp Organizer",
+                sending, false);
+        sidebar.addPage(PROJECT_GROUP, "Import / Export", "Move projects and flows between Burp projects", buildTransferSection(), false);
+        sidebar.addPage(PROJECT_GROUP, "Transform groups", "Named transform chains reused in any rule with group:NAME",
+                buildTransformGroupsSection(), false);
+        if (schedulerJobsPanel != null) {
+            sidebar.addPage(PROJECT_GROUP, "Scheduler", "Session Handler re-authentication jobs (live view)", schedulerJobsPanel, true);
+        }
+        sidebar.addPage(PROJECT_GROUP, "Danger Zone", "Permanently delete Corestra data from this Burp project", buildDangerZone(), false);
+        return sidebar;
     }
 
-    /** Fills the viewport when there is room and scrolls only when the window is shorter than the content. */
-    private static final class ProjectContent extends JPanel implements Scrollable {
-        private ProjectContent() { super(new BorderLayout(0, 8)); }
-        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
-        @Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return 16; }
-        @Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
-            return Math.max(16, (orientation == javax.swing.SwingConstants.VERTICAL ? visible.height : visible.width) - 16);
-        }
-        @Override public boolean getScrollableTracksViewportWidth() { return true; }
-        @Override public boolean getScrollableTracksViewportHeight() {
-            return getParent() instanceof javax.swing.JViewport viewport
-                    && viewport.getHeight() >= getMinimumSize().height;
-        }
+    /** Adds a page for settings stored in Burp preferences (all projects), not in project data. */
+    public void addExtensionPage(String name, String description, JComponent page, boolean fill) {
+        sidebar.addPage(EXTENSION_GROUP, name, description, page, fill);
+    }
+
+    /** Shows settings page {@code name}. */
+    public void showPage(String name) {
+        sidebar.show(name);
     }
 
     private JPanel buildFormSection() {
         JPanel form = new JPanel(new GridBagLayout());
-        form.setBorder(BorderFactory.createTitledBorder("Project Details"));
 
         GridBagConstraints lc = new GridBagConstraints();
         lc.anchor = GridBagConstraints.WEST;
@@ -360,7 +333,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             touchProject();
         });
         JPanel section = new JPanel(new BorderLayout());
-        section.setBorder(BorderFactory.createTitledBorder("Organizer evidence (saved in this project)"));
+        section.setBorder(BorderFactory.createTitledBorder("Organizer evidence"));
         section.add(organizerLogBox, BorderLayout.CENTER);
         return section;
     }
@@ -385,7 +358,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         flows.add(importFlowsBtn);
         flows.add(exportFlowsBtn);
         JPanel section = new JPanel(new GridLayout(0, 1, 0, 4));
-        section.setBorder(BorderFactory.createTitledBorder("Import / Export"));
         section.add(project);
         section.add(flows);
         return section;
@@ -396,7 +368,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         manage.setToolTipText("Named transform chains reused in any rule with group:NAME");
         manage.addActionListener(e -> dev.nquangit.corestra.ui.flowise.TransformGroupsDialog.show(this));
         JPanel section = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        section.setBorder(BorderFactory.createTitledBorder("Reusable transforms"));
         section.add(manage);
         return section;
     }
@@ -409,13 +380,12 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         StyledButton refreshUsage = StyledButton.neutral("Refresh size");
         refreshUsage.addActionListener(event -> refreshProjectDataUsage());
 
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         buttons.add(refreshUsage);
         buttons.add(cleanButton);
-        JPanel section = new JPanel(new BorderLayout(8, 0));
-        section.setBorder(BorderFactory.createTitledBorder("Danger Zone"));
-        section.add(storageUsageLabel, BorderLayout.CENTER);
-        section.add(buttons, BorderLayout.EAST);
+        JPanel section = new JPanel(new BorderLayout(0, 8));
+        section.add(storageUsageLabel, BorderLayout.NORTH);
+        section.add(buttons, BorderLayout.CENTER);
         return section;
     }
 
@@ -634,15 +604,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private WatchRepository watchRepository;
 
     /** Includes Watch definitions in project import/export and project-data cleanup. */
-    /** Adds a section for settings stored in Burp (all projects), not in project data. */
-    public void installExtensionSetting(javax.swing.JComponent setting) {
-        JPanel section = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        section.setBorder(BorderFactory.createTitledBorder("Extension (saved in Burp, all projects)"));
-        section.add(Objects.requireNonNull(setting, "setting"));
-        extensionSlot.add(section, BorderLayout.CENTER);
-        extensionSlot.revalidate();
-    }
-
     public void configureWatches(WatchRepository repository) {
         watchRepository = Objects.requireNonNull(repository, "repository");
     }

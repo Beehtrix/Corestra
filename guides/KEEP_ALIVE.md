@@ -86,7 +86,7 @@ trước khi thử lại, đồng thời vẫn tuân thủ backoff của Auth Pr
 
 ### Theo dõi lịch chạy trong Project
 
-Mở **Project > Scheduler Jobs** để xem các Session Handler, actor và flow đang dùng.
+Mở **Project > Scheduler** để xem các Session Handler, actor và flow đang dùng.
 Bảng hiển thị interval, trạng thái hiện tại, lần bắt đầu/kết thúc gần nhất, thời lượng,
 kết quả gần nhất và countdown cho lần chạy tiếp theo. Phía trên có số worker đang
 bận và số job đang xếp hàng.

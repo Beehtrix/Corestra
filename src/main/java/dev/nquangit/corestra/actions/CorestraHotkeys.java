@@ -1,7 +1,5 @@
 package dev.nquangit.corestra.actions;
 
-import burp.api.montoya.persistence.Preferences;
-
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -17,15 +15,9 @@ import java.util.Set;
  */
 public record CorestraHotkeys(String addToFlow, String sendToManual, String sessionHeader, String selectSession,
                               String totpCodes, String insertVariable) {
-    static final String ADD_TO_FLOW_KEY = "corestra.hotkey.addToFlow";
-    static final String SEND_TO_MANUAL_KEY = "corestra.hotkey.sendToManual";
-    static final String SESSION_HEADER_KEY = "corestra.hotkey.sessionHeader";
-    static final String SELECT_SESSION_KEY = "corestra.hotkey.selectSession";
-    static final String TOTP_CODES_KEY = "corestra.hotkey.totpCodes";
-    static final String INSERT_VARIABLE_KEY = "corestra.hotkey.insertVariable";
     private static final Set<String> MODIFIERS = Set.of("Ctrl", "Alt", "Shift", "Meta", "Cmd");
 
-    /** Normalizes every combo and rejects invalid or duplicate ones. */
+    /** Normalizes every combo. */
     public CorestraHotkeys {
         addToFlow = normalize(addToFlow);
         sendToManual = normalize(sendToManual);
@@ -33,12 +25,6 @@ public record CorestraHotkeys(String addToFlow, String sendToManual, String sess
         selectSession = normalize(selectSession);
         totpCodes = normalize(totpCodes);
         insertVariable = normalize(insertVariable);
-        List<String> used = new ArrayList<>(List.of(addToFlow, sendToManual, sessionHeader, selectSession,
-                totpCodes, insertVariable));
-        used.removeIf(String::isEmpty);
-        if (new LinkedHashSet<>(used).size() != used.size()) {
-            throw new IllegalArgumentException("Each Corestra hotkey must be different");
-        }
     }
 
     /** Hotkeys that disable every action. */
@@ -52,33 +38,17 @@ public record CorestraHotkeys(String addToFlow, String sendToManual, String sess
      * terminal on many Linux desktops), Ctrl+Alt+V (insert Variable).
      */
     public static CorestraHotkeys defaults() {
-        return new CorestraHotkeys("Ctrl+Alt+F", "Ctrl+Alt+J", "Ctrl+Alt+H", "Ctrl+Alt+S", "Ctrl+Alt+O", "Ctrl+Alt+V");
+        return new CorestraHotkeys(HotkeyAction.ADD_TO_FLOW.defaultCombo(), HotkeyAction.SEND_TO_MANUAL.defaultCombo(),
+                HotkeyAction.SESSION_HEADER.defaultCombo(), HotkeyAction.SELECT_SESSION.defaultCombo(),
+                HotkeyAction.COPY_CREDENTIAL.defaultCombo(), HotkeyAction.INSERT_VARIABLE.defaultCombo());
     }
 
-    /** Loads hotkeys from Burp preferences; missing values use defaults, a corrupt set falls back to defaults. */
-    public static CorestraHotkeys load(Preferences preferences) {
-        CorestraHotkeys defaults = defaults();
-        try {
-            return new CorestraHotkeys(
-                    stored(preferences, ADD_TO_FLOW_KEY, defaults.addToFlow()),
-                    stored(preferences, SEND_TO_MANUAL_KEY, defaults.sendToManual()),
-                    stored(preferences, SESSION_HEADER_KEY, defaults.sessionHeader()),
-                    stored(preferences, SELECT_SESSION_KEY, defaults.selectSession()),
-                    stored(preferences, TOTP_CODES_KEY, defaults.totpCodes()),
-                    stored(preferences, INSERT_VARIABLE_KEY, defaults.insertVariable()));
-        } catch (IllegalArgumentException exception) {
-            return defaults;
-        }
-    }
-
-    /** Saves these hotkeys to Burp preferences. */
-    public void save(Preferences preferences) {
-        preferences.setString(ADD_TO_FLOW_KEY, addToFlow);
-        preferences.setString(SEND_TO_MANUAL_KEY, sendToManual);
-        preferences.setString(SESSION_HEADER_KEY, sessionHeader);
-        preferences.setString(SELECT_SESSION_KEY, selectSession);
-        preferences.setString(TOTP_CODES_KEY, totpCodes);
-        preferences.setString(INSERT_VARIABLE_KEY, insertVariable);
+    /** Returns the six Burp/global actions from the active registry. */
+    public static CorestraHotkeys current() {
+        return new CorestraHotkeys(Hotkeys.combo(HotkeyAction.ADD_TO_FLOW),
+                Hotkeys.combo(HotkeyAction.SEND_TO_MANUAL), Hotkeys.combo(HotkeyAction.SESSION_HEADER),
+                Hotkeys.combo(HotkeyAction.SELECT_SESSION), Hotkeys.combo(HotkeyAction.COPY_CREDENTIAL),
+                Hotkeys.combo(HotkeyAction.INSERT_VARIABLE));
     }
 
     /** Menu-label suffix showing a hotkey, or empty when it is disabled. */
@@ -113,10 +83,5 @@ public record CorestraHotkeys(String addToFlow, String sendToManual, String sess
                     + "' needs Ctrl, Alt, Meta or Cmd (optionally Shift), e.g. Ctrl+Alt+F");
         }
         return String.join("+", tokens) + "+" + key;
-    }
-
-    private static String stored(Preferences preferences, String key, String fallback) {
-        String value = preferences.getString(key);
-        return value == null ? fallback : value;
     }
 }

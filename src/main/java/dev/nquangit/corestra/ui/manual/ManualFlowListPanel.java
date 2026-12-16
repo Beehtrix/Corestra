@@ -121,8 +121,8 @@ final class ManualFlowListPanel extends JPanel {
                 .edit("Rename", () -> { int row = table.getSelectedRow(); if (row >= 0 && editable) { table.editCellAt(row, NAME); focusEditor(); } })
                 .item("Duplicate", () -> ifSelected(actions::duplicate))
                 .item("Analyze & apply rules…", () -> ifSelected(actions::analyze)).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
-                .item("Move up", KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.ALT_DOWN_MASK), () -> moveSelected(-1))
-                .item("Move down", KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK), () -> moveSelected(1))
+                .item("Move up", dev.nquangit.corestra.actions.HotkeyAction.MOVE_UP, () -> moveSelected(-1))
+                .item("Move down", dev.nquangit.corestra.actions.HotkeyAction.MOVE_DOWN, () -> moveSelected(1))
                 .add("New flow…", () -> { if (editable) actions.newFlow(); })
                 .add("Copy from Flowise…", () -> { if (editable) actions.copyFromFlowise(); })
                 .remove("Delete", () -> ifSelected(actions::delete));

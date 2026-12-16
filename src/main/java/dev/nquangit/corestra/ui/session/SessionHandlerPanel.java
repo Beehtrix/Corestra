@@ -266,8 +266,8 @@ public final class SessionHandlerPanel extends JPanel {
                 .item("Duplicate", this::duplicateSelectedProfile)
                 .item("Bind to session…", this::openBindSelector)
                 .item("Unbind / back to own session", this::unbindSelectedProfile)
-                .item("Move up", KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.ALT_DOWN_MASK), () -> moveSelectedProfile(-1))
-                .item("Move down", KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK), () -> moveSelectedProfile(1))
+                .item("Move up", dev.nquangit.corestra.actions.HotkeyAction.MOVE_UP, () -> moveSelectedProfile(-1))
+                .item("Move down", dev.nquangit.corestra.actions.HotkeyAction.MOVE_DOWN, () -> moveSelectedProfile(1))
                 .remove("Delete profile", this::deleteSelectedProfile)
                 .clearAll("session profiles", this::deleteAllProfiles)
                 .install();

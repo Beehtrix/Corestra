@@ -455,7 +455,13 @@ public final class CorestraBootstrap {
         var hotkeys = new dev.nquangit.corestra.actions.CorestraHotkeyRegistrar(api.userInterface(), flowSender,
                 sessionHeaders, sessionManager::profiles, sessionManager::linkedAuthProfiles,
                 sessionManager::requestTemplateValues, errorLog.sink(CorestraLog.Area.HOTKEYS));
-        hotkeys.apply(dev.nquangit.corestra.actions.CorestraHotkeys.load(api.persistence().preferences()));
+        // One registry for Burp-wide and in-tab hotkeys; saving re-binds tab keys and re-registers Burp ones.
+        dev.nquangit.corestra.actions.Hotkeys.install(
+                dev.nquangit.corestra.actions.Hotkeys.load(api.persistence().preferences()));
+        hotkeys.apply(dev.nquangit.corestra.actions.CorestraHotkeys.current());
+        Runnable reapplyHotkeys = () -> hotkeys.apply(dev.nquangit.corestra.actions.CorestraHotkeys.current());
+        dev.nquangit.corestra.actions.Hotkeys.addListener(reapplyHotkeys);
+        registry.registerCloseable(() -> dev.nquangit.corestra.actions.Hotkeys.removeListener(reapplyHotkeys));
         registry.registerCloseable(hotkeys);
         javax.swing.JPanel extensionSettings = new javax.swing.JPanel();
         extensionSettings.setLayout(new javax.swing.BoxLayout(extensionSettings, javax.swing.BoxLayout.Y_AXIS));
@@ -470,13 +476,14 @@ public final class CorestraBootstrap {
         extensionSettings.add(jwtExpiryToggle);
         debugHeadersToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         extensionSettings.add(debugHeadersToggle);
-        var hotkeyPanel = new dev.nquangit.corestra.ui.project.HotkeySettingsPanel(hotkeys.current(), updated -> {
-            updated.save(api.persistence().preferences());
-            hotkeys.apply(updated);
-        });
-        hotkeyPanel.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
-        extensionSettings.add(hotkeyPanel);
-        projectPanel.installExtensionSetting(extensionSettings);
+        var hotkeyPanel = new dev.nquangit.corestra.ui.project.HotkeySettingsPanel(
+                dev.nquangit.corestra.actions.Hotkeys.current(), updated -> {
+                    dev.nquangit.corestra.actions.Hotkeys.save(api.persistence().preferences(), updated);
+                    dev.nquangit.corestra.actions.Hotkeys.install(updated);
+                    errorLog.log(CorestraLog.Level.INFO, CorestraLog.Area.HOTKEYS, "Hotkeys", "Hotkeys saved", "");
+                });
+        projectPanel.addExtensionPage("General", "Saved in Burp: applies to every project", extensionSettings, false);
+        projectPanel.addExtensionPage("Hotkeys", "Saved in Burp: applies to every project", hotkeyPanel, true);
         if (checkUpdates) {
             dev.nquangit.corestra.update.UpdateChecker.checkAsync(update -> {
                 errorLog.log(CorestraLog.Level.INFO, CorestraLog.Area.EXTENSION, "",

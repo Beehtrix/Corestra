@@ -1,0 +1,69 @@
+package dev.nquangit.corestra.actions;
+
+import java.awt.GraphicsEnvironment;
+import java.awt.Toolkit;
+import java.awt.event.InputEvent;
+
+/** Describes every configurable Corestra hotkey. */
+public enum HotkeyAction {
+    ADD_TO_FLOW("addToFlow", "Add to Flowise flow…", "Burp-wide", Kind.BURP, "Ctrl+Alt+F"),
+    SEND_TO_MANUAL("sendToManual", "Send to Manual Testing flow…", "Burp-wide", Kind.BURP, "Ctrl+Alt+J"),
+    SESSION_HEADER("sessionHeader", "Add session header (editor)", "Burp-wide", Kind.BURP, "Ctrl+Alt+H"),
+    SELECT_SESSION("selectSession", "Select session (editor)", "Burp-wide", Kind.BURP, "Ctrl+Alt+S"),
+    INSERT_VARIABLE("insertVariable", "Insert session variable (editor)", "Burp-wide", Kind.BURP, "Ctrl+Alt+V"),
+    COPY_CREDENTIAL("totpCodes", "Copy credential / TOTP (any Burp window)", "Burp-wide", Kind.GLOBAL, "Ctrl+Alt+O"),
+    MANUAL_RUN_SELECTED("manual.runSelected", "Run selected request", "Manual Testing", Kind.LOCAL, "Ctrl+Enter"),
+    MANUAL_RUN_FROM("manual.runFrom", "Run from selected to end", "Manual Testing", Kind.LOCAL, "Ctrl+Shift+Enter"),
+    MANUAL_RUN_ALL("manual.runAll", "Run all requests", "Manual Testing", Kind.LOCAL, "Ctrl+Alt+Enter"),
+    MANUAL_RUN_TO_HERE("manual.runToHere", "Run up to selected", "Manual Testing", Kind.LOCAL, "Ctrl+Alt+Shift+Enter"),
+    MANUAL_RENDER("manual.render", "Render selected without sending", "Manual Testing", Kind.LOCAL, "Ctrl+Alt+R"),
+    MANUAL_CANCEL("manual.cancel", "Stop the run", "Manual Testing", Kind.LOCAL, "Ctrl+Alt+X"),
+    MANUAL_CYCLE_VIEW("manual.cycleView", "Cycle editor layout", "Manual Testing", Kind.LOCAL, "Ctrl+Alt+L"),
+    MANUAL_BREAKPOINT("manual.toggleBreakpoint", "Toggle breakpoint", "Manual Testing", Kind.LOCAL, "F9"),
+    MANUAL_PREVIOUS_LANE("manual.previousLane", "Previous actor lane", "Manual Testing", Kind.LOCAL, "Ctrl+Alt+Left"),
+    MANUAL_NEXT_LANE("manual.nextLane", "Next actor lane", "Manual Testing", Kind.LOCAL, "Ctrl+Alt+Right"),
+    MANUAL_SAVE("manual.save", "Save manual flow", "Manual Testing", Kind.LOCAL, "Ctrl+S"),
+    MANUAL_QUICK_SWITCH("manual.quickSwitch", "Switch manual flow", "Manual Testing", Kind.LOCAL, "Ctrl+Alt+P"),
+    COPY_RULES("rules.copy", "Copy rules", "Flowise rules", Kind.LOCAL, MenuShortcut.VALUE + "+Alt+C"),
+    PASTE_RULES("rules.paste", "Paste rules", "Flowise rules", Kind.LOCAL, MenuShortcut.VALUE + "+V"),
+    MOVE_UP("list.moveUp", "Move up", "Lists", Kind.LOCAL, "Alt+Up"),
+    MOVE_DOWN("list.moveDown", "Move down", "Lists", Kind.LOCAL, "Alt+Down");
+
+    /** Hotkey registration scope. */
+    public enum Kind { BURP, GLOBAL, LOCAL }
+
+    private final String id;
+    private final String label;
+    private final String group;
+    private final Kind kind;
+    private final String defaultCombo;
+
+    HotkeyAction(String id, String label, String group, Kind kind, String defaultCombo) {
+        this.id = id;
+        this.label = label;
+        this.group = group;
+        this.kind = kind;
+        this.defaultCombo = defaultCombo;
+    }
+
+    /** Returns the stable preference identifier. */
+    public String id() { return id; }
+
+    /** Returns the user-facing action label. */
+    public String label() { return label; }
+
+    /** Returns the settings group label. */
+    public String group() { return group; }
+
+    /** Returns the registration scope. */
+    public Kind kind() { return kind; }
+
+    /** Returns the platform-aware default combo. */
+    public String defaultCombo() { return defaultCombo; }
+
+    private static final class MenuShortcut {
+        private static final String VALUE = !GraphicsEnvironment.isHeadless()
+                && Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx() == InputEvent.META_DOWN_MASK
+                ? "Meta" : "Ctrl";
+    }
+}

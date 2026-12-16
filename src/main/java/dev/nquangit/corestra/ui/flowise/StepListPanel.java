@@ -960,8 +960,8 @@ public final class StepListPanel extends JPanel {
         entries.add(entry(MenuGroup.EDIT, step.enabled() ? "Disable" : "Enable", null, () -> toggleStepEnabled(step, !step.enabled())));
         entries.add(new MenuGroup.Entry(MenuGroup.EDIT, RequestSendModeControl.menu(controller, step)));
         entries.add(new MenuGroup.Entry(MenuGroup.EDIT, OrganizerLogControl.menu(controller, latest(step))));
-        entries.add(entry(MenuGroup.CLIPBOARD, "Copy all rules of step", RuleSummaryPanel.COPY_RULES_KEY, () -> copyStepRules(latest(step))));
-        entries.add(entry(MenuGroup.CLIPBOARD, "Paste rules", RuleSummaryPanel.PASTE_RULES_KEY, () -> pasteStepRules(step.id())));
+        entries.add(entry(MenuGroup.CLIPBOARD, "Copy all rules of step", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copyStepRules(latest(step))));
+        entries.add(entry(MenuGroup.CLIPBOARD, "Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> pasteStepRules(step.id())));
         if (breakpointGutterEnabled) {
             entries.add(entry(MenuGroup.RUN, "Toggle breakpoint", null, () -> toggleBreakpoint(step.id())));
             JMenuItem clearItem = entry(MenuGroup.DELETE, "Clear all breakpoints", null, this::clearBreakpoints).item();
@@ -981,9 +981,9 @@ public final class StepListPanel extends JPanel {
         return MenuGroup.popup(entries);
     }
 
-    private static MenuGroup.Entry entry(MenuGroup group, String label, javax.swing.KeyStroke key, Runnable action) {
+    private static MenuGroup.Entry entry(MenuGroup group, String label, dev.nquangit.corestra.actions.HotkeyAction key, Runnable action) {
         JMenuItem item = new JMenuItem(label);
-        if (key != null) item.setAccelerator(key); // display only; the binding lives on this panel
+        if (key != null) item.setAccelerator(dev.nquangit.corestra.actions.Hotkeys.stroke(key)); // display only; the binding lives on this panel
         item.addActionListener(e -> action.run());
         return new MenuGroup.Entry(group, item);
     }
@@ -1000,16 +1000,16 @@ public final class StepListPanel extends JPanel {
     }
 
     private void installRuleKeys() {
-        bindKey(RuleSummaryPanel.COPY_RULES_KEY, "corestra.steps.copyRules", () -> copyStepRules(controller.selectedStep()));
-        bindKey(RuleSummaryPanel.PASTE_RULES_KEY, "corestra.steps.pasteRules", () -> {
+        bindKey(dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, "corestra.steps.copyRules", () -> copyStepRules(controller.selectedStep()));
+        bindKey(dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, "corestra.steps.pasteRules", () -> {
             FlowStep step = controller.selectedStep();
             if (step != null) pasteStepRules(step.id());
         });
     }
 
-    private void bindKey(javax.swing.KeyStroke key, String name, Runnable action) {
+    private void bindKey(dev.nquangit.corestra.actions.HotkeyAction key, String name, Runnable action) {
         // Ancestor-of-focused, never global: Burp editors elsewhere keep Ctrl+V.
-        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(key, name);
+        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, key, name);
         getActionMap().put(name, new javax.swing.AbstractAction() {
             @Override public void actionPerformed(java.awt.event.ActionEvent event) { action.run(); }
         });

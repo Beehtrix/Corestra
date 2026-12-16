@@ -25,8 +25,10 @@ class CorestraHotkeysTest {
     void validatesWholeSetAndAllowsDisabling() {
         CorestraHotkeys keys = new CorestraHotkeys("ctrl+alt+f", "", "Ctrl+Alt+H", "", "ctrl+alt+o", "");
         assertEquals(new CorestraHotkeys("Ctrl+Alt+F", "", "Ctrl+Alt+H", "", "Ctrl+Alt+O", ""), keys);
-        assertThrows(IllegalArgumentException.class, () -> new CorestraHotkeys("Ctrl+Alt+F", "ctrl+alt+f", "", "", "", ""));
-        assertThrows(IllegalArgumentException.class, () -> new CorestraHotkeys("", "", "", "", "Ctrl+Alt+V", "ctrl+alt+v"));
+        assertEquals("Ctrl+Alt+F",
+                new CorestraHotkeys("Ctrl+Alt+F", "ctrl+alt+f", "", "", "", "").sendToManual());
+        assertEquals("Ctrl+Alt+V",
+                new CorestraHotkeys("", "", "", "", "Ctrl+Alt+V", "ctrl+alt+v").insertVariable());
         assertEquals("Ctrl+Alt+F", CorestraHotkeys.defaults().addToFlow());
         assertEquals("Ctrl+Alt+O", CorestraHotkeys.defaults().totpCodes());
         assertEquals("Ctrl+Alt+V", CorestraHotkeys.defaults().insertVariable());
