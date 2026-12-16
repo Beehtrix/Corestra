@@ -250,6 +250,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `AuthManager.run(id, AuthFlowPurpose)`; AUTO = `forceAuth` policy; EXPIRE_NOW; CLEAR) through `SessionManager.run` /
   `runForAuthProfile`; `actionProblems` gives each unavailable action's reason (standalone = login only). UI:
   `ui.session.SessionActionMenu` (Run Auth Now ▾, profile list and Auth Profiles "Auth actions…", disabled items keep the reason).
+- Hand-edited state: `SessionManager.stateSnapshot` → `StateSnapshot`/`StateEntry` (bucket VALUE | VARIABLE/HEADER/COOKIE, never
+  parse prefixed keys); `replaceState(id, entries, expiresAt, expectedUpdatedAt)` replaces values + expiry, refused when
+  `lastUpdatedAt` moved (linked: `AuthManager.replaceState` under the actor lock); advances the generation. State tab RowActions + one undo step.
 - `SessionProfile.authSource` (`SessionAuthSource` STANDALONE/LINKED; derived from the Auth Profile id when absent): LINKED
   without an Auth Profile = idle slot (`idleLinked()`: matches scope, does nothing; bind source only). List order = match
   priority; `SessionManager.moveProfile` keeps General first. UI: "⇄ Session" strip (`bindCombo`, ↺ reset) above the tabs.

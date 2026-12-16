@@ -11,6 +11,8 @@ import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.LiveResendFields;
 import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
@@ -35,6 +37,8 @@ import dev.nquangit.corestra.session.SessionSchedulerConfig;
 import dev.nquangit.corestra.session.SessionScope;
 import dev.nquangit.corestra.session.SessionScopeMode;
 import dev.nquangit.corestra.session.SessionState;
+import dev.nquangit.corestra.session.StateEntry;
+import dev.nquangit.corestra.session.StateSnapshot;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
 import javax.swing.DropMode;
@@ -92,6 +96,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -141,7 +146,12 @@ public final class SessionHandlerPanel extends JPanel {
     private ProjectSettingsRepository settingsRepository;
     private final DefaultTableModel injectionModel = injectionTableModel();
     private final DefaultTableModel extractionModel = extractionTableModel();
-    private final DefaultTableModel stateModel = nonEditableModel("Key", "Value", "Updated");
+    private final DefaultTableModel stateModel = nonEditableModel("Key", "Value", "Updated", "Type");
+    private final JLabel stateInfo = new JLabel(" ");
+    private final WrappedText stateSharedNote = new WrappedText("");
+    private StateSnapshot stateSnapshot = new StateSnapshot(List.of(), 0L, 0L);
+    private StateSnapshot undoSnapshot;
+    private String undoProfileId = "";
     private final JTable criteriaTable = new JTable(criteriaModel);
     private final SessionScopeEditorPanel scopeEditor = new SessionScopeEditorPanel(
             criteriaModel, criteriaTable, this::changeScopeRows);
@@ -481,13 +491,154 @@ public final class SessionHandlerPanel extends JPanel {
         JPanel controls = new JPanel();
         controls.setLayout(new BoxLayout(controls, BoxLayout.X_AXIS));
         controls.add(clearButton);
+        controls.add(Box.createHorizontalStrut(8));
+        controls.add(stateInfo);
         controls.add(Box.createHorizontalGlue());
+        RowActions.on(stateTable)
+                .add("Add value…", this::addStateEntry)
+                .edit("Edit…", this::editStateEntry)
+                .copy("Copy placeholder", row -> stateEntry(row).placeholder())
+                .copyValue("Copy value", row -> stateEntry(row).value())
+                .add("Set expiry…", this::setStateExpiry).group(dev.nquangit.corestra.ui.component.MenuGroup.EDIT)
+                .add("Undo last edit", this::undoStateEdit).group(dev.nquangit.corestra.ui.component.MenuGroup.EDIT)
+                .remove("Delete", this::deleteStateEntries)
+                .install();
 
+        JPanel north = new JPanel(new BorderLayout(0, 4));
+        north.add(controls, BorderLayout.NORTH);
+        north.add(stateSharedNote, BorderLayout.SOUTH);
         JPanel panel = new JPanel(new BorderLayout(0, 4));
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-        panel.add(controls, BorderLayout.NORTH);
-        panel.add(EmptyHint.wrap(stateTable,"No stored values yet."), BorderLayout.CENTER);
+        panel.add(north, BorderLayout.NORTH);
+        panel.add(EmptyHint.wrap(stateTable, "No stored values yet. Right-click to add one."), BorderLayout.CENTER);
         return panel;
+    }
+
+    private StateEntry stateEntry(int modelRow) {
+        return stateSnapshot.entries().get(modelRow);
+    }
+
+    private void addStateEntry() {
+        SessionProfile profile = profileList.getSelectedValue();
+        if (profile == null) return;
+        StateEntry.Bucket bucket = profile.usesLinkedAuthProfile() ? StateEntry.Bucket.VARIABLE : StateEntry.Bucket.VALUE;
+        showStateEntryForm(profile, new StateEntry(bucket, "", ""), "Add value").ifPresent(added -> {
+            List<StateEntry> entries = new ArrayList<>(stateSnapshot.entries());
+            entries.add(added);
+            saveState(profile, entries, stateSnapshot.expiresAt());
+        });
+    }
+
+    private void editStateEntry() {
+        SessionProfile profile = profileList.getSelectedValue();
+        int row = stateTable.getSelectedRow();
+        if (profile == null || row < 0) return;
+        int index = stateTable.convertRowIndexToModel(row);
+        showStateEntryForm(profile, stateEntry(index), "Edit value").ifPresent(edited -> {
+            List<StateEntry> entries = new ArrayList<>(stateSnapshot.entries());
+            entries.set(index, edited);
+            saveState(profile, entries, stateSnapshot.expiresAt());
+        });
+    }
+
+    private void deleteStateEntries() {
+        SessionProfile profile = profileList.getSelectedValue();
+        if (profile == null || stateTable.getSelectedRowCount() == 0) return;
+        java.util.Set<Integer> removed = new java.util.HashSet<>();
+        for (int row : stateTable.getSelectedRows()) removed.add(stateTable.convertRowIndexToModel(row));
+        List<StateEntry> entries = new ArrayList<>();
+        for (int i = 0; i < stateSnapshot.entries().size(); i++) {
+            if (!removed.contains(i)) entries.add(stateSnapshot.entries().get(i));
+        }
+        saveState(profile, entries, stateSnapshot.expiresAt());
+    }
+
+    private Optional<StateEntry> showStateEntryForm(SessionProfile profile, StateEntry current, String title) {
+        JComboBox<StateEntry.Bucket> bucket = new JComboBox<>(new StateEntry.Bucket[]{
+                StateEntry.Bucket.VARIABLE, StateEntry.Bucket.HEADER, StateEntry.Bucket.COOKIE});
+        JTextField key = new JTextField(current.key(), 28);
+        javax.swing.JTextArea value = new javax.swing.JTextArea(current.value(), 5, 48);
+        value.setLineWrap(true);
+        JPanel form = new JPanel(new BorderLayout(0, 6));
+        JPanel top = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        if (profile.usesLinkedAuthProfile()) {
+            bucket.setSelectedItem(current.bucket());
+            top.add(new JLabel("Type"));
+            top.add(bucket);
+        }
+        top.add(new JLabel("Key"));
+        top.add(key);
+        form.add(top, BorderLayout.NORTH);
+        form.add(new JScrollPane(value), BorderLayout.CENTER);
+        if (!FormDialogs.showForm(this, form, title)) return Optional.empty();
+        StateEntry.Bucket chosen = profile.usesLinkedAuthProfile()
+                ? (StateEntry.Bucket) bucket.getSelectedItem() : StateEntry.Bucket.VALUE;
+        return Optional.of(new StateEntry(chosen, key.getText().strip(), value.getText()));
+    }
+
+    private void setStateExpiry() {
+        SessionProfile profile = profileList.getSelectedValue();
+        if (profile == null) return;
+        JComboBox<String> mode = new JComboBox<>(new String[]{"Expires in (seconds)", "Never expires", "Expired now"});
+        javax.swing.JSpinner seconds = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(3600, 1, 31_536_000, 60));
+        mode.addActionListener(event -> seconds.setEnabled(mode.getSelectedIndex() == 0));
+        JPanel form = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        form.add(mode);
+        form.add(seconds);
+        if (!FormDialogs.showForm(this, form, "Set expiry")) return;
+        long now = System.currentTimeMillis();
+        long expiresAt = switch (mode.getSelectedIndex()) {
+            case 0 -> now + ((Number) seconds.getValue()).longValue() * 1_000L;
+            case 1 -> 0L;
+            default -> now;
+        };
+        saveState(profile, stateSnapshot.entries(), expiresAt);
+    }
+
+    private void undoStateEdit() {
+        SessionProfile profile = profileList.getSelectedValue();
+        if (profile == null || undoSnapshot == null || !profile.id().equals(undoProfileId)) {
+            Toast.show(stateTable, "Nothing to undo");
+            return;
+        }
+        StateSnapshot previous = undoSnapshot;
+        saveState(profile, previous.entries(), previous.expiresAt());
+    }
+
+    /** Saves off the EDT (a linked actor's lock may be held by a running login); keeps one undo step. */
+    private void saveState(SessionProfile profile, List<StateEntry> entries, long expiresAt) {
+        StateSnapshot before = stateSnapshot;
+        boolean undoing = undoSnapshot != null && entries.equals(undoSnapshot.entries()) && expiresAt == undoSnapshot.expiresAt();
+        setStatus("Saving state...");
+        new SwingWorker<SessionAuthenticationResult, Void>() {
+            @Override
+            protected SessionAuthenticationResult doInBackground() {
+                return sessionManager.replaceState(profile.id(), entries, expiresAt, before.updatedAt());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    SessionAuthenticationResult result = get();
+                    if (result.succeeded()) {
+                        undoSnapshot = undoing ? null : before;
+                        undoProfileId = profile.id();
+                        setStatus(undoing ? "Edit undone." : "State saved. Right-click → Undo last edit to revert.");
+                    } else {
+                        setStatus("State not saved: " + result.reason());
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException exception) {
+                    Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                    setStatus("State not saved: " + cause.getMessage());
+                }
+                if (profile.id().equals(loadedProfileId)) {
+                    sessionManager.profiles().stream().filter(p -> p.id().equals(profile.id())).findFirst()
+                            .ifPresent(SessionHandlerPanel.this::fillState);
+                }
+            }
+        }.execute();
     }
 
     private void wireListeners() {
@@ -1223,9 +1374,22 @@ public final class SessionHandlerPanel extends JPanel {
 
     private void fillState(SessionProfile profile) {
         stateModel.setRowCount(0);
-        String updated = formatStateUpdatedAt(sessionManager.displayStateUpdatedAt(profile));
-        sessionManager.displayStateValues(profile).forEach((key, value) ->
-                stateModel.addRow(new Object[]{key, value, updated}));
+        stateSnapshot = sessionManager.stateSnapshot(profile.id()).orElse(new StateSnapshot(List.of(), 0L, 0L));
+        String updated = formatStateUpdatedAt(stateSnapshot.updatedAt());
+        for (StateEntry entry : stateSnapshot.entries()) {
+            String key = entry.bucket() == StateEntry.Bucket.VALUE ? entry.key()
+                    : entry.placeholder().substring(2, entry.placeholder().length() - 2);
+            stateModel.addRow(new Object[]{key, entry.value(), updated, entry.bucket().label()});
+        }
+        long expiresAt = stateSnapshot.expiresAt();
+        stateInfo.setText(stateSnapshot.updatedAt() <= 0L && stateSnapshot.entries().isEmpty() ? " "
+                : expiresAt == 0L ? "Never expires"
+                : expiresAt <= System.currentTimeMillis() ? "Expired " + formatStateUpdatedAt(expiresAt)
+                : "Expires " + formatStateUpdatedAt(expiresAt));
+        stateSharedNote.setText(profile.usesLinkedAuthProfile()
+                ? "This is the linked Auth Profile's state: edits also apply to its Access Testing runs. The next login,"
+                + " refresh or live extract overwrites edited values."
+                : "The next login or extraction overwrites edited values.");
     }
 
     static String formatStateUpdatedAt(long epochMillis) {

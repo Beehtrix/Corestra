@@ -199,6 +199,14 @@ Placeholder `{{auth.accessToken}}`, `{{auth.header.Authorization}}`, `{{auth.coo
 
 Bước nào không chạy được vẫn hiện trong menu nhưng bị làm xám, kèm lý do (ví dụ provider chưa có refresh flow, keep-alive chưa bật, chưa có state thì phải login trước). Profile standalone chỉ có login flow; muốn refresh/validate/keep-alive thì liên kết Auth Profile.
 
+### Sửa state bằng tay
+
+Tab **State** liệt kê mọi giá trị đã lưu kèm **Type** (`value` với profile standalone; `variable`, `header`, `cookie` với Auth Profile liên kết) và thời điểm hết hạn. Chuột phải: **Add value…**, **Edit…** (double-click / Enter; đổi key, value hoặc type), **Delete**, **Copy placeholder** (Ctrl+C) / **Copy value** (Ctrl+Shift+C), **Set expiry…** (sau N giây, không hết hạn, hết hạn ngay) và **Undo last edit** (một bước).
+
+- State của profile liên kết chính là state của Auth Profile, nên sửa ở đây thì các lần chạy Access Testing của actor đó cũng thấy.
+- Nếu login, refresh hay live extract đổi state trong lúc đang sửa, lần lưu bị từ chối và bảng nạp lại.
+- Giá trị sửa tay giữ đến khi lần login, refresh hoặc extract tiếp theo ghi đè.
+
 ### Tạm dùng session của user khác (bind)
 
 Header debug trên response (mặc định tắt): Project > General > *Debug: add X-Corestra-Session headers to live responses* (preference của Burp, áp cho mọi project). Khi bật, mọi response live mà Session Handler xử lý sẽ có thêm (thấy trong Proxy history, Repeater, Logger): `X-Corestra-Session` (profile có session được dùng, hoặc `none (no session profile matched)`), `X-Corestra-Session-Bound` (`General -> Alice` khi profile được chọn đang bind) và `X-Corestra-Session-Detail` (`tool=…; selected-by=scope|choice; generation=…; rules=N applied, M skipped (tên rule); templates=rendered; relogin=…`). Chỉ response hiển thị trong Burp bị thêm header; request gửi tới target không đổi. Request do Corestra tự gửi (flow, Access run) không có header này.

@@ -785,6 +785,107 @@ public final class SessionManager {
         }
     }
 
+    /**
+     * The editable state of a profile: a standalone profile's values, or the linked actor's variables, headers and
+     * cookies, each with its bucket.
+     */
+    public Optional<StateSnapshot> stateSnapshot(String profileId) {
+        SessionProfile profile = profileId == null ? null : repository.profile(profileId.strip()).orElse(null);
+        if (profile == null) return Optional.empty();
+        if (!profile.usesLinkedAuthProfile()) {
+            SessionState state = profile.state();
+            List<StateEntry> entries = state.values().entrySet().stream()
+                    .map(e -> new StateEntry(StateEntry.Bucket.VALUE, e.getKey(), e.getValue())).toList();
+            return Optional.of(new StateSnapshot(entries, state.expiresAtEpochMillis(), state.lastUpdatedAtEpochMillis()));
+        }
+        AuthProfile actor = accessRepository == null ? null
+                : accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
+        if (actor == null) return Optional.empty();
+        AuthState state = actor.state();
+        List<StateEntry> entries = new ArrayList<>();
+        state.variables().forEach((k, v) -> entries.add(new StateEntry(StateEntry.Bucket.VARIABLE, k, v)));
+        state.headers().forEach((k, v) -> entries.add(new StateEntry(StateEntry.Bucket.HEADER, k, v)));
+        state.cookies().forEach((k, v) -> entries.add(new StateEntry(StateEntry.Bucket.COOKIE, k, v)));
+        return Optional.of(new StateSnapshot(entries, state.expiresAtEpochMillis(), state.lastUpdatedAtEpochMillis()));
+    }
+
+    /**
+     * Replaces a profile's stored values and expiry with a hand-edited set. Refused, changing nothing, when an entry is
+     * invalid or the state changed since {@code expectedUpdatedAt} (from {@link #stateSnapshot}). The next login or
+     * extraction overwrites edited values as usual.
+     *
+     * @param expiresAt new expiry, 0 = never
+     */
+    public SessionAuthenticationResult replaceState(String profileId, List<StateEntry> entries, long expiresAt,
+                                                    long expectedUpdatedAt) {
+        Objects.requireNonNull(entries, "entries");
+        String id = profileId == null ? "" : profileId.strip();
+        ReentrantLock lock = lockFor(id);
+        lock.lock();
+        try {
+            SessionProfile profile = repository.profile(id).orElse(null);
+            if (profile == null) {
+                return SessionAuthenticationResult.failed(id, "Session Profile not found (deleted)", Optional.empty(), List.of());
+            }
+            boolean linked = profile.usesLinkedAuthProfile();
+            Map<StateEntry.Bucket, LinkedHashMap<String, String>> buckets = new EnumMap<>(StateEntry.Bucket.class);
+            for (StateEntry entry : entries) {
+                String problem = entry.key().isBlank() ? "A key is blank."
+                        : linked == (entry.bucket() == StateEntry.Bucket.VALUE)
+                        ? "'" + entry.key() + "' is a " + entry.bucket() + ", which this profile cannot store."
+                        : buckets.computeIfAbsent(entry.bucket(), b -> new LinkedHashMap<>())
+                        .putIfAbsent(entry.key(), entry.value()) != null
+                        ? "Two " + entry.bucket() + "s are named '" + entry.key() + "'." : null;
+                if (problem != null) {
+                    return SessionAuthenticationResult.failed(id, problem, Optional.of(profile), List.of());
+                }
+            }
+            long now = clock.millis();
+            long expiry = Math.max(0L, expiresAt);
+            if (linked) {
+                if (!linkedAuthAvailable()) {
+                    return SessionAuthenticationResult.failed(id, "Shared Authentication runtime is unavailable.",
+                            Optional.of(profile), List.of());
+                }
+                Optional<String> problem = authManager.replaceState(profile.linkedAuthProfileId(), expectedUpdatedAt,
+                        new AuthState(bucket(buckets, StateEntry.Bucket.VARIABLE), bucket(buckets, StateEntry.Bucket.HEADER),
+                                bucket(buckets, StateEntry.Bucket.COOKIE), expiry, now));
+                if (problem.isPresent()) {
+                    return SessionAuthenticationResult.failed(id, problem.get(), Optional.of(profile), List.of());
+                }
+            }
+            boolean[] stale = {false};
+            Optional<SessionProfile> saved = repository.updateState(id, state -> {
+                if (!linked && state.lastUpdatedAtEpochMillis() != expectedUpdatedAt) {
+                    stale[0] = true;
+                    return state;
+                }
+                return new SessionState(linked ? state.values() : bucket(buckets, StateEntry.Bucket.VALUE),
+                        state.lastAuthenticatedAtEpochMillis(), expiry, now);
+            });
+            if (stale[0]) {
+                return SessionAuthenticationResult.failed(id, "The state changed while you were editing it (login or"
+                        + " live extract). Reloaded; edit again.", Optional.of(profile), List.of());
+            }
+            if (saved.isEmpty()) {
+                return SessionAuthenticationResult.failed(id, "Session Profile not found (deleted)", Optional.empty(), List.of());
+            }
+            advanceAuthenticationGeneration(id, "state edited by user");
+            notifyProfileChanged(new SessionProfileChangeEvent(id, SessionProfileChangeType.STATE_UPDATED));
+            CorestraLog.info(CorestraLog.Area.SESSION, profile.name(), "State of '" + profile.name() + "' edited by user",
+                    CorestraLog.details("Keys", entries.stream().map(e -> e.bucket() + " " + e.key()).toList(),
+                            "Expires", expiry == 0L ? "never" : java.time.Instant.ofEpochMilli(expiry).toString()));
+            return SessionAuthenticationResult.succeeded(saved.get(), "State saved.", List.of());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private static Map<String, String> bucket(Map<StateEntry.Bucket, LinkedHashMap<String, String>> buckets,
+                                              StateEntry.Bucket bucket) {
+        return buckets.getOrDefault(bucket, new LinkedHashMap<>());
+    }
+
     private void expireLinkedAuthState(SessionProfile profile, long now) {
         if (accessRepository == null) return;
         accessRepository.authProfile(profile.linkedAuthProfileId()).ifPresent(actor -> {
