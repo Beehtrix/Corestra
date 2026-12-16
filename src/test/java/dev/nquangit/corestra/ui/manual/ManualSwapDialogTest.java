@@ -36,9 +36,18 @@ class ManualSwapDialogTest {
         return all(root).filter(c -> c instanceof JTextArea a && a.isEditable()).map(JTextArea.class::cast).toList();
     }
 
+    /** Components a user can see: hidden cards (the other editor of a side) are skipped. */
+    private static Stream<Component> visible(Container root) {
+        return Stream.concat(Stream.of(root), Arrays.stream(root.getComponents()).filter(Component::isVisible)
+                .flatMap(c -> c instanceof Container k ? visible(k) : Stream.of(c)));
+    }
+    /** The editor each side of the Request / Body tab shows. */
     private static List<JTextArea> requestEditors(Container root) {
-        return all(root).filter(c -> c instanceof JPanel p && "requestSide".equals(p.getName())).flatMap(p -> all((Container) p))
+        return all(root).filter(c -> c instanceof JPanel p && "requestSide".equals(p.getName())).flatMap(p -> visible((Container) p))
                 .filter(c -> c instanceof JTextArea).map(JTextArea.class::cast).toList();
+    }
+    private static JTabbedPane tabs(Container root) {
+        return all(root).filter(c -> c instanceof JTabbedPane).map(JTabbedPane.class::cast).findFirst().orElseThrow();
     }
     private static void settle() throws Exception {
         for (int i = 0; i < 200; i++) { SwingUtilities.invokeAndWait(() -> { }); Thread.sleep(5); }
@@ -84,6 +93,67 @@ class ManualSwapDialogTest {
         assertTrue(decision.requests().get("alice").startsWith("POST /admin"));
         SwingUtilities.invokeAndWait(() -> button(dialog, "Skip step").doClick());
         assertTrue(decisions.get(1).requests().isEmpty(), "edited requests only apply to Continue");
+    }
+
+    @Test void bodyTabEditsTheSameRequestAndEmptyBodiesStayEmpty() throws Exception {
+        var model = model("alice", "bob");
+        List<Decision> decisions = new ArrayList<>();
+        ManualSwapDialog.Renderer renderer = (draft, lane) -> lane.equals("alice")
+                ? "POST /t HTTP/1.1\r\nContent-Length: 12\r\n\r\n{\"to\":\"x\"}" : "GET /t HTTP/1.1\r\nX-Lane: bob\r\n\r\n";
+        var dialog = new ManualSwapDialog(model, "Paused", id -> id, id -> Color.RED, decisions::add, renderer, ManualSwapDialog.RequestEditor::plain);
+        var tabs = tabs(dialog);
+        assertEquals(List.of("Variables", "Request", "Body"), List.of(tabs.getTitleAt(0), tabs.getTitleAt(1), tabs.getTitleAt(2)));
+        SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(2)); settle();
+        var bodies = requestEditors(dialog);
+        assertEquals(List.of("{\"to\":\"x\"}", ""), bodies.stream().map(JTextArea::getText).toList(), "only the body; none = empty");
+
+        SwingUtilities.invokeAndWait(() -> bodies.get(0).setText("{\"to\":\"mallory\"}"));
+        SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(1));
+        var requests = requestEditors(dialog);
+        assertEquals("POST /t HTTP/1.1\r\nContent-Length: 12\r\n\r\n{\"to\":\"mallory\"}", requests.get(0).getText(), "the body edit is in the request");
+        assertEquals("GET /t HTTP/1.1\r\nX-Lane: bob\r\n\r\n", requests.get(1).getText(), "an untouched empty body changes nothing");
+        SwingUtilities.invokeAndWait(() -> requests.get(1).setText(requests.get(1).getText().replace("X-Lane: bob", "X-Lane: eve")));
+        SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(2));
+        SwingUtilities.invokeAndWait(() -> requestEditors(dialog).get(1).setText("a=1"));
+
+        SwingUtilities.invokeAndWait(() -> button(dialog, "Continue").doClick()); // sent from the Body tab: no tab change first
+        var requestsSent = decisions.getFirst().requests();
+        assertEquals("POST /t HTTP/1.1\r\nContent-Length: 12\r\n\r\n{\"to\":\"mallory\"}", requestsSent.get("alice"));
+        assertEquals("GET /t HTTP/1.1\r\nX-Lane: eve\r\n\r\na=1", requestsSent.get("bob"), "request and body edits both kept");
+    }
+
+    @Test void bodyOfAndWithBodySplitAtTheFirstBlankLine() {
+        assertEquals("", ManualSwapDialog.bodyOf("GET / HTTP/1.1\r\nHost: a\r\n\r\n"));
+        assertEquals("x\r\n\r\ny", ManualSwapDialog.bodyOf("POST / HTTP/1.1\r\n\r\nx\r\n\r\ny"));
+        assertEquals("b", ManualSwapDialog.bodyOf("POST / HTTP/1.1\nA: 1\n\nb"));
+        assertEquals("", ManualSwapDialog.bodyOf("GET / HTTP/1.1"));
+        assertEquals("POST / HTTP/1.1\r\n\r\nnew", ManualSwapDialog.withBody("POST / HTTP/1.1\r\n\r\nold", "new"));
+        assertEquals("GET / HTTP/1.1\r\nA: 1\r\n\r\nb", ManualSwapDialog.withBody("GET / HTTP/1.1\r\nA: 1\r\n", "b"));
+        assertEquals("GET / HTTP/1.1\n\nb", ManualSwapDialog.withBody("GET / HTTP/1.1", "b"));
+        assertEquals("GET / HTTP/1.1", ManualSwapDialog.withBody("GET / HTTP/1.1", ""));
+        String raw = "PUT / HTTP/1.1\r\nA: 1\r\n\r\n{}";
+        assertEquals(raw, ManualSwapDialog.withBody(raw, ManualSwapDialog.bodyOf(raw)), "lossless round trip");
+    }
+
+    @Test void opensOnTheChosenTabAndReportsTabChanges() throws Exception {
+        assertEquals(ManualSwapDialog.OpenTab.VARIABLES, ManualSwapDialog.OpenTab.parse(null));
+        assertEquals(ManualSwapDialog.OpenTab.BODY, ManualSwapDialog.OpenTab.parse("BODY"));
+        assertEquals(1, ManualSwapDialog.OpenTab.REQUEST.index(2));
+        assertEquals(2, ManualSwapDialog.OpenTab.LAST_USED.index(2));
+        assertEquals(0, ManualSwapDialog.OpenTab.LAST_USED.index(null));
+        assertEquals(0, ManualSwapDialog.OpenTab.LAST_USED.index(7));
+
+        List<Integer> changes = new ArrayList<>(); List<String> rendered = Collections.synchronizedList(new ArrayList<>());
+        var dialog = new ManualSwapDialog(model("alice"), "Paused", id -> id, id -> Color.RED, d -> { },
+                (draft, lane) -> { rendered.add(lane); return "POST / HTTP/1.1\r\n\r\nbody"; }, ManualSwapDialog.RequestEditor::plain,
+                new ManualSwapDialog.View(ManualSwapDialog.RequestEditor::plain, 2, changes::add));
+        settle();
+        assertEquals(2, tabs(dialog).getSelectedIndex());
+        assertEquals(List.of("alice"), rendered, "the tab it opens on renders at once");
+        assertEquals("body", requestEditors(dialog).getFirst().getText());
+        assertTrue(changes.isEmpty(), "opening is not a user change");
+        SwingUtilities.invokeAndWait(() -> tabs(dialog).setSelectedIndex(0));
+        assertEquals(List.of(0), changes);
     }
 
     @Test void renderFailureIsShownAndNothingIsOverridden() throws Exception {

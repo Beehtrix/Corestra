@@ -56,6 +56,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final Runnable removeTotpListener;
     private final burp.api.montoya.persistence.Preferences prefs;
     static final String LEFT_VIEW_PREF = "corestra.manual.view.left", RIGHT_VIEW_PREF = "corestra.manual.view.right";
+    /** Breakpoint tab to open ({@link ManualSwapDialog.OpenTab} name) and the tab index last shown (for Last used). */
+    static final String BREAKPOINT_TAB_PREF = "corestra.manual.breakpoint.tab", BREAKPOINT_LAST_TAB_PREF = "corestra.manual.breakpoint.lastTab";
     private final ManualFlowListPanel flowList;
     private final FlowLogPanel flowLog;
     /** Actor lanes: stored per flow; runtime (variables, binding, progress, exchanges) is kept per flow and lane. */
@@ -156,7 +158,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         laneRunner = new ManualLaneRunner(runner);
         pauseHandlers = (flow, onSwaps) -> ManualSwapDialog.handler(this, this::laneName,
                 laneId -> laneColor(flow.id(), laneId), onSwaps, (pause, draft, laneId) -> laneRunner.render(pause, draft, laneId, cancelled),
-                () -> burpRequestEditor(api));
+                () -> burpRequestEditor(api), () -> breakpointView(api));
         copyVariables = button("Copy variables to ▾", this::showCopyMenu);
         copyVariables.setToolTipText("Copy this actor's variables into another actor (credentials.* / auth.* stay with their actor)");
         steps = new StepListPanel(controller);
@@ -341,12 +343,15 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JTextField originChoice = new JTextField(origins.getText(), 32); originChoice.setName("manualOptionOrigins");
         JCheckBox keepChoice = new JCheckBox("Keep variables when an actor's session changes", keepVariables.isSelected());
         keepChoice.setName("manualOptionKeep");
+        JComboBox<ManualSwapDialog.OpenTab> tabChoice = new JComboBox<>(ManualSwapDialog.OpenTab.values());
+        tabChoice.setName("manualOptionBreakpointTab"); tabChoice.setSelectedItem(breakpointTab());
         JPanel form = new JPanel(new GridBagLayout());
         var c = new GridBagConstraints(); c.anchor = GridBagConstraints.WEST; c.insets = new Insets(2, 0, 2, 8); c.fill = GridBagConstraints.HORIZONTAL;
         Object[][] rows = {
                 {"Rule tool", toolChoice, "Tool type that Session Handler rule filters see for manual sends."},
                 {"Extra origins", originChoice, "Other exact origins (scheme://host:port, comma-separated) a pinned session may be sent to. Empty = only the first request's origin."},
-                {"", keepChoice, "Off: changing an actor's session clears its variables. On: they are kept; review actor-specific values before sending."}};
+                {"", keepChoice, "Off: changing an actor's session clears its variables. On: they are kept; review actor-specific values before sending."},
+                {"Breakpoint opens on", tabChoice, "Tab shown when a breakpoint pauses a run. Last used = the tab you had open at the previous pause. Applies to every project."}};
         for (int i = 0; i < rows.length; i++) {
             c.gridy = i * 2; c.gridx = 0; c.weightx = 0; form.add(new JLabel((String) rows[i][0]), c);
             c.gridx = 1; c.weightx = 1; form.add((Component) rows[i][1], c);
@@ -355,6 +360,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         c.gridy = rows.length * 2; c.gridx = 0; c.gridwidth = 2; c.insets = new Insets(8, 0, 0, 0);
         form.add(new WrappedText("Changing Rule tool or Extra origins clears the session binding of every actor in this flow when you press OK.", 520), c);
         if (!optionsForm.test(form)) return;
+        prefs.setString(BREAKPOINT_TAB_PREF, ((ManualSwapDialog.OpenTab) tabChoice.getSelectedItem()).name());
         boolean changed = !Objects.equals(toolChoice.getSelectedItem(), tool.getSelectedItem()) || !originChoice.getText().strip().equals(origins.getText().strip());
         keepVariables.setSelected(keepChoice.isSelected());
         if (!changed) { status("Options saved. No request was sent."); return; }
@@ -1329,6 +1335,24 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             @Override public String text() { var request = editor.getRequest(); return request == null ? "" : request.toString(); }
         };
     }
+    /** Burp's raw editor for the breakpoint Body tab (text goes through Burp's own byte mapping, like the request editor). */
+    private static ManualSwapDialog.RequestEditor burpBodyEditor(MontoyaApi api) {
+        var editor = api.userInterface().createRawEditor();
+        JPanel holder = new JPanel(new BorderLayout()); holder.add(editor.uiComponent(), BorderLayout.CENTER);
+        return new ManualSwapDialog.RequestEditor() {
+            @Override public JComponent component() { return holder; }
+            @Override public void setText(String raw) { editor.setContents(burp.api.montoya.core.ByteArray.byteArray(raw)); editor.setCaretPosition(0); }
+            @Override public String text() { var bytes = editor.getContents(); return bytes == null ? "" : bytes.toString(); }
+        };
+    }
+    /** The breakpoint tab preference, read at each pause; the tab the user moves to is remembered for Last used. */
+    private ManualSwapDialog.View breakpointView(MontoyaApi api) {
+        Integer last = null;
+        try { last = Integer.valueOf(Objects.requireNonNullElse(prefs.getString(BREAKPOINT_LAST_TAB_PREF), "")); } catch (NumberFormatException none) { }
+        return new ManualSwapDialog.View(() -> burpBodyEditor(api), breakpointTab().index(last),
+                index -> prefs.setString(BREAKPOINT_LAST_TAB_PREF, String.valueOf(index)));
+    }
+    ManualSwapDialog.OpenTab breakpointTab() { return ManualSwapDialog.OpenTab.parse(prefs.getString(BREAKPOINT_TAB_PREF)); }
     private record FlowItem(String id, String label) { @Override public String toString() { return label; } }
     private static List<FlowItem> flowItems(List<FlowDefinition> flows) {
         List<String> labels = UniqueLabels.of(flows.stream().map(FlowDefinition::name).toList());
