@@ -371,6 +371,33 @@ public final class AuthManager {
         });
     }
 
+    /**
+     * Replaces an actor's auth state with a hand-edited one, under the actor lock so it never interleaves with a login.
+     *
+     * @param authProfileId auth profile id
+     * @param expectedUpdatedAt the state's {@code lastUpdatedAtEpochMillis} the edit was based on
+     * @param next the new state
+     * @return the problem when nothing was saved (actor missing, or its state changed since it was read)
+     */
+    public Optional<String> replaceState(String authProfileId, long expectedUpdatedAt, AuthState next) {
+        Objects.requireNonNull(next, "next");
+        String id = normalizeRequiredText(authProfileId, "authProfileId");
+        ReentrantLock lock = locksByProfileId.computeIfAbsent(id, ignored -> new ReentrantLock());
+        lock.lock();
+        try {
+            AuthProfile profile = accessRepository.authProfile(id).orElse(null);
+            if (profile == null) return Optional.of("Auth profile not found (deleted)");
+            if (profile.state().lastUpdatedAtEpochMillis() != expectedUpdatedAt) {
+                return Optional.of("The state changed while you were editing it (login, refresh or live extract). Reloaded; edit again.");
+            }
+            accessRepository.saveAuthProfile(new AuthProfile(profile.id(), profile.name(), profile.role(),
+                    profile.providerId(), profile.credentials(), next, profile.enabled(), profile.totpReuse()));
+            return Optional.empty();
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** Why {@link #run} cannot run {@code purpose} for this actor now, or empty when it can. */
     public Optional<String> runProblem(String authProfileId, AuthFlowPurpose purpose) {
         AuthProfile profile = accessRepository.authProfile(authProfileId).orElse(null);
