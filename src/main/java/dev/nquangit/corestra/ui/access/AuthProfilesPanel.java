@@ -58,6 +58,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .edit(whenEditable(() -> selectedProfile().ifPresent(this::showEditor)))
                 .item("Duplicate", whenEditable(() -> duplicate(false)))
                 .item("Duplicate as blank template", whenEditable(() -> duplicate(true)))
+                .item("Auth actions…", () -> selectedProfile().ifPresent(this::showSessionActions))
+                .group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE)
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
                 .clearAll("auth profiles", whenEditable(this::deleteAllProfiles))
@@ -78,6 +80,40 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private void duplicate(boolean blankValues) {
         selectedProfile().ifPresent(profile -> AccessTables.duplicate(table, 5, "Auth Profile",
                 () -> controller.duplicateAuthProfile(profile.id(), blankValues).id(), this::refresh));
+    }
+
+    private void showSessionActions(AuthProfile profile) {
+        AccessUiController.SessionActions actions = controller.sessionActions().orElse(null);
+        java.awt.Rectangle cell = table.getCellRect(table.getSelectedRow(), 0, true);
+        if (actions == null) return;
+        dev.nquangit.corestra.ui.session.SessionActionMenu.popup(actions.problems(profile.id()), action -> {
+            if (action == dev.nquangit.corestra.session.SessionAction.CLEAR) {
+                clearState(profile);
+                return;
+            }
+            new javax.swing.SwingWorker<dev.nquangit.corestra.session.SessionAuthenticationResult, Void>() {
+                @Override
+                protected dev.nquangit.corestra.session.SessionAuthenticationResult doInBackground() {
+                    return actions.run(profile.id(), action);
+                }
+
+                @Override
+                protected void done() {
+                    String text;
+                    try {
+                        text = dev.nquangit.corestra.ui.session.SessionActionMenu.describe(action, get());
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                        text = action.label() + " was interrupted";
+                    } catch (java.util.concurrent.ExecutionException exception) {
+                        Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                        text = action.label() + " failed: " + cause.getMessage();
+                    }
+                    refresh();
+                    dev.nquangit.corestra.ui.component.Toast.show(table, text);
+                }
+            }.execute();
+        }).show(table, cell.x + 16, cell.y + cell.height);
     }
 
     private void clearState(AuthProfile profile) {

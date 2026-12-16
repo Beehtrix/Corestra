@@ -64,7 +64,7 @@ Không có Session Expired rule thì lỗi keep-alive **không tự chạy login
 
 1. Chọn **Linked Auth Profile**, liên kết actor muốn giữ sống.
 2. Bật **Scheduler**, đặt interval nhỏ hơn timeout phía server đã kiểm chứng.
-3. Bấm **Maintain Session Now** để kiểm tra ngay; xem thông báo kết quả và state.
+3. Bấm nút **▾** cạnh **Run Auth Now** → **Keep-alive** để kiểm tra ngay (chỉ chạy flow keep-alive, bỏ qua backoff, không bao giờ tự login); xem thông báo kết quả và state.
 4. **Run Auth Now** vẫn cố ý chạy chính sách xác thực cũ; nó không ưu tiên keep-alive.
 
 Để chọn đường gửi riêng cho request keep-alive/login, mở flow trong Flowise,

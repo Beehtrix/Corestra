@@ -188,6 +188,17 @@ của request gửi trước lần login lại bị bỏ qua, không ghi đè to
 
 Placeholder `{{auth.accessToken}}`, `{{auth.header.Authorization}}`, `{{auth.cookie.SESSION}}`, `{{credentials.*}}` vẫn dùng được trực tiếp trong request Repeater gửi qua session.
 
+### Chạy từng bước xác thực theo yêu cầu
+
+**Run Auth Now** chạy chính sách xác thực của provider ngay (validate → refresh → login theo fallback policy), kể cả khi state còn hạn. Nút **▾** cạnh nó (hoặc chuột phải Session profile, hay một dòng trong **Authentication > Auth Profiles**, → **Auth actions…**) chạy riêng từng bước:
+
+- **Login**, **Refresh**, **Validate**, **Keep-alive**: chỉ chạy đúng flow đó, không fallback. Refresh lỗi không tự login; Validate lỗi chỉ báo, không đổi state; Keep-alive thấy phiên hết hạn cũng không tự login (và bỏ qua backoff của scheduler).
+- **Auto (provider policy)**: giống Run Auth Now.
+- **Expire now**: giữ giá trị nhưng đánh dấu hết hạn, request khớp tiếp theo sẽ xác thực lại (tiện để thử đường re-login).
+- **Clear state**: xoá giá trị đã lưu (credentials giữ nguyên).
+
+Bước nào không chạy được vẫn hiện trong menu nhưng bị làm xám, kèm lý do (ví dụ provider chưa có refresh flow, keep-alive chưa bật, chưa có state thì phải login trước). Profile standalone chỉ có login flow; muốn refresh/validate/keep-alive thì liên kết Auth Profile.
+
 ### Tạm dùng session của user khác (bind)
 
 Header debug trên response (mặc định tắt): Project > General > *Debug: add X-Corestra-Session headers to live responses* (preference của Burp, áp cho mọi project). Khi bật, mọi response live mà Session Handler xử lý sẽ có thêm (thấy trong Proxy history, Repeater, Logger): `X-Corestra-Session` (profile có session được dùng, hoặc `none (no session profile matched)`), `X-Corestra-Session-Bound` (`General -> Alice` khi profile được chọn đang bind) và `X-Corestra-Session-Detail` (`tool=…; selected-by=scope|choice; generation=…; rules=N applied, M skipped (tên rule); templates=rendered; relogin=…`). Chỉ response hiển thị trong Burp bị thêm header; request gửi tới target không đổi. Request do Corestra tự gửi (flow, Access run) không có header này.

@@ -246,6 +246,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `SessionAuthConfig.liveResend`; UI `ui.component.LiveResendFields`; absent = GET/HEAD/OPTIONS + logout/signout/revoke
   path regex): `ignores(path)` → no re-login, no resend (+ WARN when a session is injected into one); resend (also
   ALREADY_REAUTHENTICATED) only when `allowsResend(method)`. Live traffic only — Access runs ignore it.
+- On-demand actions: `session.SessionAction` (LOGIN/REFRESH/VALIDATE/KEEP_ALIVE run one flow, no fallback, via
+  `AuthManager.run(id, AuthFlowPurpose)`; AUTO = `forceAuth` policy; EXPIRE_NOW; CLEAR) through `SessionManager.run` /
+  `runForAuthProfile`; `actionProblems` gives each unavailable action's reason (standalone = login only). UI:
+  `ui.session.SessionActionMenu` (Run Auth Now ▾, profile list and Auth Profiles "Auth actions…", disabled items keep the reason).
 - `SessionProfile.authSource` (`SessionAuthSource` STANDALONE/LINKED; derived from the Auth Profile id when absent): LINKED
   without an Auth Profile = idle slot (`idleLinked()`: matches scope, does nothing; bind source only). List order = match
   priority; `SessionManager.moveProfile` keeps General first. UI: "⇄ Session" strip (`bindCombo`, ↺ reset) above the tabs.

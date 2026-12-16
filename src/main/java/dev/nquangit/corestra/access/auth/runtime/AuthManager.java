@@ -342,6 +342,67 @@ public final class AuthManager {
             String environmentId,
             Map<String, String> env,
             RenderMode renderMode) {
+        return withProvider(authProfileId, (profile, provider) -> ensureWithProvider(profile, provider,
+                environmentVariables(environmentId, env), Objects.requireNonNullElse(renderMode, RenderMode.STRICT)));
+    }
+
+    /**
+     * Runs exactly one of the provider's flows on demand, with no fallback: a failed refresh never logs in, a failed
+     * validation or keep-alive changes nothing. Fresh state does not skip the run.
+     *
+     * @param authProfileId auth profile id
+     * @param purpose the flow to run
+     * @return run result; failed with the reason when the flow cannot run ({@link #runProblem})
+     */
+    public AuthEnsureResult run(String authProfileId, AuthFlowPurpose purpose) {
+        Objects.requireNonNull(purpose, "purpose");
+        return withProvider(authProfileId, (profile, provider) -> {
+            Optional<String> problem = runProblem(profile, provider, purpose);
+            if (problem.isPresent()) {
+                return AuthEnsureResult.failed(profile.id(), problem.get(), Optional.of(profile), List.of());
+            }
+            Map<String, String> env = Map.of();
+            return switch (purpose) {
+                case LOGIN -> login(profile, provider, env, RenderMode.STRICT, List.of());
+                case REFRESH -> refreshOnly(profile, provider, env, RenderMode.STRICT, List.of());
+                case VALIDATE -> validateOnly(profile, provider, env);
+                case KEEP_ALIVE -> keepAliveOnly(profile, provider, env);
+            };
+        });
+    }
+
+    /** Why {@link #run} cannot run {@code purpose} for this actor now, or empty when it can. */
+    public Optional<String> runProblem(String authProfileId, AuthFlowPurpose purpose) {
+        AuthProfile profile = accessRepository.authProfile(authProfileId).orElse(null);
+        if (profile == null) return Optional.of("Auth profile not found (deleted)");
+        if (isManual(profile)) return Optional.of("Manual Auth Profile: it has no auth flows");
+        AuthProvider provider = accessRepository.authProvider(profile.providerId()).orElse(null);
+        if (provider == null) return Optional.of("Auth provider not found (deleted)");
+        if (!provider.enabled()) return Optional.of("Auth provider is disabled: " + provider.name());
+        return runProblem(profile, provider, purpose);
+    }
+
+    private static Optional<String> runProblem(AuthProfile profile, AuthProvider provider, AuthFlowPurpose purpose) {
+        String flowId = switch (purpose) {
+            case LOGIN -> provider.loginFlowId();
+            case REFRESH -> provider.refreshFlowId();
+            case VALIDATE -> provider.validateFlowId();
+            case KEEP_ALIVE -> provider.keepAlive().enabled() ? provider.keepAlive().flowId() : "";
+        };
+        if (flowId.isBlank()) {
+            return Optional.of(purpose == AuthFlowPurpose.KEEP_ALIVE
+                    ? "Keep-alive is not enabled on Auth Provider '" + provider.name() + "'"
+                    : "Auth Provider '" + provider.name() + "' has no " + purpose.name().toLowerCase(java.util.Locale.ROOT) + " flow");
+        }
+        if (purpose != AuthFlowPurpose.LOGIN && !hasAcquiredState(profile.state())) {
+            return Optional.of("No auth state yet: log in first");
+        }
+        return Optional.empty();
+    }
+
+    /** Looks up the actor and its enabled provider under the actor lock, then runs {@code work}. */
+    private AuthEnsureResult withProvider(String authProfileId,
+                                          java.util.function.BiFunction<AuthProfile, AuthProvider, AuthEnsureResult> work) {
         String normalizedId = normalizeRequiredText(authProfileId, "authProfileId");
         ReentrantLock lock = locksByProfileId.computeIfAbsent(normalizedId, ignored -> new ReentrantLock());
         lock.lock();
@@ -364,11 +425,58 @@ public final class AuthManager {
                 return AuthEnsureResult.failed(normalizedId,
                         "Auth provider is disabled: " + provider.name(), Optional.of(profile), List.of());
             }
-            return ensureWithProvider(profile, provider, environmentVariables(environmentId, env),
-                    Objects.requireNonNullElse(renderMode, RenderMode.STRICT));
+            return work.apply(profile, provider);
         } finally {
             lock.unlock();
         }
+    }
+
+    private AuthEnsureResult validateOnly(AuthProfile profile, AuthProvider provider, Map<String, String> env) {
+        FlowAttempt validate = attempt(provider.validateFlowId(), profile, provider, env, AuthFlowPurpose.VALIDATE,
+                RenderMode.STRICT);
+        if (!validate.success()) {
+            return AuthEnsureResult.failed(profile.id(), String.join("; ", validate.allMessages()),
+                    Optional.of(profile), validate.warnings());
+        }
+        AuthProfile updated = updateAuthState(profile, provider, validate.runResult());
+        accessRepository.saveAuthProfile(updated);
+        return AuthEnsureResult.success(profile.id(), AuthEnsureStatus.VALID, validate.reason(), updated,
+                validate.warnings());
+    }
+
+    /** One keep-alive flow, ignoring the scheduler backoff (the user asked for it now). Never logs in. */
+    private AuthEnsureResult keepAliveOnly(AuthProfile profile, AuthProvider provider, Map<String, String> env) {
+        long started = System.nanoTime();
+        AuthFlowRunResult run;
+        try {
+            run = authFlowRunner.runAuthFlow(provider.keepAlive().flowId(), profile, provider,
+                    env, AuthFlowPurpose.KEEP_ALIVE, RenderMode.STRICT);
+        } catch (RuntimeException failure) {
+            if (!(failure instanceof InteractionAbortedException)) {
+                logAttempt(CorestraLog.Level.ERROR, profile, provider, AuthFlowPurpose.KEEP_ALIVE, started, "failed",
+                        CorestraLog.describe(failure));
+            }
+            throw failure;
+        }
+        if (InteractionAbortedException.isAborted(run.reason())) {
+            throw new InteractionAbortedException("Keep-alive interaction aborted");
+        }
+        AuthKeepAliveEvaluator.Result evaluation = keepAliveEvaluator.evaluate(provider.keepAlive(), run);
+        AuthKeepAliveEvaluator.Outcome outcome = evaluation.outcome();
+        boolean alive = outcome == AuthKeepAliveEvaluator.Outcome.ALIVE;
+        logAttempt(alive ? CorestraLog.Level.INFO : CorestraLog.Level.WARN, profile, provider, AuthFlowPurpose.KEEP_ALIVE,
+                started, alive ? "succeeded" : outcome == AuthKeepAliveEvaluator.Outcome.EXPIRED
+                        ? "found the session expired" : "failed", evaluation.reason());
+        if (!alive) {
+            return AuthEnsureResult.failed(profile.id(), outcome == AuthKeepAliveEvaluator.Outcome.EXPIRED
+                    ? "Session expired: " + evaluation.reason() : evaluation.reason(),
+                    Optional.of(profile), evaluation.warnings());
+        }
+        AuthProfile updated = updateAuthState(profile, provider, run);
+        accessRepository.saveAuthProfile(updated);
+        keepAliveBackoffs.remove(profile.id());
+        return AuthEnsureResult.success(profile.id(), AuthEnsureStatus.KEPT_ALIVE, evaluation.reason(), updated,
+                evaluation.warnings());
     }
 
     /**

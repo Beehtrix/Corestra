@@ -605,6 +605,26 @@ public final class AccessUiController {
         authProfileDeletedListener = Objects.requireNonNull(listener, "listener");
     }
 
+    /** On-demand session actions for one Auth Profile (installed by bootstrap from {@code SessionManager}). */
+    public interface SessionActions {
+        java.util.Map<dev.nquangit.corestra.session.SessionAction, String> problems(String authProfileId);
+
+        dev.nquangit.corestra.session.SessionAuthenticationResult run(String authProfileId,
+                                                                      dev.nquangit.corestra.session.SessionAction action);
+    }
+
+    private volatile SessionActions sessionActions;
+
+    /** Installs the session actions the Auth Profiles table offers. */
+    public void setSessionActions(SessionActions actions) {
+        sessionActions = Objects.requireNonNull(actions, "actions");
+    }
+
+    /** The installed session actions, or empty before bootstrap installs them. */
+    public java.util.Optional<SessionActions> sessionActions() {
+        return java.util.Optional.ofNullable(sessionActions);
+    }
+
     /**
      * Saves a data profile from a form model.
      *

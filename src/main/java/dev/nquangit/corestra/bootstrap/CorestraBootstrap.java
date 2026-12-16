@@ -327,6 +327,18 @@ public final class CorestraBootstrap {
                 javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles);
             }
         });
+        accessUiController.setSessionActions(new dev.nquangit.corestra.ui.access.AccessUiController.SessionActions() {
+            @Override
+            public java.util.Map<dev.nquangit.corestra.session.SessionAction, String> problems(String authProfileId) {
+                return sessionManager.authProfileActionProblems(authProfileId);
+            }
+
+            @Override
+            public dev.nquangit.corestra.session.SessionAuthenticationResult run(
+                    String authProfileId, dev.nquangit.corestra.session.SessionAction action) {
+                return sessionManager.runForAuthProfile(authProfileId, action);
+            }
+        });
         // Deleting the actor removes its linked Session Handler profile(s) too.
         accessUiController.setAuthProfileDeletedListener(id -> {
             if (sessionManager.deleteLinkedProfiles(id) > 0) {
