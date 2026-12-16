@@ -20,6 +20,7 @@ import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.session.SessionAction;
 import dev.nquangit.corestra.session.SessionAuthConfig;
 import dev.nquangit.corestra.session.SessionAuthSource;
 import dev.nquangit.corestra.session.SessionAuthenticationResult;
@@ -159,7 +160,7 @@ public final class SessionHandlerPanel extends JPanel {
     private JPanel extractionTab;
     private final JLabel statusLabel = new JLabel(" ");
     private final JButton runAuthButton = StyledButton.success("Run Auth Now");
-    private final JButton maintainAuthButton = StyledButton.neutral("Maintain Session Now");
+    private final JButton actionsButton = StyledButton.success("▾");
     private final Consumer<SessionProfileChangeEvent> profileChangeListener = this::handleProfileChange;
     private final AtomicBoolean stateRefreshQueued = new AtomicBoolean();
     private boolean refreshing;
@@ -264,6 +265,7 @@ public final class SessionHandlerPanel extends JPanel {
                 .add("Add profile", this::addProfile)
                 .edit("Rename", this::focusNameField)
                 .item("Duplicate", this::duplicateSelectedProfile)
+                .item("Auth actions…", this::showActionMenuOnList).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
                 .item("Bind to session…", this::openBindSelector)
                 .item("Unbind / back to own session", this::unbindSelectedProfile)
                 .item("Move up", dev.nquangit.corestra.actions.HotkeyAction.MOVE_UP, () -> moveSelectedProfile(-1))
@@ -296,15 +298,16 @@ public final class SessionHandlerPanel extends JPanel {
         tabs.setToolTipTextAt(2, INJECTION_TAB_TIP);
         tabs.setToolTipTextAt(3, EXTRACTION_TAB_TIP);
 
-        runAuthButton.addActionListener(event -> runSelectedAuthFlow(false));
-        maintainAuthButton.addActionListener(event -> runSelectedAuthFlow(true));
-        maintainAuthButton.setToolTipText("Use the provider's keep-alive flow when configured; otherwise run its existing auth policy.");
+        runAuthButton.addActionListener(event -> runSelectedAction(SessionAction.AUTO));
+        runAuthButton.setToolTipText("Run the auth policy now (validate, refresh, login), even if the state is still fresh.");
+        actionsButton.addActionListener(event -> showActionMenu(actionsButton, 0, actionsButton.getHeight()));
+        actionsButton.setToolTipText("Login, refresh, validate, keep-alive or expire this session on demand.");
 
         JPanel actions = new JPanel();
         actions.setLayout(new BoxLayout(actions, BoxLayout.X_AXIS));
         actions.add(runAuthButton);
-        actions.add(Box.createHorizontalStrut(4));
-        actions.add(maintainAuthButton);
+        actions.add(Box.createHorizontalStrut(2));
+        actions.add(actionsButton);
         actions.add(Box.createHorizontalStrut(8));
         actions.add(statusLabel);
         actions.add(Box.createHorizontalGlue());
@@ -1489,7 +1492,25 @@ public final class SessionHandlerPanel extends JPanel {
         }
     }
 
-    private void runSelectedAuthFlow(boolean maintenance) {
+    private void showActionMenuOnList() {
+        int index = profileList.getSelectedIndex();
+        java.awt.Rectangle cell = index < 0 ? null : profileList.getCellBounds(index, index);
+        if (cell != null) showActionMenu(profileList, cell.x + 16, cell.y + cell.height);
+    }
+
+    private void showActionMenu(java.awt.Component anchor, int x, int y) {
+        SessionProfile profile = profileList.getSelectedValue();
+        if (profile == null) {
+            return;
+        }
+        SessionActionMenu.popup(sessionManager.actionProblems(profile.id()), this::runSelectedAction).show(anchor, x, y);
+    }
+
+    private void runSelectedAction(SessionAction action) {
+        if (action == SessionAction.CLEAR) {
+            clearSelectedState();
+            return;
+        }
         SessionProfile profile = profileList.getSelectedValue();
         if (profile == null) {
             return;
@@ -1498,13 +1519,12 @@ public final class SessionHandlerPanel extends JPanel {
             return;
         }
         runAuthButton.setEnabled(false);
-        maintainAuthButton.setEnabled(false);
-        setStatus(maintenance ? "Session maintenance is running..." : "Authentication is running...");
+        actionsButton.setEnabled(false);
+        setStatus(action.label() + " is running...");
         new SwingWorker<SessionAuthenticationResult, Void>() {
             @Override
             protected SessionAuthenticationResult doInBackground() {
-                return maintenance ? sessionManager.maintainAuthenticationWithResult(profile.id())
-                        : sessionManager.forceAuthenticateWithResult(profile.id());
+                return sessionManager.run(profile.id(), action);
             }
 
             @Override
@@ -1512,7 +1532,8 @@ public final class SessionHandlerPanel extends JPanel {
                 try {
                     SessionAuthenticationResult result = get();
                     refreshProfiles(profile.id());
-                    setStatus(formatAuthenticationResult(result));
+                    setStatus(action == SessionAction.AUTO ? formatAuthenticationResult(result)
+                            : SessionActionMenu.describe(action, result));
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                     setStatus("Authentication was interrupted.");
@@ -1523,7 +1544,7 @@ public final class SessionHandlerPanel extends JPanel {
                     setStatus("Authentication failed: " + detail);
                 } finally {
                     runAuthButton.setEnabled(true);
-                    maintainAuthButton.setEnabled(true);
+                    actionsButton.setEnabled(true);
                 }
             }
         }.execute();

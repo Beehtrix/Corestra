@@ -7,6 +7,7 @@ import dev.nquangit.corestra.access.auth.AuthState;
 import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer;
 import dev.nquangit.corestra.access.auth.runtime.AuthEnsureResult;
 import dev.nquangit.corestra.access.auth.runtime.AuthEnsureStatus;
+import dev.nquangit.corestra.access.auth.runtime.AuthFlowPurpose;
 import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
 import dev.nquangit.corestra.access.auth.runtime.AuthManager;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
@@ -28,6 +29,7 @@ import dev.nquangit.corestra.diagnostics.LogTrace;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -667,6 +669,130 @@ public final class SessionManager {
             return SessionAuthenticationResult.failed("", "Session Profile id is blank.", Optional.empty(), List.of());
         }
         return runAuthFlowLockedWithResult(profileId.strip(), AuthRunMode.MAINTENANCE);
+    }
+
+    /**
+     * Runs one user-requested action on a Session profile: a single auth flow with no fallback (linked profiles; a
+     * standalone profile only has its login flow), the provider policy ({@link SessionAction#AUTO}), or a state action.
+     * An action listed by {@link #actionProblems} is skipped with that reason and sends nothing.
+     */
+    public SessionAuthenticationResult run(String profileId, SessionAction action) {
+        Objects.requireNonNull(action, "action");
+        if (profileId == null || profileId.isBlank()) {
+            return SessionAuthenticationResult.failed("", "Session Profile id is blank.", Optional.empty(), List.of());
+        }
+        String id = profileId.strip();
+        SessionProfile profile = repository.profile(id).orElse(null);
+        if (profile == null) {
+            return SessionAuthenticationResult.failed(id, "Session Profile not found (deleted)", Optional.empty(), List.of());
+        }
+        String problem = actionProblems(id).get(action);
+        if (problem != null) {
+            CorestraLog.debug(CorestraLog.Area.SESSION, profile.name(), action.label() + " not run for '"
+                    + profile.name() + "'", () -> problem);
+            return SessionAuthenticationResult.skipped(profile, problem);
+        }
+        boolean linked = profile.usesLinkedAuthProfile();
+        return withCause("manual " + action.label().toLowerCase(java.util.Locale.ROOT) + " by user", () -> switch (action) {
+            case AUTO -> runAuthFlowLockedWithResult(id, AuthRunMode.FORCED);
+            case LOGIN -> runAuthFlowLockedWithResult(id, linked ? AuthRunMode.LOGIN_ONLY : AuthRunMode.FORCED);
+            case REFRESH -> runAuthFlowLockedWithResult(id, AuthRunMode.REFRESH_ONLY);
+            case VALIDATE -> runAuthFlowLockedWithResult(id, AuthRunMode.VALIDATE_ONLY);
+            case KEEP_ALIVE -> runAuthFlowLockedWithResult(id, AuthRunMode.KEEP_ALIVE_ONLY);
+            case EXPIRE_NOW -> expireNow(id);
+            case CLEAR -> clearState(id)
+                    .map(saved -> SessionAuthenticationResult.succeeded(saved, "Session state cleared.", List.of()))
+                    .orElseGet(() -> SessionAuthenticationResult.failed(id, "Session Profile not found (deleted)",
+                            Optional.empty(), List.of()));
+        });
+    }
+
+    /** The actions {@link #run} cannot run on this profile now, each with the reason; empty when all can run. */
+    public Map<SessionAction, String> actionProblems(String profileId) {
+        EnumMap<SessionAction, String> problems = new EnumMap<>(SessionAction.class);
+        SessionProfile profile = profileId == null ? null : repository.profile(profileId.strip()).orElse(null);
+        if (profile == null) {
+            for (SessionAction action : SessionAction.values()) problems.put(action, "Session Profile not found (deleted)");
+            return problems;
+        }
+        String flowProblem = !hasAuthentication(profile) ? "No linked Auth Profile or standalone auth flow is configured."
+                : profile.usesLinkedAuthProfile() && !linkedAuthAvailable() ? "Shared Authentication runtime is unavailable."
+                : null;
+        for (SessionAction action : SessionAction.values()) {
+            if (!action.runsFlow()) continue;
+            if (flowProblem != null) {
+                problems.put(action, flowProblem);
+            } else if (!profile.usesLinkedAuthProfile()) {
+                if (action.purpose() != null && action != SessionAction.LOGIN) {
+                    problems.put(action, "A standalone profile only has a login flow: link an Auth Profile to "
+                            + action.label().toLowerCase(java.util.Locale.ROOT) + ".");
+                }
+            } else if (action.purpose() != null) {
+                authManager.runProblem(profile.linkedAuthProfileId(), action.purpose())
+                        .ifPresent(reason -> problems.put(action, reason));
+            }
+        }
+        return problems;
+    }
+
+    /** {@link #run} on the Session profile linked to {@code authProfileId} (one per Auth Profile). */
+    public SessionAuthenticationResult runForAuthProfile(String authProfileId, SessionAction action) {
+        return linkedProfileFor(authProfileId).map(profile -> run(profile.id(), action))
+                .orElseGet(() -> SessionAuthenticationResult.failed("", NO_LINKED_PROFILE, Optional.empty(), List.of()));
+    }
+
+    /** {@link #actionProblems} of the Session profile linked to {@code authProfileId}. */
+    public Map<SessionAction, String> authProfileActionProblems(String authProfileId) {
+        Optional<SessionProfile> linked = linkedProfileFor(authProfileId);
+        if (linked.isPresent()) return actionProblems(linked.get().id());
+        EnumMap<SessionAction, String> problems = new EnumMap<>(SessionAction.class);
+        for (SessionAction action : SessionAction.values()) problems.put(action, NO_LINKED_PROFILE);
+        return problems;
+    }
+
+    private static final String NO_LINKED_PROFILE = "No Session profile is linked to this Auth Profile.";
+
+    private Optional<SessionProfile> linkedProfileFor(String authProfileId) {
+        if (authProfileId == null || authProfileId.isBlank()) return Optional.empty();
+        return repository.loadProfiles().stream()
+                .filter(SessionProfile::usesLinkedAuthProfile)
+                .filter(profile -> profile.linkedAuthProfileId().equals(authProfileId.strip()))
+                .findFirst();
+    }
+
+    /** Marks the state expired without touching its values, so the next matching request authenticates again. */
+    private SessionAuthenticationResult expireNow(String profileId) {
+        ReentrantLock lock = lockFor(profileId);
+        lock.lock();
+        try {
+            long now = clock.millis();
+            repository.profile(profileId).filter(SessionProfile::usesLinkedAuthProfile)
+                    .ifPresent(profile -> expireLinkedAuthState(profile, now));
+            Optional<SessionProfile> updated = repository.updateState(profileId, state -> new SessionState(
+                    state.values(), state.lastAuthenticatedAtEpochMillis(), now, now));
+            updated.ifPresent(saved -> {
+                advanceAuthenticationGeneration(saved.id(), "session expired by user");
+                notifyProfileChanged(new SessionProfileChangeEvent(saved.id(), SessionProfileChangeType.STATE_UPDATED));
+                CorestraLog.info(CorestraLog.Area.SESSION, saved.name(), "Session '" + saved.name()
+                        + "' marked expired by user", "");
+            });
+            return updated.map(saved -> SessionAuthenticationResult.succeeded(saved,
+                            "State marked expired; the next matching request authenticates again.", List.of()))
+                    .orElseGet(() -> SessionAuthenticationResult.failed(profileId, "Session Profile not found (deleted)",
+                            Optional.empty(), List.of()));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void expireLinkedAuthState(SessionProfile profile, long now) {
+        if (accessRepository == null) return;
+        accessRepository.authProfile(profile.linkedAuthProfileId()).ifPresent(actor -> {
+            AuthState state = actor.state();
+            accessRepository.saveAuthProfile(new AuthProfile(actor.id(), actor.name(), actor.role(), actor.providerId(),
+                    actor.credentials(), new AuthState(state.variables(), state.headers(), state.cookies(), now, now),
+                    actor.enabled(), actor.totpReuse()));
+        });
     }
 
     /**
@@ -1416,7 +1542,8 @@ public final class SessionManager {
         templates.put(template, template);
     }
 
-    private enum AuthRunMode { ON_DEMAND, FORCED, SCHEDULED, MAINTENANCE }
+    /** The *_ONLY modes run one flow of a linked actor with no fallback ({@link #run}). */
+    private enum AuthRunMode { ON_DEMAND, FORCED, SCHEDULED, MAINTENANCE, LOGIN_ONLY, REFRESH_ONLY, VALIDATE_ONLY, KEEP_ALIVE_ONLY }
 
     private SessionProfile runAuthFlowLocked(String profileId, AuthRunMode mode) {
         return runAuthFlowLockedWithResult(profileId, mode).profile().orElseGet(SessionProfile::general);
@@ -1456,6 +1583,10 @@ public final class SessionManager {
             }
             if (profile.usesLinkedAuthProfile()) {
                 return runLinkedAuthWithResult(profile, mode);
+            }
+            if (mode == AuthRunMode.REFRESH_ONLY || mode == AuthRunMode.VALIDATE_ONLY || mode == AuthRunMode.KEEP_ALIVE_ONLY) {
+                // The profile was unlinked after actionProblems was read.
+                return SessionAuthenticationResult.skipped(profile, "A standalone profile only has a login flow.");
             }
             Optional<FlowDefinition> flow = flowsSupplier.get().stream()
                     .filter(FlowDefinition::enabled)
@@ -1520,7 +1651,12 @@ public final class SessionManager {
                     "Shared Authentication runtime is unavailable.", Optional.of(profile), List.of());
         }
         long now = clock.millis();
-        boolean usesKeepAlive = mode != AuthRunMode.FORCED && linkedKeepAliveEnabled(profile);
+        // Keep-alive and validation run on the existing state: the generation advances only if they change it.
+        boolean usesKeepAlive = switch (mode) {
+            case FORCED, LOGIN_ONLY, REFRESH_ONLY -> false;
+            case VALIDATE_ONLY, KEEP_ALIVE_ONLY -> true;
+            case ON_DEMAND, SCHEDULED, MAINTENANCE -> linkedKeepAliveEnabled(profile);
+        };
         AuthState beforeState = usesKeepAlive
                 ? accessRepository.authProfile(profile.linkedAuthProfileId()).map(AuthProfile::state).orElse(null)
                 : null;
@@ -1538,12 +1674,19 @@ public final class SessionManager {
                 case ON_DEMAND -> authManager.ensureAuth(profile.linkedAuthProfileId(), "", Map.of(), RenderMode.STRICT);
                 case SCHEDULED, MAINTENANCE -> authManager.maintainAuth(profile.linkedAuthProfileId(), "", Map.of(), RenderMode.STRICT);
                 case FORCED -> authManager.forceAuth(profile.linkedAuthProfileId(), "", Map.of(), RenderMode.STRICT);
+                case LOGIN_ONLY -> authManager.run(profile.linkedAuthProfileId(), AuthFlowPurpose.LOGIN);
+                case REFRESH_ONLY -> authManager.run(profile.linkedAuthProfileId(), AuthFlowPurpose.REFRESH);
+                case VALIDATE_ONLY -> authManager.run(profile.linkedAuthProfileId(), AuthFlowPurpose.VALIDATE);
+                case KEEP_ALIVE_ONLY -> authManager.run(profile.linkedAuthProfileId(), AuthFlowPurpose.KEEP_ALIVE);
             };
         } finally {
             SessionGuard.exit();
         }
         if (result.failed()) {
-            if (usesKeepAlive) advanceAuthenticationGeneration(profile.id(), "keep-alive failed: " + result.reason());
+            // A failed validation only reports (it never invalidates the session); a failed keep-alive does.
+            if (usesKeepAlive && mode != AuthRunMode.VALIDATE_ONLY) {
+                advanceAuthenticationGeneration(profile.id(), "keep-alive failed: " + result.reason());
+            }
             return SessionAuthenticationResult.failed(profile.id(), result.reason(),
                     Optional.of(profile), result.warnings());
         }
@@ -1585,7 +1728,7 @@ public final class SessionManager {
         return locks.computeIfAbsent(normalizedId, ignored -> new ReentrantLock());
     }
 
-    private long authenticationGeneration(String profileId) {
+    long authenticationGeneration(String profileId) {
         AtomicLong generation = authenticationGenerations.get(profileId);
         return generation == null ? 0L : generation.get();
     }
@@ -1607,6 +1750,10 @@ public final class SessionManager {
             case FORCED -> "forced authentication";
             case SCHEDULED -> "scheduled authentication";
             case MAINTENANCE -> "authentication maintenance (keep-alive)";
+            case LOGIN_ONLY -> "login (no fallback)";
+            case REFRESH_ONLY -> "refresh (no fallback)";
+            case VALIDATE_ONLY -> "validation";
+            case KEEP_ALIVE_ONLY -> "keep-alive (no fallback)";
         };
     }
 
