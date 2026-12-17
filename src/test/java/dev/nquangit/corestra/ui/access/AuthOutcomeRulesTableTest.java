@@ -1,71 +1,125 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
+import dev.nquangit.corestra.access.auth.AuthRuleOptions;
 import dev.nquangit.corestra.access.auth.AuthRuleScope;
 import dev.nquangit.corestra.access.auth.AuthRuleType;
+import dev.nquangit.corestra.access.auth.AuthSuccessRule;
 import dev.nquangit.corestra.flow.control.StepConditionOperator;
+import dev.nquangit.corestra.ui.access.AuthOutcomeRows.Cells;
+import dev.nquangit.corestra.ui.access.AuthOutcomeRows.Row;
 import org.junit.jupiter.api.Test;
 
-import javax.swing.JScrollPane;
-import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import java.awt.Component;
+import java.awt.Container;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthOutcomeRulesTableTest {
     @Test
-    void clearAllRemovesEveryRowAndNotifiesListeners() throws Exception {
+    void untouchedLegacyRulesRoundTripAsStored() throws Exception {
+        AuthFailureRule legacyStatus = new AuthFailureRule("a", "Custom name", true, AuthRuleType.STATUS_CODE, "401", "");
+        AuthFailureRule legacyBody = new AuthFailureRule("b", "B", false, AuthRuleType.BODY_CONTAINS, "expired", "");
+        AuthFailureRule legacyHeader = new AuthFailureRule("c", "C", true, AuthRuleType.HEADER_EXISTS, "WWW-Authenticate", "");
+        AuthSuccessRule success = new AuthSuccessRule("s", "S", true, AuthRuleType.STATUS_CODE, "200", "");
+        List<AuthFailureRule> stored = List.of(legacyStatus, legacyBody, legacyHeader);
         SwingUtilities.invokeAndWait(() -> {
-            var rules = new AuthOutcomeRulesTable("Failure Rules", List.of(
-                    new AuthFailureRule("a", "A", true, AuthRuleType.STATUS_CODE, "401", ""),
-                    new AuthFailureRule("b", "B", true, AuthRuleType.BODY_CONTAINS, "expired", "")), false);
-            int[] changes = {0};
-            rules.addChangeListener(() -> changes[0]++);
-            rules.clearAllRows();
-            assertEquals(List.of(), rules.failureRules());
-            assertTrue(changes[0] > 0, "single-row removes notify listeners; clear all must too");
+            var failures = new AuthOutcomeRulesTable("Failure Rules", stored, false, true);
+            List<AuthFailureRule> back = failures.failureRules();
+            assertEquals(stored, back);
+            for (int i = 0; i < stored.size(); i++) assertSame(stored.get(i), back.get(i), "same stored object");
+            var successes = new AuthOutcomeRulesTable("Success Rules", List.of(success), true);
+            assertSame(success, successes.successRules().getFirst());
+            assertEquals(3, failures.ruleCount());
         });
     }
 
     @Test
-    void legacyRulesShowInTheNewColumnsAndChangingTypeResetsStaleValues() throws Exception {
+    void legacyRowsShowInTheCurrentFormAndEditsRebuildThem() {
+        AuthFailureRule legacy = new AuthFailureRule("f", "F", true, AuthRuleType.BODY_CONTAINS, "expired", "");
+        Row row = AuthOutcomeRows.of(legacy);
+        assertEquals(AuthRuleType.BODY, row.cells().type());
+        assertEquals(StepConditionOperator.CONTAINS, row.cells().operator());
+        assertEquals("expired", row.cells().value());
+        assertSame(legacy, AuthOutcomeRows.toFailure(row, false));
+
+        Cells c = row.cells();
+        Row edited = row.withCells(new Cells(c.enabled(), c.group(), c.type(), c.selector(), c.operator(), "expired!",
+                c.negate(), c.ignoreCase(), c.appliesTo()));
+        AuthFailureRule saved = AuthOutcomeRows.toFailure(edited, false);
+        assertEquals("f", saved.id());
+        assertEquals(AuthRuleType.BODY, saved.type());
+        assertEquals("expired!", saved.expectedValue());
+        assertEquals(StepConditionOperator.CONTAINS, saved.options().operator());
+        assertFalse(saved.options().ignoreCase(), "legacy rules stay case-sensitive");
+
+        Cells header = AuthOutcomeRows.withType(edited.cells(), AuthRuleType.HEADER, false);
+        assertEquals(StepConditionOperator.EXISTS, header.operator());
+        assertEquals("", header.value());
+        Row headerRow = edited.withCells(new Cells(true, 3, AuthRuleType.HEADER, "WWW-Authenticate",
+                StepConditionOperator.EXISTS, "", true, false, AuthRuleScope.TARGET));
+        saved = AuthOutcomeRows.toFailure(headerRow, false);
+        assertEquals("WWW-Authenticate", saved.expression());
+        assertEquals(3, saved.options().group());
+        assertTrue(saved.options().negate());
+        assertEquals(AuthRuleScope.TARGET, saved.options().appliesTo());
+        assertEquals("NOT (header[WWW-Authenticate] exists)", saved.name());
+
+        Cells status = AuthOutcomeRows.withType(headerRow.cells(), AuthRuleType.STATUS_CODE, false);
+        assertEquals("401,403", status.value());
+        assertEquals("", AuthOutcomeRows.toFailure(headerRow.withCells(status), false).expression());
+    }
+
+    @Test
+    void andGroupsSurviveAndSuccessRulesNeverNarrowScope() throws Exception {
+        AuthRuleOptions and = new AuthRuleOptions(StepConditionOperator.IN, 4, false, false, AuthRuleScope.TARGET);
+        AuthFailureRule first = new AuthFailureRule("1", "1", true, AuthRuleType.STATUS_CODE, "", "401,403", and);
+        AuthFailureRule second = new AuthFailureRule("2", "2", true, AuthRuleType.HEADER, "WWW-Authenticate", "",
+                new AuthRuleOptions(StepConditionOperator.EXISTS, 4, false, false, AuthRuleScope.ANY));
         SwingUtilities.invokeAndWait(() -> {
-            AuthFailureRule legacy = new AuthFailureRule("f", "F", true, AuthRuleType.BODY_CONTAINS, "expired", "");
-            var rules = new AuthOutcomeRulesTable("Failure Rules", List.of(legacy), false, true);
-            JTable table = (JTable) ((JScrollPane) rules.getComponent(0)).getViewport().getView();
-            assertEquals(AuthRuleType.BODY, table.getValueAt(0, AuthOutcomeRulesTable.TYPE));
-            assertEquals(StepConditionOperator.CONTAINS, table.getValueAt(0, AuthOutcomeRulesTable.OPERATOR));
-            assertEquals("expired", table.getValueAt(0, AuthOutcomeRulesTable.VALUE));
-            assertFalse(table.isCellEditable(0, AuthOutcomeRulesTable.SELECTOR), "body reads no selector");
-            assertEquals(legacy, rules.failureRules().getFirst(), "an untouched row saves the stored rule as is");
-            table.setValueAt("expired!", 0, AuthOutcomeRulesTable.VALUE);
-            AuthFailureRule saved = rules.failureRules().getFirst();
-            assertEquals(AuthRuleType.BODY, saved.type());
-            assertEquals("expired!", saved.expectedValue());
-            assertEquals(StepConditionOperator.CONTAINS, saved.options().operator());
-            assertFalse(saved.options().ignoreCase(), "legacy rules stay case-sensitive");
-
-            table.setValueAt(AuthRuleType.HEADER, 0, AuthOutcomeRulesTable.TYPE);
-            assertEquals(StepConditionOperator.EXISTS, table.getValueAt(0, AuthOutcomeRulesTable.OPERATOR));
-            assertEquals("", table.getValueAt(0, AuthOutcomeRulesTable.VALUE));
-            assertFalse(table.isCellEditable(0, AuthOutcomeRulesTable.VALUE), "EXISTS needs no value");
-            table.setValueAt("WWW-Authenticate", 0, AuthOutcomeRulesTable.SELECTOR);
-            table.setValueAt(3, 0, AuthOutcomeRulesTable.GROUP);
-            table.setValueAt(true, 0, AuthOutcomeRulesTable.NOT);
-            table.setValueAt(AuthRuleScope.TARGET, 0, AuthOutcomeRulesTable.APPLIES_TO);
-            saved = rules.failureRules().getFirst();
-            assertEquals("WWW-Authenticate", saved.expression());
-            assertEquals(3, saved.options().group());
-            assertTrue(saved.options().negate());
-            assertEquals(AuthRuleScope.TARGET, saved.options().appliesTo());
-            assertEquals("NOT (header[WWW-Authenticate] exists)", saved.name());
-
-            table.setValueAt(AuthRuleType.STATUS_CODE, 0, AuthOutcomeRulesTable.TYPE);
-            assertEquals("401,403", table.getValueAt(0, AuthOutcomeRulesTable.VALUE));
-            assertEquals("", rules.failureRules().getFirst().expression());
+            var table = new AuthOutcomeRulesTable("Failure Rules", List.of(first, second), false, true);
+            List<AuthFailureRule> back = table.failureRules();
+            assertEquals(2, back.size());
+            assertEquals(back.get(0).options().group(), back.get(1).options().group(), "still one AND card");
+            assertTrue(back.get(0).options().group() > 0);
         });
+        Row success = AuthOutcomeRows.blank(true).withCells(new Cells(true, 0, AuthRuleType.STATUS_CODE, "",
+                StepConditionOperator.EQUALS, "200", false, false, AuthRuleScope.TARGET));
+        assertEquals(AuthRuleScope.ANY, AuthOutcomeRows.toSuccess(success).options().appliesTo());
+    }
+
+    @Test
+    void typedValuesAreReadLiveAndNotifyListenersAndClearAllEmpties() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var rules = new AuthOutcomeRulesTable("Failure Rules", List.of(
+                    new AuthFailureRule("f1", "Failure 401", true, AuthRuleType.BODY_CONTAINS, "expired", "")), false);
+            List<List<AuthFailureRule>> seen = new ArrayList<>();
+            rules.addChangeListener(() -> seen.add(rules.failureRules()));
+            JTextField value = fields(rules).stream().filter(f -> "expired".equals(f.getText())).findFirst().orElseThrow();
+            value.setText("gone");
+            assertEquals("gone", rules.failureRules().getFirst().expectedValue());
+            assertEquals("f1", rules.failureRules().getFirst().id());
+            assertFalse(seen.isEmpty());
+            assertEquals("gone", seen.getLast().getFirst().expectedValue());
+            rules.clearAllRows();
+            assertEquals(List.of(), rules.failureRules());
+            assertEquals(List.of(), seen.getLast());
+        });
+    }
+
+    private static List<JTextField> fields(Container root) {
+        List<JTextField> out = new ArrayList<>();
+        for (Component child : root.getComponents()) {
+            if (child instanceof JTextField field) out.add(field);
+            if (child instanceof Container container) out.addAll(fields(container));
+        }
+        return out;
     }
 }
