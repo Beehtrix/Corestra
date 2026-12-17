@@ -1427,7 +1427,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         showVariables(Map.of()); showResponse();
         profileKeys.clear(); refreshLanes(); applyProfileVariables();
     }
-    private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(text); }
+    private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(text.length() > 140 ? text : null); } // tooltip only when the line is likely cut
     private void error(RuntimeException e) { status(e.getMessage()); MessageDialogs.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }
     @Override public void close() {
         closed = true; dev.nquangit.corestra.actions.Hotkeys.removeListener(keyHintRefresh); removeTotpListener.run(); cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();

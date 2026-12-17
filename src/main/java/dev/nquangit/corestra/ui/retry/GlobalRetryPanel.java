@@ -183,7 +183,7 @@ public final class GlobalRetryPanel extends JPanel {
 
     private JPanel profilesPanel() {
         profileList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        profileList.setToolTipText("Tried top to bottom: the first enabled profile covering the request"
+        profileList.getAccessibleContext().setAccessibleDescription("Tried top to bottom: the first enabled profile covering the request"
                 + " (tool, scope, host, path, method) handles it. Put specific profiles first.");
         profileList.addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting() && !updating) selectProfile(profileList.getSelectedIndex());
@@ -277,7 +277,7 @@ public final class GlobalRetryPanel extends JPanel {
         ruleTable.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting() && !updating) selectRule(ruleTable.getSelectedRow());
         });
-        ruleTable.setToolTipText("Tried top to bottom on every response: the first match decides RETRY (wait, resend)"
+        ruleTable.getTableHeader().setToolTipText("Tried top to bottom on every response: the first match decides RETRY (wait, resend)"
                 + " or STOP (deliver as-is). No match = delivered unchanged.");
         ruleTable.setPreferredScrollableViewportSize(new Dimension(320, 110));
         RowActions ruleActions = RowActions.on(ruleTable)

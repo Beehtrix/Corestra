@@ -71,7 +71,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         this.table = EnumLabels.install(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(7));
-        table.setToolTipText("Flow targets are snapshots: later edits to the source flow do not update them"
+        table.getTableHeader().setToolTipText("Flow targets are snapshots: later edits to the source flow do not update them"
                 + " (Stale = Yes).");
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {

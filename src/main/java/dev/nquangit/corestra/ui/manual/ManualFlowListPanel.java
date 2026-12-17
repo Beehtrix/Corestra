@@ -82,7 +82,7 @@ final class ManualFlowListPanel extends JPanel {
             @Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int column) {
                 super.getTableCellRendererComponent(t, "", selected, focus, row, column);
                 int index = t.convertRowIndexToModel(row);
-                setText(model.labels.get(index)); setToolTipText(model.flows.get(index).name() + " — double-click or F2 to rename; drag to reorder");
+                setText(model.labels.get(index)); setToolTipText(null); // the name is visible; how to rename/reorder is in the menu
                 return this;
             }
         };
@@ -96,7 +96,7 @@ final class ManualFlowListPanel extends JPanel {
             if (states == null || states.size() < 2) return label;
             laneDots.states = states;
             twoLines.add(label, BorderLayout.CENTER); twoLines.setBackground(label.getBackground());
-            twoLines.setToolTipText(((JComponent) label).getToolTipText() + ". " + StatusRenderer.tooltip(states));
+            twoLines.setToolTipText(StatusRenderer.tooltip(states));
             return twoLines;
         });
         table.getColumnModel().getColumn(NAME).setCellEditor(new DefaultCellEditor(new JTextField()) {

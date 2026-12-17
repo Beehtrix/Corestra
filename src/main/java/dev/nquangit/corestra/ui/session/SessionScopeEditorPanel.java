@@ -79,7 +79,7 @@ final class SessionScopeEditorPanel extends JPanel {
                 return this;
             }
         });
-        ruleList.setToolTipText("Shared conditions always apply; a request must also match any one scope rule."
+        ruleList.getAccessibleContext().setAccessibleDescription("Shared conditions always apply; a request must also match any one scope rule."
                 + " Right-click to add, rename or remove rules.");
         ruleList.addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting() && !rebuilding) {

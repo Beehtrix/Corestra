@@ -442,7 +442,6 @@ public final class Drawer {
             this.section = section;
             setFocusable(true);
             setAlignmentX(LEFT_ALIGNMENT);
-            setToolTipText(section.name());
             getAccessibleContext().setAccessibleName(section.name());
             addMouseListener(new MouseAdapter() {
                 @Override
