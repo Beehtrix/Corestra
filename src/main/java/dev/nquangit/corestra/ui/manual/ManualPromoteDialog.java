@@ -13,9 +13,12 @@ import dev.nquangit.corestra.manual.ManualPromotionPlanner.Request;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
-import javax.swing.BorderFactory;
+
 import javax.swing.BoxLayout;
 import javax.swing.DefaultCellEditor;
 import javax.swing.JComboBox;
@@ -97,30 +100,33 @@ public final class ManualPromoteDialog {
                 form.add(new WrappedText("Overrides: " + String.join(", ", plan.overrides().stream()
                         .map(o -> o.targetKey() + " = " + o.valueTemplate()).toList())));
             plan.excluded().forEach(e -> form.add(new JLabel(e.laneName() + ": " + e.reason())));
-            form.add(section("Actors", laneTable));
-            form.add(section("Manual-only variables (map each to a Data Profile key or a static value)", varTable));
+            form.add(Section.of("Actors", null, new javax.swing.JScrollPane(laneTable)));
+            form.add(Section.of("Manual-only variables", "Map each to a Data Profile key or a static value.", new javax.swing.JScrollPane(varTable)));
+            // Live readiness: what is still unmapped shows here while editing, instead of a warning after OK.
+            StatusPill readiness = new StatusPill("", UiPalette.Tone.MUTED);
+            JPanel readinessRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 4));
+            readinessRow.add(readiness);
+            form.add(readinessRow);
+            Request base = current;
+            Runnable showReadiness = () -> {
+                Plan live = ManualPromotionPlanner.plan(edited(base, lanes, vars));
+                readiness.setText(readiness(live));
+                readiness.setTone(live.canCreate() ? UiPalette.Tone.OK : UiPalette.Tone.WARN);
+            };
+            lanes.addTableModelListener(e -> showReadiness.run());
+            vars.addTableModelListener(e -> showReadiness.run());
+            showReadiness.run();
             if (!FormDialogs.showForm(parent, form, "Promote to Access Testing")) return Optional.empty();
 
-            List<Lane> edited = new ArrayList<>();
-            for (int i = 0; i < current.lanes().size(); i++) {
-                Lane l = current.lanes().get(i);
-                edited.add(new Lane(l.laneId(), l.name(), l.authProfileId(), l.dataProfileId(), l.knownVariables(),
-                        (ExpectedResult) lanes.getValueAt(i, 2)));
-            }
-            Map<String, Mapping> mappings = new LinkedHashMap<>(current.mappings());
-            for (int i = 0; i < vars.getRowCount(); i++) {
-                String key = (String) vars.getValueAt(i, 0), value = String.valueOf(vars.getValueAt(i, 3)).strip();
-                boolean dataKey = DATA_KEY.equals(vars.getValueAt(i, 2));
-                if (value.isEmpty() && dataKey) mappings.remove(key); // a blank static value is a deliberate empty string
-                else mappings.put(key, dataKey ? Mapping.toDataKey(value) : Mapping.staticValue(value));
-            }
-            current = new Request(current.flow(), current.targetStepId(), edited, current.swaps(), current.marks(), mappings);
+            current = edited(current, lanes, vars);
             Plan next = ManualPromotionPlanner.plan(current);
             if (!next.canCreate()) {
-                MessageDialogs.showMessageDialog(parent, next.rows().isEmpty() ? "No actor has an Auth Profile; nothing to promote."
-                        : "Map these variables first: " + String.join(", ", next.unmapped()), "Promote to Access Testing", JOptionPane.WARNING_MESSAGE);
-                if (next.rows().isEmpty()) return Optional.empty();
-                continue;
+                if (next.rows().isEmpty()) {
+                    MessageDialogs.showMessageDialog(parent, "No actor has an Auth Profile; nothing to promote.",
+                            "Promote to Access Testing", JOptionPane.WARNING_MESSAGE);
+                    return Optional.empty();
+                }
+                continue; // reopened with the edits; the readiness line names what is still unmapped
             }
             try {
                 return Optional.of(apply(next, controller));
@@ -131,10 +137,28 @@ public final class ManualPromoteDialog {
         }
     }
 
-    private static JPanel section(String title, JTable table) {
-        JPanel panel = new JPanel(new java.awt.BorderLayout());
-        panel.setBorder(BorderFactory.createTitledBorder(title));
-        panel.add(new javax.swing.JScrollPane(table));
-        return panel;
+    /** One line saying whether Create can run, or what blocks it. */
+    static String readiness(Plan plan) {
+        if (plan.rows().isEmpty()) return "No actor has an Auth Profile; nothing to promote";
+        if (!plan.canCreate()) return "Still to map: " + String.join(", ", plan.unmapped());
+        return "Ready: creates " + plan.rows().size() + (plan.rows().size() == 1 ? " matrix row" : " matrix rows");
+    }
+
+    /** {@code current} with the expected results and mappings edited in the two tables. */
+    private static Request edited(Request current, DefaultTableModel lanes, DefaultTableModel vars) {
+        List<Lane> edited = new ArrayList<>();
+        for (int i = 0; i < current.lanes().size(); i++) {
+            Lane l = current.lanes().get(i);
+            edited.add(new Lane(l.laneId(), l.name(), l.authProfileId(), l.dataProfileId(), l.knownVariables(),
+                    (ExpectedResult) lanes.getValueAt(i, 2)));
+        }
+        Map<String, Mapping> mappings = new LinkedHashMap<>(current.mappings());
+        for (int i = 0; i < vars.getRowCount(); i++) {
+            String key = (String) vars.getValueAt(i, 0), value = String.valueOf(vars.getValueAt(i, 3)).strip();
+            boolean dataKey = DATA_KEY.equals(vars.getValueAt(i, 2));
+            if (value.isEmpty() && dataKey) mappings.remove(key); // a blank static value is a deliberate empty string
+            else mappings.put(key, dataKey ? Mapping.toDataKey(value) : Mapping.staticValue(value));
+        }
+        return new Request(current.flow(), current.targetStepId(), edited, current.swaps(), current.marks(), mappings);
     }
 }

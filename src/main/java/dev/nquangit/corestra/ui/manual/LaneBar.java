@@ -127,7 +127,25 @@ final class LaneBar extends JPanel {
                 super.paintComponent(g);
             }
         };
-        final JButton close = new JButton("×");
+        /** 16x16 remove button; a red-tinted circle on hover. */
+        final JButton close = new JButton("×") {
+            @Override public Dimension getPreferredSize() { return new Dimension(16, 16); }
+            @Override public Dimension getMinimumSize() { return getPreferredSize(); }
+            @Override public Dimension getMaximumSize() { return getPreferredSize(); }
+            @Override public Color getForeground() {
+                return isEnabled() && getModel().isRollover() ? dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground() : super.getForeground();
+            }
+            @Override protected void paintComponent(Graphics g) {
+                if (isEnabled() && getModel().isRollover()) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.background());
+                    g2.fillOval(0, 0, getWidth() - 1, getHeight() - 1);
+                    g2.dispose();
+                }
+                super.paintComponent(g);
+            }
+        };
         final JPopupMenu menu = new JPopupMenu();
         private boolean selected;
 
@@ -151,12 +169,14 @@ final class LaneBar extends JPanel {
             getAccessibleContext().setAccessibleName("Actor " + lane.name());
             close.setName("laneRemove");
             close.setOpaque(false); close.setContentAreaFilled(false); close.setBorderPainted(false); close.setFocusPainted(false);
-            close.setMargin(new Insets(0, 4, 0, 0));
+            close.setMargin(new Insets(0, 0, 0, 0)); close.setBorder(BorderFactory.createEmptyBorder()); close.setRolloverEnabled(true);
+            close.setHorizontalAlignment(SwingConstants.CENTER); close.setAlignmentY(CENTER_ALIGNMENT);
             close.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             close.setToolTipText("Remove " + lane.name() + " (asks first)");
             close.getAccessibleContext().setAccessibleName("Remove actor " + lane.name());
             close.addActionListener(e -> { if (editable) actions.remove(lane.id()); });
             close.setVisible(laneCount > 1);
+            if (laneCount > 1) add(Box.createHorizontalStrut(3));
             add(close);
 
             JMenuItem edit = item("Edit actor…", true, () -> actions.edit(lane.id()));
