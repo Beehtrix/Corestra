@@ -6,7 +6,8 @@ import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.TableHeaderBar;
 import dev.nquangit.corestra.ui.component.StyledButton;
-import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.AbstractCellEditor;
@@ -36,7 +37,8 @@ import java.util.function.Consumer;
 
 /**
  * Edits every Corestra command hotkey: Enter or double-click records the next key press, Delete disables one.
- * Save validates every row (format only, duplicates are allowed) and saves nothing while any row is invalid.
+ * Valid changes save at once (format only, duplicates are allowed; a Toast offers Undo); invalid rows stay red and
+ * unsaved, the rest of the page keeps saving.
  */
 public final class HotkeySettingsPanel extends JPanel {
     static final int ACTION = 0, WHERE = 1, SHORTCUT = 2, DEFAULT = 3;
@@ -47,7 +49,10 @@ public final class HotkeySettingsPanel extends JPanel {
     private Map<HotkeyAction, String> errors = Map.of();
     private final Model model = new Model();
     private final JTable table = new JTable(model);
-    private final JLabel status = new JLabel(" ");
+    private UiPalette.Tone statusTone = UiPalette.Tone.OK;
+    private final JLabel status = new JLabel(" ") {
+        @Override public Color getForeground() { return statusTone == null ? super.getForeground() : statusTone.foreground(); }
+    };
     private final Consumer<Map<HotkeyAction, String>> onSave;
 
     /**
@@ -86,38 +91,50 @@ public final class HotkeySettingsPanel extends JPanel {
         tablePanel.add(new JScrollPane(table), BorderLayout.CENTER);
         add(tablePanel, BorderLayout.CENTER);
 
-        JButton save = StyledButton.primary("Save");
-        save.addActionListener(event -> save());
         JButton revert = StyledButton.neutral("Revert");
+        revert.setToolTipText("Discard invalid (unsaved) shortcuts and show the saved ones");
         revert.addActionListener(event -> { stopEditing(); edited.putAll(saved); changed(); });
         JButton defaults = StyledButton.neutral("All defaults");
         defaults.addActionListener(event -> { stopEditing(); edited.putAll(Hotkeys.defaults()); changed(); });
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        buttons.add(save);
         buttons.add(revert);
         buttons.add(defaults);
         buttons.add(status);
         add(buttons, BorderLayout.SOUTH);
-        changed();
+        showState();
+        if (errors.isEmpty()) showStatus("Changes save automatically", UiPalette.Tone.MUTED);
     }
 
-    /** Validates every row and saves them all, or marks the invalid rows and saves nothing. */
-    void save() {
-        stopEditing();
-        Hotkeys.Validation validation = Hotkeys.validate(edited);
-        errors = validation.errors();
-        if (!validation.ok()) {
-            Map.Entry<HotkeyAction, String> first = errors.entrySet().iterator().next();
-            showStatus(first.getKey().label() + ": " + first.getValue()
-                    + (errors.size() > 1 ? " (+" + (errors.size() - 1) + " more)" : "") + ". Nothing was saved.", true);
-            model.fireTableDataChanged();
-            return;
-        }
-        onSave.accept(validation.normalized());
-        saved.clear(); saved.putAll(validation.normalized());
-        edited.clear(); edited.putAll(saved);
-        model.fireTableDataChanged();
-        showStatus("Saved. New keys work now.", false);
+    /**
+     * What to save: {@code saved} with every valid edited row replaced by its normalized combo; invalid rows keep
+     * their saved value.
+     */
+    static Map<HotkeyAction, String> mergeValid(Map<HotkeyAction, String> saved, Map<HotkeyAction, String> edited) {
+        Map<HotkeyAction, String> merged = new EnumMap<>(HotkeyAction.class);
+        merged.putAll(saved);
+        merged.putAll(Hotkeys.validate(edited).normalized());
+        return merged;
+    }
+
+    /** Saves every valid edited row (no-op when nothing valid changed); invalid rows stay edited and red. */
+    private void autosave() {
+        Map<HotkeyAction, String> merged = mergeValid(saved, edited);
+        if (merged.equals(saved)) return;
+        Map<HotkeyAction, String> previous = new EnumMap<>(saved);
+        persist(merged);
+        Toast.show(this, UiPalette.Tone.OK, "Hotkeys saved. New keys work now.", "Undo", () -> {
+            stopEditing();
+            edited.putAll(previous);
+            persist(previous);
+            changed();
+        });
+    }
+
+    private void persist(Map<HotkeyAction, String> keys) {
+        onSave.accept(new EnumMap<>(keys));
+        saved.clear(); saved.putAll(keys);
+        // Valid rows now show their normalized form; invalid ones keep what the user typed.
+        Hotkeys.validate(edited).normalized().forEach(edited::put);
     }
 
     /** The shortcut being edited for {@code action} (unsaved). */
@@ -154,20 +171,26 @@ public final class HotkeySettingsPanel extends JPanel {
         if (table.isEditing()) table.getCellEditor().cancelCellEditing();
     }
 
-    /** Re-validates for the row colors and shows whether anything is unsaved. */
+    /** Saves valid changes, re-validates for the row colors and shows the save state. */
     private void changed() {
+        autosave();
+        showState();
+    }
+
+    private void showState() {
         errors = Hotkeys.validate(edited).errors();
         model.fireTableDataChanged();
         if (!errors.isEmpty()) {
-            showStatus(errors.size() + " invalid shortcut(s), shown in red", true);
+            Map.Entry<HotkeyAction, String> first = errors.entrySet().iterator().next();
+            showStatus(errors.size() + " invalid shortcut(s), shown in red and not saved. " + first.getKey().label() + ": "
+                    + first.getValue(), UiPalette.Tone.BAD);
         } else {
-            showStatus(edited.equals(saved) ? " " : "Unsaved changes", false);
+            showStatus("✓ Saved", UiPalette.Tone.OK);
         }
     }
 
-    private void showStatus(String text, boolean error) {
-        status.setForeground(error ? UiTheme.pick(new Color(0xB00020), new Color(0xFF8A80))
-                : UIManager.getColor("Label.foreground"));
+    private void showStatus(String text, UiPalette.Tone tone) {
+        statusTone = tone;
         status.setText(text);
     }
 
@@ -207,7 +230,7 @@ public final class HotkeySettingsPanel extends JPanel {
             label.setFont(t.getFont().deriveFont(column == SHORTCUT && !Objects.equals(edited.get(action), saved.get(action))
                     ? java.awt.Font.BOLD : java.awt.Font.PLAIN));
             if (column == SHORTCUT && error != null) {
-                label.setForeground(UiTheme.pick(new Color(0xB00020), new Color(0xFF8A80)));
+                label.setForeground(UiPalette.Tone.BAD.foreground());
             } else if (!isSelected) {
                 label.setForeground(column == DEFAULT || "(off)".equals(shown)
                         ? UIManager.getColor("Label.disabledForeground") : t.getForeground());

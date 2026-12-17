@@ -12,6 +12,9 @@ import dev.nquangit.corestra.manual.ManualPairDiff;
 import dev.nquangit.corestra.manual.ManualRequestIdentity;
 import dev.nquangit.corestra.manual.ManualSeenValues;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.MenuGroup;
+import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiTheme;
@@ -64,13 +67,15 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
     private final JComboBox<LaneItem> reference = new JComboBox<>();
     private final JButton ignoreButton = StyledButton.neutral("Ignore rules…");
     private final JCheckBox hideEqual = new JCheckBox("Hide all-equal steps");
-    private final JButton sendStep = StyledButton.neutral("Send step to Comparer");
+    private final JMenuItem sendStep = new JMenuItem("Send step to Comparer");
     private final MatrixModel matrixModel = new MatrixModel();
     private final JTable matrix = new JTable(matrixModel);
     private final JLabel status = new JLabel(" ");
 
     private final JLabel pairTitle = new JLabel("Select an actor's cell to compare it with the reference.");
-    private final WrappedText facts = new WrappedText(""), identity = new WrappedText(""), seenHint = new WrappedText("");
+    /** Pair facts and request-identity facts as small wrapping pills. */
+    private final JPanel facts = pillRow(), identity = pillRow();
+    private final WrappedText seenHint = new WrappedText("");
     private final JComboBox<String> fieldFilter = new JComboBox<>(new String[]{"Changed", "Same", "Ignored", "All"});
     private final FieldModel fieldModel = new FieldModel();
     private final HeaderModel headerModel = new HeaderModel();
@@ -120,15 +125,18 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         top.add(hideEqual);
         sendStep.setToolTipText("Send the selected step's responses of all actors to Burp Comparer");
         sendStep.addActionListener(e -> sendStep(selectedStepId()));
-        top.add(sendStep);
-        JButton export = StyledButton.neutral("Export summary…");
+        JMenuItem export = new JMenuItem("Export summary…");
         export.setToolTipText("Markdown summary: matrix, your marks and notes, seen values (raw values, no redaction)");
         export.addActionListener(e -> exportSummary());
-        top.add(export);
-        JButton promoteButton = StyledButton.primary("Promote to Access Testing…");
-        promoteButton.setToolTipText("Create a disabled Access Testing flow target and matrix rows from the selected step; nothing is sent");
-        promoteButton.addActionListener(e -> promote.accept(selectedStepId()));
-        top.add(promoteButton);
+        JMenuItem promoteItem = new JMenuItem("Promote to Access Testing…");
+        promoteItem.setToolTipText("Create a disabled Access Testing flow target and matrix rows from the selected step; nothing is sent");
+        promoteItem.addActionListener(e -> promote.accept(selectedStepId()));
+        StyledButton more = StyledButton.icon("⋯", "Send step to Comparer, Export summary, Promote to Access Testing");
+        more.setName("manualCompareMore");
+        more.addActionListener(e -> MenuGroup.popup(List.of(new MenuGroup.Entry(MenuGroup.CLIPBOARD, sendStep),
+                new MenuGroup.Entry(MenuGroup.EDIT, export), new MenuGroup.Entry(MenuGroup.SUGGEST, promoteItem)))
+                .show(more, 0, more.getHeight()));
+        top.add(more);
         add(top, BorderLayout.NORTH);
 
         matrix.setName("manualCompareMatrix");
@@ -153,6 +161,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         JPanel head = new JPanel(); head.setLayout(new BoxLayout(head, BoxLayout.Y_AXIS));
         pairTitle.setFont(pairTitle.getFont().deriveFont(Font.BOLD));
         for (JComponent c : List.of(pairTitle, facts, identity)) { c.setAlignmentX(LEFT_ALIGNMENT); head.add(c); }
+        facts.setName("manualCompareFacts"); identity.setName("manualCompareIdentity");
         panel.add(head, BorderLayout.NORTH);
 
         JPanel body = new JPanel(new BorderLayout());
@@ -324,20 +333,22 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         pairTitle.setText(title);
         var diff = d.diff();
         var cellA = cell(d.step(), d.left()); var cellB = cell(d.step(), d.right());
-        StringBuilder f = new StringBuilder()
-                .append("Status ").append(diff.refStatus()).append(" / ").append(diff.otherStatus())
-                .append(" · Size ").append(diff.refSize()).append(" / ").append(diff.otherSize()).append(" (").append(signed(diff.otherSize() - diff.refSize())).append(')')
-                .append(" · Body groups ").append(cellA == null ? "—" : cellA.group()).append(" / ").append(cellB == null ? "—" : cellB.group())
-                .append(" · Time ").append(ea.durationMillis()).append(" / ").append(eb.durationMillis()).append(" ms");
-        if (diff.json()) f.append(" · JSON ").append(diff.count(ManualPairDiff.Change.CHANGED)).append(" changed · ")
-                .append(diff.count(ManualPairDiff.Change.ADDED)).append(" added · ").append(diff.count(ManualPairDiff.Change.REMOVED)).append(" removed · ")
-                .append(diff.count(ManualPairDiff.Change.SAME)).append(" same · ").append(diff.ignoredCount()).append(" ignored")
-                .append(diff.truncated() ? " (first " + ManualPairDiff.MAX_FIELDS + " fields)" : "");
-        else f.append(" · Body not JSON or over 1 MiB: SHA-256 ").append(diff.refHash()).append(" / ").append(diff.otherHash())
-                .append(diff.bodiesIdentical() ? " (identical bytes)" : " (different bytes); use Send pair to Comparer");
-        facts.setText(f.toString());
-        identity.setText("Request identity: " + (d.identity().isEmpty() ? "no Authorization, session cookie or token parameter in either request"
-                : String.join(" · ", d.identity().stream().map(Object::toString).toList())));
+        List<String> f = new ArrayList<>(List.of(
+                "Status " + diff.refStatus() + " / " + diff.otherStatus(),
+                "Size " + diff.refSize() + " / " + diff.otherSize() + " (" + signed(diff.otherSize() - diff.refSize()) + ")",
+                "Body groups " + (cellA == null ? "—" : cellA.group()) + " / " + (cellB == null ? "—" : cellB.group()),
+                "Time " + ea.durationMillis() + " / " + eb.durationMillis() + " ms"));
+        if (diff.json()) f.addAll(List.of("JSON " + diff.count(ManualPairDiff.Change.CHANGED) + " changed",
+                diff.count(ManualPairDiff.Change.ADDED) + " added", diff.count(ManualPairDiff.Change.REMOVED) + " removed",
+                diff.count(ManualPairDiff.Change.SAME) + " same", diff.ignoredCount() + " ignored"
+                        + (diff.truncated() ? " (first " + ManualPairDiff.MAX_FIELDS + " fields)" : "")));
+        else f.add("Body not JSON or over 1 MiB: SHA-256 " + diff.refHash() + " / " + diff.otherHash()
+                + (diff.bodiesIdentical() ? " (identical bytes)" : " (different bytes); use Send pair to Comparer"));
+        setPills(facts, null, f.stream().map(text -> Map.entry(text, UiPalette.Tone.MUTED)).toList());
+        setPills(identity, "Request identity", d.identity().isEmpty()
+                ? List.of(Map.entry("no Authorization, session cookie or token parameter in either request", UiPalette.Tone.MUTED))
+                : d.identity().stream().map(fact -> Map.entry(fact.toString(), fact.state() == ManualRequestIdentity.State.IDENTICAL
+                        ? UiPalette.Tone.MUTED : UiPalette.Tone.WARN)).toList());
         fieldModel.set(diff.fields());
         headerModel.rows = diff.headers(); headerModel.fireTableDataChanged();
         seenModel.rows = d.seen().seen(); seenModel.fireTableDataChanged();
@@ -354,10 +365,27 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         fieldModel.fireTableStructureChanged(); headerModel.fireTableStructureChanged();
     }
 
+    private static JPanel pillRow() {
+        return new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(FlowLayout.LEFT, 4, 2));
+    }
+
+    /** Replaces {@code row}'s pills: an optional muted caption, then one pill per fact (text, tone). */
+    private static void setPills(JPanel row, String caption, List<Map.Entry<String, UiPalette.Tone>> pills) {
+        row.removeAll();
+        if (caption != null && !pills.isEmpty()) {
+            JLabel label = new JLabel(caption) {
+                @Override public Color getForeground() { return UiPalette.muted(); }
+            };
+            row.add(label);
+        }
+        for (var pill : pills) row.add(new StatusPill(pill.getKey(), pill.getValue()));
+        row.revalidate(); row.repaint();
+    }
+
     private void clearPair() {
         detail = null;
         pairTitle.setText("Select an actor's cell to compare it with the reference.");
-        facts.setText(""); identity.setText(""); seenHint.setText("");
+        setPills(facts, null, List.of()); setPills(identity, null, List.of()); seenHint.setText("");
         fieldModel.set(List.of());
         headerModel.rows = List.of(); headerModel.fireTableDataChanged();
         seenModel.rows = List.of(); seenModel.fireTableDataChanged();
