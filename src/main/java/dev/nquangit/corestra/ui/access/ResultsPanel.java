@@ -109,6 +109,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         table.getColumnModel().getColumn(VERDICT).setMaxWidth(120);
         table.getColumnModel().getColumn(2).setMaxWidth(90);
         table.getColumnModel().getColumn(4).setPreferredWidth(320);
+        table.setPreferredScrollableViewportSize(new java.awt.Dimension(640, 170));
         sorter = new TableRowSorter<>(tableModel);
         table.setRowSorter(sorter);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID));
@@ -149,8 +150,9 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         evidenceSplit.setResizeWeight(0.5);
         evidenceSplit.setBorder(BorderFactory.createEmptyBorder());
         JSplitPane lowerSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, evidenceSplit,
-                Section.of("Post-checks, flow steps and teardown", null, new JScrollPane(postChecks)));
+                Section.of("Post-checks, flow steps and teardown", null, scrolled(postChecks, 90)));
         lowerSplit.setResizeWeight(0.7);
+        evidenceSplit.setPreferredSize(new java.awt.Dimension(640, 260));
         lowerSplit.setBorder(BorderFactory.createEmptyBorder());
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, EmptyHint.wrap(table,
                 "No results yet. Run Matrix rows; double-click a result for its finding draft."), lowerSplit);
@@ -159,6 +161,12 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         add(bar, BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
         refreshUi();
+    }
+
+    private static JScrollPane scrolled(JTextArea area, int height) {
+        JScrollPane scroll = new JScrollPane(area);
+        scroll.setPreferredSize(new java.awt.Dimension(640, height));
+        return scroll;
     }
 
     static Tone tone(Object verdict) {

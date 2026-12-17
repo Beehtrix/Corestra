@@ -32,6 +32,9 @@ final class AccessDrawers {
     private AccessDrawers() {
     }
 
+    /** Client property: {@link #watchChanges} skips this subtree (it reloads itself; its edits land elsewhere). */
+    static final String NO_WATCH = "corestra.noDirtyWatch";
+
     /** A form part whose edits the change watcher cannot see (e.g. Burp's message editor). */
     interface DirtySource {
         boolean dirty();
@@ -127,6 +130,7 @@ final class AccessDrawers {
 
     /** Calls {@code changed} on the first user edit anywhere inside {@code root} (text, toggles, combos, tables, spinners). */
     static void watchChanges(Component root, Runnable changed) {
+        if (root instanceof javax.swing.JComponent component && component.getClientProperty(NO_WATCH) != null) return;
         if (root instanceof JTextComponent text && text.isEditable()) {
             text.getDocument().addDocumentListener(new DocumentListener() {
                 @Override public void insertUpdate(DocumentEvent e) { changed.run(); }

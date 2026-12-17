@@ -215,7 +215,8 @@ public final class GlobalRetryPanel extends JPanel {
         JPanel panel = new JPanel(new BorderLayout(0, 2));
         panel.add(profileActions.headerBar("Profiles"), BorderLayout.NORTH);
         panel.add(new JScrollPane(profileList), BorderLayout.CENTER);
-        JLabel order = new JLabel("First match wins · ⋯ to reorder");
+        JLabel order = new JLabel("First match wins");
+        order.setToolTipText("Reorder with ⋯ (Move up / Move down)");
         order.setForeground(UiPalette.muted());
         panel.add(order, BorderLayout.SOUTH);
         return panel;
@@ -248,7 +249,9 @@ public final class GlobalRetryPanel extends JPanel {
         coverage.span(scopeOnly);
         coverage.row("Host regex:", hostPattern);
         coverage.row("Path regex:", pathPattern);
-        coverage.row("Methods:", methods);
+        JLabel anyMethod = new JLabel("none selected = any");
+        anyMethod.setForeground(UiPalette.muted());
+        coverage.row("Methods:", inline(methods, anyMethod));
         Form limits = new Form();
         limits.row("Max retries:", inline(maxRetries, new JLabel("Max total wait (s):"), budget));
         limits.row("Base delay (ms):", inline(baseDelay, new JLabel("Max per wait (ms):"), maxDelay,
@@ -706,11 +709,6 @@ public final class GlobalRetryPanel extends JPanel {
         T item = list.remove(index);
         list.add(target, item);
         return target;
-    }
-
-    static List<String> splitList(String text) {
-        if (text == null || text.isBlank()) return List.of();
-        return Arrays.stream(text.split("[,\\s]+")).map(String::strip).filter(token -> !token.isEmpty()).toList();
     }
 
     /** Fields on one line (for example a value and its related limit). */

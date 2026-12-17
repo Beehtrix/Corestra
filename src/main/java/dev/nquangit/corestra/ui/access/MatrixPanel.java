@@ -1065,23 +1065,16 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     "Cross tenant", crossTenantExpected, "Cross branch", crossBranchExpected,
                     "Maker self", makerSelfExpected, "Checker approval", checkerApprovalExpected,
                     "Default review", defaultReviewExpected);
-            expected.setBorder(BorderFactory.createTitledBorder("Expected result"));
             JPanel keys = AccessUi.grid(4,
                     "Tenant key", tenantKey, "Branch key", branchKey,
                     "Maker role", makerRole, "Checker role", checkerRole,
                     "Admin role", adminRole);
-            keys.setBorder(BorderFactory.createTitledBorder("Keys and roles"));
             JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             filters.add(sameRoleOnly);
             filters.add(sameTenantOnly);
             filters.add(sameBranchOnly);
             filters.add(includeCrossTenant);
             filters.add(includeCrossBranch);
-
-            JPanel north = new JPanel(new BorderLayout(4, 4));
-            north.add(AccessUi.grid(1, "Strategy", strategy), BorderLayout.NORTH);
-            north.add(expected, BorderLayout.CENTER);
-            north.add(keys, BorderLayout.SOUTH);
 
             JPanel lists = new JPanel(new GridLayout(1, 3, 6, 6));
             lists.add(labeledList("Templates", templates));
@@ -1091,9 +1084,12 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             strategy.addActionListener(event -> updateStrategyDefaults());
             updateStrategyDefaults();
 
-            add(north, BorderLayout.NORTH);
-            add(lists, BorderLayout.CENTER);
-            add(filters, BorderLayout.SOUTH);
+            add(Section.stack(
+                    Section.of("Strategy", null, AccessUi.grid(1, "Strategy", strategy)),
+                    Section.of("Inputs", "Rows are generated for the selected templates, data profiles and actors.", lists),
+                    Section.of("Expected result", null, expected),
+                    Section.of("Keys and roles", null, keys),
+                    Section.of("Pairs", null, filters)), BorderLayout.CENTER);
         }
 
         MatrixGenerationRequest toRequest() {
@@ -1545,15 +1541,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 if (!event.getValueIsAdjusting()) bindAssertions();
             });
             RowActions actions = RowActions.on(table)
-                    .add("Add post-check", () -> {
-                        FormDialogs.commitEdits(table);
-                        model.addRow(new Object[]{
-                                "Post-check", true, templates.isEmpty() ? AccessUi.optionFor(templates, "") : templates.getFirst(),
-                                PostCheckAuthBinding.TARGET_ACTOR, authProfiles.getFirst(), dataProfiles.getFirst(),
-                                scenarios.getFirst(), ""});
-                        int row = model.getRowCount() - 1;
-                        table.setRowSelectionInterval(row, row);
-                    })
+                    .add("Add post-check", this::addPostCheck)
                     .remove(() -> {
                         FormDialogs.commitEdits(table);
                         int row = table.getSelectedRow();
@@ -1571,8 +1559,10 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     })
                     .install();
             assertions.addChangeListener(this::storeAssertions);
+            assertions.putClientProperty(AccessDrawers.NO_WATCH, Boolean.TRUE); // edits are written to the row above
             JComponent view = EmptyHint.wrap(table, "No post-checks. A post-check sends another request after the"
-                    + " target, e.g. to confirm a change really happened.");
+                    + " target, e.g. to confirm a change really happened.",
+                    EmptyHint.action("+ Add post-check", this::addPostCheck));
             view.setPreferredSize(new Dimension(640, 150));
             JPanel top = new JPanel(new BorderLayout());
             top.add(actions.headerBar("Post-check requests"), BorderLayout.NORTH);
@@ -1590,6 +1580,16 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
         int count() {
             return model.getRowCount();
+        }
+
+        private void addPostCheck() {
+            FormDialogs.commitEdits(table);
+            model.addRow(new Object[]{
+                    "Post-check", true, templates.isEmpty() ? AccessUi.optionFor(templates, "") : templates.getFirst(),
+                    PostCheckAuthBinding.TARGET_ACTOR, authProfiles.getFirst(), dataProfiles.getFirst(),
+                    scenarios.getFirst(), ""});
+            int row = model.getRowCount() - 1;
+            table.setRowSelectionInterval(row, row);
         }
 
         List<PostCheckRequest> postChecks() {

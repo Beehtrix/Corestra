@@ -69,12 +69,6 @@ class GlobalRetryPanelTest {
         assertEquals(2, repository.load().retry().profiles().get(0).rules().size());
     }
 
-    @Test
-    void splitsCommaOrSpaceSeparatedLists() {
-        assertEquals(List.of("GET", "HEAD"), GlobalRetryPanel.splitList("GET HEAD,"));
-        assertEquals(List.of(), GlobalRetryPanel.splitList("  "));
-    }
-
     /** Burp's look-and-feel renders HTML labels badly; UI text must be plain (see WrappedText). */
     @Test
     void uiSourcesDoNotUseHtmlLabels() throws IOException {

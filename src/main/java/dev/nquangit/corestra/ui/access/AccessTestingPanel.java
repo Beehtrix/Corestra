@@ -63,9 +63,8 @@ public final class AccessTestingPanel extends JPanel {
     private final JPanel content = new JPanel(cards);
     private final JLabel title = new JLabel("") {
         @Override
-        public Font getFont() {
-            Font font = super.getFont();
-            return font == null ? null : font.deriveFont(Font.BOLD, font.getSize2D() + 1f);
+        public Color getForeground() {
+            return UiPalette.muted();
         }
     };
     private final Timer lockTimer;
@@ -187,8 +186,7 @@ public final class AccessTestingPanel extends JPanel {
         AccessSteps.Step step = steps.getSelectedValue();
         if (step == null) return;
         cards.show(content, step.name());
-        title.setText(step.title);
-        title.setToolTipText((String) pages.get(step).getClientProperty("corestra.stepTooltip"));
+        title.setText((String) pages.get(step).getClientProperty("corestra.stepTooltip"));
         if (pages.get(step) instanceof AccessTabPanel accessTabPanel) accessTabPanel.refreshUi();
         refreshMeta();
     }
