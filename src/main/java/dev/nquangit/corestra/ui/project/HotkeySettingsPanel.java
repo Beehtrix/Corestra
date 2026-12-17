@@ -4,6 +4,7 @@ import dev.nquangit.corestra.actions.HotkeyAction;
 import dev.nquangit.corestra.actions.Hotkeys;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.TableHeaderBar;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.ui.component.WrappedText;
@@ -73,13 +74,17 @@ public final class HotkeySettingsPanel extends JPanel {
         table.getColumnModel().getColumn(SHORTCUT).setPreferredWidth(170);
         table.getColumnModel().getColumn(DEFAULT).setPreferredWidth(150);
         table.getColumnModel().getColumn(SHORTCUT).setCellEditor(new CaptureEditor());
-        RowActions.on(table)
+        TableHeaderBar header = RowActions.on(table)
                 .edit("Record shortcut…", () -> edit(table.getSelectedRow()))
                 .item("Type shortcut…", this::typeSelected)
                 .item("Reset to default", () -> set(table.getSelectedRow(), selected().defaultCombo()))
                 .remove("Disable", () -> set(table.getSelectedRow(), ""))
-                .install();
-        add(new JScrollPane(table), BorderLayout.CENTER);
+                .install()
+                .headerBar("Shortcuts");
+        JPanel tablePanel = new JPanel(new BorderLayout());
+        tablePanel.add(header, BorderLayout.NORTH);
+        tablePanel.add(new JScrollPane(table), BorderLayout.CENTER);
+        add(tablePanel, BorderLayout.CENTER);
 
         JButton save = StyledButton.primary("Save");
         save.addActionListener(event -> save());

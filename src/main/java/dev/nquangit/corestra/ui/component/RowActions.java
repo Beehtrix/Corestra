@@ -244,8 +244,8 @@ public final class RowActions {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
     }
 
-    /** Installs mouse and keyboard bindings on the component. */
-    public void install() {
+    /** Installs mouse and keyboard bindings on the component; returns this (e.g. for {@link #headerBar}). */
+    public RowActions install() {
         target.addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent event) { maybePopup(event); }
             @Override public void mouseReleased(MouseEvent event) { maybePopup(event); }
@@ -272,6 +272,22 @@ public final class RowActions {
             target.getInputMap(JComponent.WHEN_FOCUSED).put(COPY_VALUE_KEY, "corestra.rowCopyValue");
             target.getActionMap().put("corestra.rowCopyValue", editorAware(copyValue, null));
         }
+        return this;
+    }
+
+    /**
+     * A {@link TableHeaderBar} titled {@code title} for this table or list: "+" runs the first add action (a
+     * {@link MenuGroup#CREATE} item that needs no selection), "⋯" opens the same menu as a right-click.
+     */
+    public TableHeaderBar headerBar(String title) {
+        Item add = items.stream()
+                .filter(item -> !item.needsSelection() && !item.needsRows() && item.group() == MenuGroup.CREATE)
+                .findFirst().orElse(null);
+        Runnable runAdd = add == null ? null : () -> {
+            if (target.isEnabled()) add.action().run();
+        };
+        return new TableHeaderBar(title, add == null ? null : add.label(), runAdd,
+                () -> items.isEmpty() || !target.isEnabled() ? new JPopupMenu() : menu());
     }
 
     /** Builds the context menu as it would appear with the current selection. */
@@ -334,7 +350,7 @@ public final class RowActions {
 
     private void report(String feedback) {
         lastCopyFeedback = feedback;
-        Toast.show(target, feedback);
+        if (feedback.startsWith("Copied")) Toast.success(target, feedback); else Toast.show(target, feedback);
     }
 
     /** While a cell is being edited, the editor's own copy/cut wins so selected text can be copied. */
