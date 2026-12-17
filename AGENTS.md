@@ -218,6 +218,7 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   `.group(...)`; there is no `separator()` any more.
 - Rule clipboard/copy: `flow.rule.RuleClipboard` + `flow.rule.RuleCopy`, UI in `ui.flowise.RuleTransfer`. Read and
   write rule JSON only through `RuleClipboard` (never concatenate strings).
+- UI kit, drawers, palette, CollapsibleTabs and Watch console: see the UI conventions in `CLAUDE.md`.
 - Form dialogs go through `ui.component.FormDialogs.showForm`; inline-editable tables must commit
   on focus loss and on OK. Layouts must work in a ~1280x720 Burp window (`WrapLayout` toolbars,
   `StableSidebarSplitPane`, no large fixed preferred sizes).
