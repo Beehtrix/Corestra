@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -29,7 +30,7 @@ final class AccessTables {
      * commits an in-progress cell edit when focus moves elsewhere.
      */
     static JTable table(TableModel model, String emptyHint) {
-        JTable table = emptyHint == null || emptyHint.isBlank() ? new JTable(model) : EmptyHint.table(model, emptyHint);
+        JTable table = EnumLabels.install(emptyHint == null || emptyHint.isBlank() ? new JTable(model) : EmptyHint.table(model, emptyHint));
         table.setFillsViewportHeight(true);
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         return table;

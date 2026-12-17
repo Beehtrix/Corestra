@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.watch;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.message.requests.HttpRequest;
@@ -109,9 +110,9 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
             new RecordTableModel<>(WatchEditorModel.OBSERVATION_COLUMNS);
     private final RecordTableModel<WatchExpectation> expectationsModel =
             new RecordTableModel<>(WatchEditorModel.EXPECTATION_COLUMNS);
-    private final JTable variablesTable = EmptyHint.table(variablesModel, "Right-click to add a request variable");
-    private final JTable observationsTable = EmptyHint.table(observationsModel, "Right-click to add an observation");
-    private final JTable expectationsTable = EmptyHint.table(expectationsModel, "Right-click to add an expectation");
+    private final JTable variablesTable = EnumLabels.install(EmptyHint.table(variablesModel, "Right-click to add a request variable"));
+    private final JTable observationsTable = EnumLabels.install(EmptyHint.table(observationsModel, "Right-click to add an observation"));
+    private final JTable expectationsTable = EnumLabels.install(EmptyHint.table(expectationsModel, "Right-click to add an expectation"));
     private final JCheckBox headersBox = new JCheckBox("Response headers (X-Corestra-Watch*)");
     private final JCheckBox envelopeBox = new JCheckBox("JSON envelope {\"corestraWatch\":…,\"response\":…}");
     private final JCheckBox textBlockBox = new JCheckBox("Text block prepended to the body");
@@ -480,15 +481,15 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
 
     private void configureEnumEditors() {
         variablesTable.setDefaultEditor(ExtractRule.ExtractorType.class, new DefaultCellEditor(
-                new JComboBox<>(WatchEditorModel.VARIABLE_TYPES.toArray(ExtractRule.ExtractorType[]::new))));
+                EnumLabels.combo(WatchEditorModel.VARIABLE_TYPES.toArray(ExtractRule.ExtractorType[]::new))));
         variablesTable.setDefaultEditor(ExtractRule.RegexSource.class,
-                new DefaultCellEditor(new JComboBox<>(ExtractRule.RegexSource.values())));
+                new DefaultCellEditor(EnumLabels.combo(ExtractRule.RegexSource.values())));
         observationsTable.setDefaultEditor(WatchObservation.Source.class,
-                new DefaultCellEditor(new JComboBox<>(WatchObservation.Source.values())));
+                new DefaultCellEditor(EnumLabels.combo(WatchObservation.Source.values())));
         observationsTable.setDefaultEditor(WatchObservation.ValueType.class,
-                new DefaultCellEditor(new JComboBox<>(WatchObservation.ValueType.values())));
+                new DefaultCellEditor(EnumLabels.combo(WatchObservation.ValueType.values())));
         expectationsTable.setDefaultEditor(WatchExpectation.Type.class,
-                new DefaultCellEditor(new JComboBox<>(WatchExpectation.Type.values())));
+                new DefaultCellEditor(EnumLabels.combo(WatchExpectation.Type.values())));
     }
 
     // ── List / selection ────────────────────────────────────────────────────
@@ -934,7 +935,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus,
                                                        int row, int column) {
-            Component component = super.getTableCellRendererComponent(table, value, selected, focus, row, column);
+            Component component = super.getTableCellRendererComponent(table, EnumLabels.label(value), selected, focus, row, column);
             if (!selected && value instanceof WatchResult.Status status) {
                 component.setForeground(switch (status) {
                     case FAIL -> UiTheme.pick(new Color(180, 20, 20), new Color(255, 120, 120));

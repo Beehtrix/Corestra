@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.retry;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.flow.control.StepConditionOperator;
 import dev.nquangit.corestra.http.retry.RetryCondition;
 import dev.nquangit.corestra.http.retry.RetryConditionSource;
@@ -75,17 +76,17 @@ public final class GlobalRetryPanel extends JPanel {
 
     // Rules
     private final RuleTableModel ruleTableModel = new RuleTableModel();
-    private final JTable ruleTable = EmptyHint.table(ruleTableModel, "Right-click to add a rule");
+    private final JTable ruleTable = EnumLabels.install(EmptyHint.table(ruleTableModel, "Right-click to add a rule"));
 
     // Rule form
     private final JTextField ruleName = new JTextField(24);
     private final JCheckBox ruleEnabled = new JCheckBox("Rule enabled");
-    private final JComboBox<RetryRule.Action> ruleAction = new JComboBox<>(RetryRule.Action.values());
+    private final JComboBox<RetryRule.Action> ruleAction = EnumLabels.combo(RetryRule.Action.values());
     private final JTextField ruleDelay = new JTextField(8);
     private final JTextField ruleMaxRetries = new JTextField(4);
-    private final JComboBox<RetryRule.Highlight> ruleHighlight = new JComboBox<>(RetryRule.Highlight.values());
+    private final JComboBox<RetryRule.Highlight> ruleHighlight = EnumLabels.combo(RetryRule.Highlight.values());
     private final ConditionTableModel conditionModel = new ConditionTableModel();
-    private final JTable conditionTable = EmptyHint.table(conditionModel, "Right-click to add a condition");
+    private final JTable conditionTable = EnumLabels.install(EmptyHint.table(conditionModel, "Right-click to add a condition"));
     private final WrappedText expression = new WrappedText(" ", 640);
     private final JPanel ruleEditor = new JPanel(new BorderLayout(0, 6));
 
@@ -303,9 +304,9 @@ public final class GlobalRetryPanel extends JPanel {
         conditionTable.setRowHeight(Math.max(conditionTable.getRowHeight(), 22));
         conditionTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         conditionTable.getColumnModel().getColumn(ConditionTableModel.SOURCE)
-                .setCellEditor(new DefaultCellEditor(new JComboBox<>(RetryConditionSource.values())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(RetryConditionSource.values())));
         conditionTable.getColumnModel().getColumn(ConditionTableModel.OPERATOR)
-                .setCellEditor(new DefaultCellEditor(new JComboBox<>(StepConditionOperator.values())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(StepConditionOperator.values())));
         int[] widths = {40, 55, 170, 140, 130, 260, 45, 40};
         for (int i = 0; i < widths.length; i++) conditionTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         conditionModel.addTableModelListener(event -> refreshExpression());
@@ -778,8 +779,8 @@ public final class GlobalRetryPanel extends JPanel {
             return switch (column) {
                 case 0 -> rule.enabled();
                 case 1 -> rule.name();
-                case 2 -> rule.action().name();
-                case 3 -> rule.highlight() == RetryRule.Highlight.NONE ? "" : rule.highlight().name();
+                case 2 -> EnumLabels.label(rule.action());
+                case 3 -> rule.highlight() == RetryRule.Highlight.NONE ? "" : EnumLabels.label(rule.highlight());
                 default -> rule.expression().replace("\n", " ");
             };
         }

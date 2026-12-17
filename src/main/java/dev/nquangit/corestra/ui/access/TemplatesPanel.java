@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -81,7 +82,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
                 return columnIndex == 7 ? Boolean.class : Object.class;
             }
         };
-        table = new JTable(tableModel);
+        table = EnumLabels.install(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
         table.getSelectionModel().addListSelectionListener(event -> {
@@ -293,7 +294,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         if (template == null) {
             return;
         }
-        JComboBox<ExpectedResult> adminExpected = new JComboBox<>(ExpectedResult.values());
+        JComboBox<ExpectedResult> adminExpected = EnumLabels.combo(ExpectedResult.values());
         adminExpected.setSelectedItem(ExpectedResult.REVIEW);
         JPanel form = AccessUi.grid(1, "Template", new JLabel(template.name()), "Admin expected", adminExpected);
         form.setToolTipText("Creates disabled rows; no HTTP request is sent.");
@@ -433,7 +434,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     }
 
     private static final class ImportTemplatesOptionsPanel extends JPanel {
-        private final JComboBox<ImportFormat> format = new JComboBox<>(ImportFormat.values());
+        private final JComboBox<ImportFormat> format = EnumLabels.combo(ImportFormat.values());
         private final JTextField filePath = new JTextField(28);
         private final JTextField defaultScheme = new JTextField("https", 6);
         private final JTextField defaultHost = new JTextField("example.test", 16);
@@ -639,7 +640,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         private final JTextField path = new JTextField("/", 30);
         private final JTextArea headers = new JTextArea(8, 32);
         private final JTextArea body = new JTextArea(8, 32);
-        private final JComboBox<OperationType> operation = new JComboBox<>(OperationType.values());
+        private final JComboBox<OperationType> operation = EnumLabels.combo(OperationType.values());
         private final JCheckBox stateChanging = new JCheckBox("State changing");
         private final JCheckBox consumable = new JCheckBox("Consumable");
         private final JTextField description = new JTextField(20);

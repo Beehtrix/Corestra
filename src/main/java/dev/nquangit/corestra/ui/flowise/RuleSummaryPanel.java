@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -187,7 +188,7 @@ public final class RuleSummaryPanel extends JPanel {
     }
 
     private static JTable buildTable(DefaultTableModel model) {
-        JTable table = new JTable(model);
+        JTable table = EnumLabels.install(new JTable(model));
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.setFillsViewportHeight(true);
         table.getTableHeader().setReorderingAllowed(false);

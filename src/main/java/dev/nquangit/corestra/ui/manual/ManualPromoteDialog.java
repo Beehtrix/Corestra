@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
@@ -72,8 +73,8 @@ public final class ManualPromoteDialog {
             };
             for (Lane lane : current.lanes())
                 lanes.addRow(new Object[]{lane.name(), lane.authProfileId().isEmpty() ? "Excluded" : "Yes", lane.expected()});
-            JTable laneTable = new JTable(lanes);
-            laneTable.getColumnModel().getColumn(2).setCellEditor(new DefaultCellEditor(new JComboBox<>(ExpectedResult.values())));
+            JTable laneTable = EnumLabels.install(new JTable(lanes));
+            laneTable.getColumnModel().getColumn(2).setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExpectedResult.values())));
             laneTable.setPreferredScrollableViewportSize(new Dimension(560, Math.max(60, laneTable.getRowHeight() * (lanes.getRowCount() + 1))));
 
             DefaultTableModel vars = new DefaultTableModel(new Object[]{"Variable", "Missing for", "Source", "Value"}, 0) {

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -63,7 +64,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                 return columnIndex == 6 ? Boolean.class : Object.class;
             }
         };
-        this.table = new JTable(tableModel);
+        this.table = EnumLabels.install(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(7));
         table.setToolTipText("Flow targets are snapshots: later edits to the source flow do not update them"
@@ -212,7 +213,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         JTextField name = new JTextField(target.name(), 24);
         JComboBox<AccessUi.Option> step = AccessUi.combo(AccessUi.stepOptions(target.flowSnapshot()), null,
                 target.targetStepId());
-        JComboBox<FlowTargetRunMode> runMode = new JComboBox<>(FlowTargetRunMode.values());
+        JComboBox<FlowTargetRunMode> runMode = EnumLabels.combo(FlowTargetRunMode.values());
         runMode.setSelectedItem(target.runMode());
         JCheckBox enabled = new JCheckBox("Enabled", target.enabled());
         JPanel form = AccessUi.grid(2,
@@ -275,7 +276,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
     private void showMatrixDialog(AccessFlowTarget target) {
         JComboBox<AccessUi.Option> auth = AccessUi.combo(AccessUi.authProfileOptions(controller), null, "");
         JComboBox<AccessUi.Option> data = AccessUi.combo(AccessUi.dataProfileOptions(controller), "", "");
-        JComboBox<ExpectedResult> expected = new JComboBox<>(ExpectedResult.values());
+        JComboBox<ExpectedResult> expected = EnumLabels.combo(ExpectedResult.values());
         expected.setSelectedItem(ExpectedResult.REVIEW);
         JPanel form = AccessUi.grid(1, "Target auth", auth, "Data profile", data, "Expected", expected);
         if (!FormDialogs.showForm(this, form, "Add \"" + target.name() + "\" as Matrix Row")) {
@@ -397,8 +398,8 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         private final JComboBox<FlowOption> flow = new JComboBox<>();
         private final JComboBox<AccessUi.Option> auth;
         private final JComboBox<AccessUi.Option> data;
-        private final JComboBox<ExpectedResult> defaultExpected = new JComboBox<>(ExpectedResult.values());
-        private final JComboBox<FlowTargetRunMode> defaultRunMode = new JComboBox<>(FlowTargetRunMode.values());
+        private final JComboBox<ExpectedResult> defaultExpected = EnumLabels.combo(ExpectedResult.values());
+        private final JComboBox<FlowTargetRunMode> defaultRunMode = EnumLabels.combo(FlowTargetRunMode.values());
         private final DefaultTableModel model = new DefaultTableModel(COLUMNS, 0) {
             @Override
             public Class<?> getColumnClass(int columnIndex) {
@@ -410,7 +411,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                 return column == 0 || column == 4 || column == 5;
             }
         };
-        private final JTable table = new JTable(model);
+        private final JTable table = EnumLabels.install(new JTable(model));
 
         private FlowRowsFromFlowPanel(AccessUiController controller) {
             super(new BorderLayout(8, 8));
@@ -424,9 +425,9 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
             flow.addActionListener(event -> refreshSteps());
 
             table.getColumnModel().getColumn(4).setCellEditor(new javax.swing.DefaultCellEditor(
-                    new JComboBox<>(ExpectedResult.values())));
+                    EnumLabels.combo(ExpectedResult.values())));
             table.getColumnModel().getColumn(5).setCellEditor(new javax.swing.DefaultCellEditor(
-                    new JComboBox<>(FlowTargetRunMode.values())));
+                    EnumLabels.combo(FlowTargetRunMode.values())));
             table.getColumnModel().removeColumn(table.getColumnModel().getColumn(6));
 
             add(AccessUi.grid(2,

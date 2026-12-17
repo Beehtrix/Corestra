@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.session.SessionCriterionType;
 import dev.nquangit.corestra.session.SessionScopeMode;
@@ -15,7 +16,7 @@ import java.util.Map;
 /** Edits project-wide live-request session selection independently of individual profiles. */
 final class SessionSelectionSettingsDialog extends JDialog {
     private final SessionScopeTableModel model = new SessionScopeTableModel();
-    private final JTable table = new JTable(model);
+    private final JTable table = EnumLabels.install(new JTable(model));
     private final SessionScopeEditorPanel scopeEditor = new SessionScopeEditorPanel(model, table, this::mutate);
 
     static void open(Component parent, ProjectSettingsRepository repository) {
@@ -26,7 +27,7 @@ final class SessionSelectionSettingsDialog extends JDialog {
         super(SwingUtilities.getWindowAncestor(parent), "Send with session — project settings", ModalityType.APPLICATION_MODAL);
         SessionSelectionConfig current = repository.load().sessionSelection();
         JCheckBox enabled = new JCheckBox("Enable session selection for matching live requests", current.enabled());
-        JComboBox<SessionScopeMode> mode = new JComboBox<>(SessionScopeMode.values());
+        JComboBox<SessionScopeMode> mode = EnumLabels.combo(SessionScopeMode.values());
         mode.setSelectedItem(current.scope().mode());
         JTextField stripHeader = new JTextField(current.stripHeader(), 22);
         JSpinner timeout = new JSpinner(new SpinnerNumberModel(current.timeoutSeconds(), 1, 3600, 1));
@@ -37,7 +38,7 @@ final class SessionSelectionSettingsDialog extends JDialog {
             tools.put(name, box); toolOptions.add(box);
         }
         model.load(current.scope());
-        table.getColumnModel().getColumn(0).setCellEditor(new DefaultCellEditor(new JComboBox<>(SessionCriterionType.values())));
+        table.getColumnModel().getColumn(0).setCellEditor(new DefaultCellEditor(EnumLabels.combo(SessionCriterionType.values())));
         JPanel content = new JPanel(new BorderLayout(8, 10));
         content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         enabled.setToolTipText("Matching live requests ask which enabled, unexpired session to use. Cancel, timeout"

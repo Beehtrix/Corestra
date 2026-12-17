@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.manual.ManualWatchHook;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.watch.WatchResult;
@@ -79,7 +80,7 @@ public final class ManualWatchPanel extends JPanel {
     /** Adds one result (EDT). */
     void show(ManualWatchHook.Result result) {
         WatchResult watch = result.result();
-        if (watch.rows().isEmpty()) lines.add(new Line(result.laneKey(), "—", "", "", "", "", watch.status().name(), watch));
+        if (watch.rows().isEmpty()) lines.add(new Line(result.laneKey(), "—", "", "", "", "", EnumLabels.label(watch.status()), watch));
         for (WatchResult.Row row : watch.rows()) {
             lines.add(new Line(result.laneKey(), row.key(), raw(row.beforeRaw()), raw(row.afterRaw()), delta(row.delta()),
                     row.explanation(), verdict(row), watch));

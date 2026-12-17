@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -133,10 +134,10 @@ final class TemplateInsightsDialog extends JDialog {
                     insight.score(),
                     insight.level(),
                     insight.templateName(),
-                    insight.operation().metadata().operationType() + (insight.operationDiffers() ? " *" : ""),
+                    EnumLabels.label(insight.operation().metadata().operationType()) + (insight.operationDiffers() ? " *" : ""),
                     insight.identifiers().size() + (insight.literalIdentifiers().isEmpty() ? "" :
                             " (" + insight.literalIdentifiers().size() + " literal)"),
-                    insight.strategies().stream().map(r -> r.strategy().name()).collect(Collectors.joining(", ")),
+                    insight.strategies().stream().map(r -> EnumLabels.label(r.strategy())).collect(Collectors.joining(", ")),
                     ready + "/" + insight.strategies().size()});
         }
         if (selectRow >= 0) {

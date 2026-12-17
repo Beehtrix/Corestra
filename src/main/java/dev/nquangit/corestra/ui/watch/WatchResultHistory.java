@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.watch;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.watch.WatchResult;
 import dev.nquangit.corestra.watch.WatchSnapshot;
 
@@ -127,7 +128,7 @@ public final class WatchResultHistory {
         List<Object[]> rows = new ArrayList<>();
         for (WatchResult.Row row : result.rows()) {
             rows.add(new Object[]{row.key(), nullText(row.beforeRaw()), nullText(row.afterRaw()),
-                    delta(row.delta()), row.verdict().name(), row.explanation()});
+                    delta(row.delta()), EnumLabels.label(row.verdict()), row.explanation()});
         }
         return rows;
     }

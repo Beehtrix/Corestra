@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -51,7 +52,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                 return false;
             }
         };
-        table = new JTable(tableModel);
+        table = EnumLabels.install(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(5));
         RowActions.on(table).edit("Finding draft…", this::showFindingDraft).install();

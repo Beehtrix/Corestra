@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.UniqueLabels;
@@ -226,8 +227,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private final JComboBox<FlowOption> refreshFlow = new JComboBox<>();
         private final JComboBox<FlowOption> validateFlow = new JComboBox<>();
         private final JComboBox<FlowOption> keepAliveFlow = new JComboBox<>();
-        private final JComboBox<AuthFallbackPolicy> fallbackPolicy = new JComboBox<>(AuthFallbackPolicy.values());
-        private final JComboBox<AuthRetryPolicy> targetRetryPolicy = new JComboBox<>(AuthRetryPolicy.values());
+        private final JComboBox<AuthFallbackPolicy> fallbackPolicy = EnumLabels.combo(AuthFallbackPolicy.values());
+        private final JComboBox<AuthRetryPolicy> targetRetryPolicy = EnumLabels.combo(AuthRetryPolicy.values());
         private final JSpinner stateTtlSeconds = new JSpinner(new SpinnerNumberModel(
                 AuthProvider.DEFAULT_STATE_TTL_SECONDS, 0L, AuthProvider.MAX_STATE_TTL_SECONDS, 30L));
         private final JTextArea contractSummary = new JTextArea(5, 60);
@@ -656,7 +657,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             };
             table = AccessTables.table(model, "Right-click to add a rule, or use Generate from flow");
             table.getColumnModel().getColumn(1)
-                    .setCellEditor(new DefaultCellEditor(new JComboBox<>(new AuthInjectionLocation[]{
+                    .setCellEditor(new DefaultCellEditor(EnumLabels.combo(new AuthInjectionLocation[]{
                             AuthInjectionLocation.HEADER,
                             AuthInjectionLocation.COOKIE,
                             AuthInjectionLocation.QUERY,
@@ -673,7 +674,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 }
             });
             table.getColumnModel().getColumn(4)
-                    .setCellEditor(new DefaultCellEditor(new JComboBox<>(AuthInjectionMode.values())));
+                    .setCellEditor(new DefaultCellEditor(EnumLabels.combo(AuthInjectionMode.values())));
             table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
             RowActions.on(table)
                     .add("Add Bearer header", () -> addPreset(AuthInjectionLocation.HEADER,

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.AwsSigV4Form;
@@ -126,17 +127,17 @@ public final class SessionHandlerPanel extends JPanel {
     private final JList<SessionProfile> profileList = new JList<>(profileListModel);
     private final JTextField nameField = new JTextField();
     private final JCheckBox enabledCheck = new JCheckBox("Enabled");
-    private final JComboBox<AuthSourceMode> authSourceCombo = new JComboBox<>(AuthSourceMode.values());
+    private final JComboBox<AuthSourceMode> authSourceCombo = EnumLabels.combo(AuthSourceMode.values());
     private final JComboBox<AuthProfileOption> linkedAuthProfileCombo = new JComboBox<>();
     private final JComboBox<FlowOption> authFlowCombo = new JComboBox<>();
     private final JTextField ttlField = new JTextField();
-    private final JComboBox<AuthRetryPolicy> reloginPolicyCombo = new JComboBox<>(
+    private final JComboBox<AuthRetryPolicy> reloginPolicyCombo = EnumLabels.combo(
             new AuthRetryPolicy[]{AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, AuthRetryPolicy.NO_RETRY});
     private final AuthOutcomeRulesTable failureRulesTable = new AuthOutcomeRulesTable("Failure Rules", List.of(), false);
     private final LiveResendFields liveResendFields = new LiveResendFields(this::saveCurrentProfileAfterStoppingEditors);
     private final JPanel standaloneReloginSection = new JPanel(new BorderLayout(0, 6));
     private final JLabel linkedReloginHint = new JLabel("Re-login and live resend follow the linked Auth Provider (Failure Rules, Target retry, Live resend).");
-    private final JComboBox<SessionScopeMode> scopeModeCombo = new JComboBox<>(SessionScopeMode.values());
+    private final JComboBox<SessionScopeMode> scopeModeCombo = EnumLabels.combo(SessionScopeMode.values());
     private final JCheckBox schedulerEnabledCheck = new JCheckBox("Scheduled re-auth");
     private final JTextField schedulerIntervalField = new JTextField();
     private final JCheckBox schedulerStartupCheck = new JCheckBox("Run at startup");
@@ -152,11 +153,11 @@ public final class SessionHandlerPanel extends JPanel {
     private StateSnapshot stateSnapshot = new StateSnapshot(List.of(), 0L, 0L);
     private StateSnapshot undoSnapshot;
     private String undoProfileId = "";
-    private final JTable criteriaTable = new JTable(criteriaModel);
+    private final JTable criteriaTable = EnumLabels.install(new JTable(criteriaModel));
     private final SessionScopeEditorPanel scopeEditor = new SessionScopeEditorPanel(
             criteriaModel, criteriaTable, this::changeScopeRows);
-    private final JTable injectionTable = new JTable(injectionModel);
-    private final JTable extractionTable = new JTable(extractionModel);
+    private final JTable injectionTable = EnumLabels.install(new JTable(injectionModel));
+    private final JTable extractionTable = EnumLabels.install(new JTable(extractionModel));
     private final JTable stateTable = new JTable(stateModel);
     private final JTabbedPane editorTabs = new JTabbedPane();
     private final JComboBox<BindChoice> bindCombo = new JComboBox<>();
@@ -213,11 +214,11 @@ public final class SessionHandlerPanel extends JPanel {
 
     private void installTableEditors() {
         criteriaTable.getColumnModel().getColumn(0)
-                .setCellEditor(new DefaultCellEditor(new JComboBox<>(SessionCriterionType.values())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(SessionCriterionType.values())));
         injectionTable.getColumnModel().getColumn(1)
-                .setCellEditor(new DefaultCellEditor(new JComboBox<>(InjectRule.Target.values())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(InjectRule.Target.values())));
         injectionTable.getColumnModel().getColumn(4)
-                .setCellEditor(new DefaultCellEditor(new JComboBox<>(InjectRule.WriteStrategy.values())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(InjectRule.WriteStrategy.values())));
         injectionTable.getColumnModel().getColumn(INJECTION_VALUE_COLUMN)
                 .setCellEditor(new SessionVariableTemplateCellEditor(
                         injectionModel,
@@ -227,11 +228,11 @@ public final class SessionHandlerPanel extends JPanel {
         injectionTable.getColumnModel().getColumn(INJECTION_VALUE_COLUMN)
                 .setCellRenderer(new InjectionValueCellRenderer());
         extractionTable.getColumnModel().getColumn(1)
-                .setCellEditor(new DefaultCellEditor(new JComboBox<>(ExtractRule.SourceSide.values())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExtractRule.SourceSide.values())));
         extractionTable.getColumnModel().getColumn(2)
-                .setCellEditor(new DefaultCellEditor(new JComboBox<>(ExtractRule.ExtractorType.selectableValues())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExtractRule.ExtractorType.selectableValues())));
         extractionTable.getColumnModel().getColumn(4)
-                .setCellEditor(new DefaultCellEditor(new JComboBox<>(ExtractRule.RegexSource.values())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExtractRule.RegexSource.values())));
         ConditionalCells.install(injectionTable, 2, row -> injectionCellUsed(injectionModel, row, 2), null,
                 row -> switch (enumValue(InjectRule.Target.class, cellText(injectionModel, row, 1), InjectRule.Target.REQUEST_HEADER)) {
                     case REQUEST_HEADER -> "Header name";

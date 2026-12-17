@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.project;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceDocument;
@@ -97,7 +98,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             "Copy requests sent by Flowise and Manual Testing runs to Burp Organizer");
     private final JTextField proxyHostField = new JTextField();
     private final JTextField proxyPortField = new JTextField();
-    private final JComboBox<ExportMode> accessExportModeCombo = new JComboBox<>(
+    private final JComboBox<ExportMode> accessExportModeCombo = EnumLabels.combo(
             new ExportMode[]{ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS});
     private boolean refreshingSettingsControls;
     private List<FlowDefinition> countedFlows;
