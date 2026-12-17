@@ -23,6 +23,7 @@ import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EnabledToggle;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.LiveTrafficPanel;
 import dev.nquangit.corestra.ui.component.MenuGroup;
@@ -106,6 +107,9 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 .remove("Delete", whenEditable(() -> selectedProvider().ifPresent(this::deleteProvider)))
                 .clearAll("auth providers", whenEditable(this::deleteAllProviders))
                 .install();
+        EnabledToggle.install(table, 1, "Auth Provider", () -> editingEnabled, AuthenticationPanel.LOCKED,
+                modelRow -> controller.authProvider((String) tableModel.getValueAt(modelRow, ID_COLUMN)).map(this::toggleRow),
+                this::refresh);
         add(actions.headerBar("Auth Providers"), BorderLayout.NORTH);
         add(EmptyHint.wrap(table, "No auth providers yet. A provider holds the shared login, refresh and injection.",
                 EmptyHint.action("+ Add provider", whenEditable(() -> openEditor(null))),
@@ -121,6 +125,23 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 Toast.show(table, AuthenticationPanel.LOCKED);
             }
         };
+    }
+
+    private EnabledToggle.Row toggleRow(AuthProvider provider) {
+        return EnabledToggle.row(provider.name(), provider.enabled(), () -> disableConsequences(controller, provider.id()),
+                enabled -> saveEnabled(controller, provider, enabled));
+    }
+
+    static List<String> disableConsequences(AccessUiController controller, String providerId) {
+        return DisableConsequences.provider(providerId, controller.authProfiles(), controller::linkedSessionNames);
+    }
+
+    /** Saves {@code provider} with only Enabled changed; enabling is refused while its Flow Contract has errors (as the drawer). */
+    static AuthProvider saveEnabled(AccessUiController controller, AuthProvider provider, boolean enabled) {
+        if (enabled && new AuthProviderFlowAnalyzer().analyze(provider, controller.flows()).hasErrors()) {
+            throw new IllegalStateException("its Flow Contract has blocking errors (open it, see Contract)");
+        }
+        return controller.saveAuthProvider(provider.id(), AuthProviderFormModel.from(provider).withEnabled(enabled));
     }
 
     private void openEditor(AuthProvider existing) {
@@ -185,6 +206,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             }
         }, form::setLocked);
         form.testLogin(controller, savedId, () -> drawer[0].saveIfChanged(form.header()));
+        EnabledToggle.confirmUntick(form.enabled, () -> savedId[0].isEmpty() || !stored[0].enabled() ? null
+                : EnabledToggle.disableMessage("Auth Provider", stored[0].name(), disableConsequences(controller, savedId[0])));
         Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Provider" : existing.name())
                 .header(form.header(), drawer[0].statePill())
                 .sections(form.sections())
@@ -326,8 +349,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     static final class AuthProviderFormPanel extends JPanel {
         private final JTextField name = new JTextField(28);
         private final JTextField description = new JTextField(28);
-        private final JCheckBox enabled = new JCheckBox("Enabled", true);
-        private final JCheckBox enabledInGeneral = new JCheckBox("Enabled");
+        final JCheckBox enabled = new JCheckBox("Enabled", true);
         private final JComboBox<FlowOption> loginFlow = new JComboBox<>();
         private final JComboBox<FlowOption> refreshFlow = new JComboBox<>();
         private final JComboBox<FlowOption> validateFlow = new JComboBox<>();
@@ -390,7 +412,6 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             populateFlowChoices(this.flows, initial.loginFlowId(), initial.refreshFlowId(), initial.validateFlowId());
             addFlowChoices(keepAliveFlow, this.flows, initial.keepAlive().flowId());
             keepAliveFlowAgain = new JComboBox<>(keepAliveFlow.getModel());
-            enabledInGeneral.setModel(enabled.getModel());
             name.setText(initial.name());
             description.setText(initial.description());
             enabled.setSelected(initial.enabled());
@@ -581,7 +602,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             stateTtlSeconds.setPreferredSize(new java.awt.Dimension(110, stateTtlSeconds.getPreferredSize().height));
 
             JComponent general = page(Section.stack(Section.of("General", null,
-                    RecordDrawer.form("Name", name, "", enabledInGeneral, "Description", description))), null);
+                    RecordDrawer.form("Name", name, "Description", description))), null);
             JComponent flowsPage = page(Section.stack(Section.of("Flows", "Flows come from Flowise. Only the login flow is required.",
                             RecordDrawer.form("Login flow", loginFlow, "Refresh flow", refreshFlow,
                                     "Validate flow", validateFlow, "Keep-alive flow", keepAliveFlow,

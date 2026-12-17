@@ -320,7 +320,8 @@ public final class RowActions {
         if (!(target instanceof JTable table)) return false;
         int row = table.rowAtPoint(point);
         int column = table.columnAtPoint(point);
-        return row >= 0 && column >= 0 && table.isCellEditable(row, column);
+        return row >= 0 && column >= 0 && (table.isCellEditable(row, column)
+                || Integer.valueOf(table.convertColumnIndexToModel(column)).equals(table.getClientProperty(EnabledToggle.COLUMN_KEY)));
     }
 
     private void copySelection(IntFunction<Copied> rowCopy, boolean value) {

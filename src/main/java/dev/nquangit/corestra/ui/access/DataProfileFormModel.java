@@ -28,6 +28,10 @@ final class DataProfileFormModel {
                 profile.values());
     }
 
+    DataProfileFormModel withEnabled(boolean value) {
+        return new DataProfileFormModel(name, ownerAuthProfileId, value, values);
+    }
+
     DataProfile toDataProfile(String id) {
         return new DataProfile(id, name, ownerAuthProfileId, values, enabled);
     }

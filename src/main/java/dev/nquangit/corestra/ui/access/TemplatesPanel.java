@@ -20,6 +20,7 @@ import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.CollapsibleTabs;
 import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EnabledToggle;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
@@ -136,6 +137,13 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         insights.setToolTipText("Rank templates by access-control risk, infer operation types,"
                 + " parameterize object ids and see which matrix strategies are ready");
         insights.addActionListener(event -> TemplateInsightsDialog.open(this, controller, this::refresh));
+        EnabledToggle.install(table, 7, "template", () -> true, "",
+                modelRow -> controller.templates().stream()
+                        .filter(template -> template.id().equals(tableModel.getValueAt(modelRow, ID_COLUMN))).findFirst()
+                        .map(template -> EnabledToggle.row(template.name(), template.enabled(),
+                                () -> DisableConsequences.template(template.id(), controller.testCases()),
+                                enabled -> controller.setTemplatesEnabled(List.of(template.id()), enabled))),
+                this::refresh);
         add(actions.headerBar("Request templates").addTrailing(insights).addTrailing(importTemplates), BorderLayout.NORTH);
         CollapsibleTabs content = new CollapsibleTabs(EmptyHint.wrap(table, "No templates. A template is a request"
                         + " with {{data.*}} / {{auth.*}} placeholders.",
