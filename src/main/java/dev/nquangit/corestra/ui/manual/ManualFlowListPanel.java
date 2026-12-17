@@ -53,17 +53,13 @@ final class ManualFlowListPanel extends JPanel {
     ManualFlowListPanel(Actions actions, Function<String, List<ManualRunProgress.State>> lastRun) {
         super(new BorderLayout());
         this.actions = actions; this.lastRun = lastRun;
-        JPanel header = new JPanel(new BorderLayout(4, 0));
-        header.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 3));
-        JLabel title = new JLabel("Flows"); title.setFont(title.getFont().deriveFont(Font.BOLD));
-        header.add(title, BorderLayout.WEST);
         filter.putClientProperty("JTextField.placeholderText", "Filter flows…");
         filter.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { applyFilter(); }
             @Override public void removeUpdate(DocumentEvent e) { applyFilter(); }
             @Override public void changedUpdate(DocumentEvent e) { applyFilter(); }
         });
-        JPanel north = new JPanel(new BorderLayout(0, 2)); north.add(header, BorderLayout.NORTH); north.add(filter, BorderLayout.SOUTH);
+        JPanel north = new JPanel(new BorderLayout(0, 2)); north.add(filter, BorderLayout.SOUTH);
         north.setBorder(BorderFactory.createEmptyBorder(0, 0, 3, 0));
 
         table.setRowSorter(sorter);
@@ -105,7 +101,7 @@ final class ManualFlowListPanel extends JPanel {
         DefaultTableCellRenderer steps = new DefaultTableCellRenderer() {
             @Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int column) {
                 super.getTableCellRendererComponent(t, value, selected, focus, row, column);
-                if (!selected) setForeground(UiTheme.pick(new Color(0x7A7A7A), new Color(0x9AA3AD)));
+                if (!selected) setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
                 setToolTipText(value + " request(s)");
                 return this;
             }
@@ -126,13 +122,15 @@ final class ManualFlowListPanel extends JPanel {
                 .add("New flow…", () -> { if (editable) actions.newFlow(); })
                 .add("Copy from Flowise…", () -> { if (editable) actions.copyFromFlowise(); })
                 .remove("Delete", () -> ifSelected(actions::delete));
-        rowActions.install();
+        north.add(rowActions.install().headerBar("Flows"), BorderLayout.NORTH);
         // TransferHandler, not a mouse listener: a press must keep selecting (and opening) the flow.
         if (!GraphicsEnvironment.isHeadless()) table.setDragEnabled(true); // throws HeadlessException in headless tests
         table.setDropMode(DropMode.INSERT_ROWS);
         table.setTransferHandler(new ReorderHandler());
         add(north, BorderLayout.NORTH);
-        add(EmptyHint.wrap(table, "No manual flows. Right-click to create or copy from Flowise."), BorderLayout.CENTER);
+        add(EmptyHint.wrap(table, "No manual flows yet.",
+                EmptyHint.action("+ New flow", () -> { if (editable) actions.newFlow(); }),
+                EmptyHint.action("Copy from Flowise…", () -> { if (editable) actions.copyFromFlowise(); })), BorderLayout.CENTER);
     }
 
     /** Rebuilds the rows, keeps the filter, and selects {@code activeFlowId} without reporting a selection. */

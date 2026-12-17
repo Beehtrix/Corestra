@@ -122,9 +122,12 @@ final class SessionScopeEditorPanel extends JPanel {
         summary.setOpaque(false);
         summary.setFont(UIManager.getFont("Label.font"));
         JScrollPane summaryScroll = new JScrollPane(summary);
-        summaryScroll.setBorder(BorderFactory.createTitledBorder("Preview"));
+        summaryScroll.setBorder(BorderFactory.createEmptyBorder());
         summaryScroll.setToolTipText("Effective scope as saved. Check it before enabling the profile.");
-        add(summaryScroll, BorderLayout.SOUTH);
+        JPanel preview = new JPanel(new BorderLayout(0, 2));
+        preview.add(dev.nquangit.corestra.ui.component.Section.header("Preview", null), BorderLayout.NORTH);
+        preview.add(summaryScroll, BorderLayout.CENTER);
+        add(preview, BorderLayout.SOUTH);
         refresh();
     }
 
@@ -296,7 +299,7 @@ final class SessionScopeEditorPanel extends JPanel {
             return;
         }
         JPanel form = new JPanel(new BorderLayout(6, 0));
-        form.add(new JLabel("Move to:"), BorderLayout.WEST);
+        form.add(new JLabel("Move to"), BorderLayout.WEST);
         form.add(destination, BorderLayout.CENTER);
         if (!FormDialogs.showForm(this, form, "Move condition")) return;
         String target = (String) destination.getSelectedItem();

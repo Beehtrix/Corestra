@@ -124,7 +124,7 @@ public final class ManualSwapDialog extends JPanel {
     private final JPanel requestArea = new JPanel(new BorderLayout());
     /** Request area + help, moved into the holder of the Request or Body tab when it is shown. */
     private final JPanel requestPanel = new JPanel(new BorderLayout(0, 6));
-    private final WrappedText requestHelp = new WrappedText(REQUEST_HELP, 860);
+    private final Help requestHelp = new Help(REQUEST_HELP);
     private final JPanel requestHolder = new JPanel(new BorderLayout()), bodyHolder = new JPanel(new BorderLayout());
     private final View view;
     private final Map<String, Side> sides = new LinkedHashMap<>();
@@ -177,10 +177,10 @@ public final class ManualSwapDialog extends JPanel {
         scroll.setPreferredSize(new Dimension(lanes.size() > 1 ? 900 : 640, 360));
         JPanel center = new JPanel(new BorderLayout(0, 6));
         center.add(scroll, BorderLayout.CENTER);
-        center.add(new WrappedText(lanes.size() > 1
+        center.add(new Help(lanes.size() > 1
                 ? "Values are sent exactly as shown. Edited or swapped cells are highlighted. Swap sessions exchanges the session"
                 + " (Session Profile and its cookies/headers) of the two actors for the rest of this run; variables stay with their actor."
-                : "Values are sent exactly as shown. Edit a value to change what the next step sends.", 860), BorderLayout.SOUTH);
+                : "Values are sent exactly as shown. Edit a value to change what the next step sends."), BorderLayout.SOUTH);
         if (renderer == null) add(center, BorderLayout.CENTER);
         else {
             tabs.addTab("Variables", center);
@@ -330,7 +330,7 @@ public final class ManualSwapDialog extends JPanel {
         sides.values().forEach(side -> side.showBody(tab == BODY_TAB));
         if (tab != REQUEST_TAB && tab != BODY_TAB) return;
         (tab == BODY_TAB ? bodyHolder : requestHolder).add(requestPanel, BorderLayout.CENTER);
-        requestHelp.setText(tab == BODY_TAB ? BODY_HELP : REQUEST_HELP);
+        requestHelp.setFull(tab == BODY_TAB ? BODY_HELP : REQUEST_HELP);
         String a = left(), b = right();
         Side first = side(a);
         requestArea.removeAll();
@@ -514,12 +514,46 @@ public final class ManualSwapDialog extends JPanel {
     }
 
     private JButton op(String text, String tip, Runnable action, String a, String b) {
-        JButton button = new JButton(text);
-        button.setToolTipText(tip);
-        button.setMargin(new Insets(1, 6, 1, 6));
+        JButton button = StyledButton.icon(text, tip); // 24x24 hit area
         button.setEnabled(!a.equals(b));
         button.addActionListener(e -> { action.run(); refresh(); });
         return button;
+    }
+
+    /** One-line help (its first sentence) with a "?" toggle that shows the rest. */
+    static final class Help extends JPanel {
+        private final WrappedText text = new WrappedText("", 860) {
+            @Override public Color getForeground() { return dev.nquangit.corestra.ui.component.UiPalette.muted(); }
+        };
+        private final JButton toggle = StyledButton.icon("?", "Show more help");
+        private String full = "";
+        private boolean open;
+
+        Help(String full) {
+            super(new BorderLayout(6, 0));
+            add(text, BorderLayout.CENTER);
+            JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+            east.add(toggle);
+            add(east, BorderLayout.EAST);
+            toggle.addActionListener(e -> { open = !open; update(); });
+            setFull(full);
+        }
+
+        void setFull(String full) { this.full = full; update(); }
+
+        /** Up to and including the first ". " (the whole text when it has a single sentence). */
+        static String firstSentence(String text) {
+            int end = text.indexOf(". ");
+            return end < 0 ? text : text.substring(0, end + 1);
+        }
+
+        private void update() {
+            String first = firstSentence(full);
+            toggle.setVisible(!first.equals(full));
+            toggle.setToolTipText(open ? "Show less" : "Show more help");
+            text.setText(open ? full : first);
+            revalidate(); repaint();
+        }
     }
 
     /** Row grid that follows the viewport width, so long values wrap instead of scrolling sideways. */

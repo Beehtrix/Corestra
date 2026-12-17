@@ -130,23 +130,11 @@ class AccessUiControllerTest {
     }
 
     @Test
-    void authProfileFormUsesBoundedTabbedValueSections() throws Exception {
-        Class<?> formClass = Class.forName(
-                "dev.nquangit.corestra.ui.access.AuthProfilesPanel$AuthProfileFormPanel");
-        Constructor<?> constructor = formClass.getDeclaredConstructor(List.class, AuthProfileFormModel.class);
-        constructor.setAccessible(true);
-        JPanel form = (JPanel) constructor.newInstance(List.of(AuthProviderOption.manual()), null);
-
-        assertEquals(760, form.getPreferredSize().width);
-        assertEquals(460, form.getPreferredSize().height);
-
-        JTabbedPane tabs = findTabbedPane(form);
-        assertEquals(5, tabs.getTabCount());
-        assertEquals("Credentials", tabs.getTitleAt(0));
-        assertEquals("TOTP", tabs.getTitleAt(1));
-        assertEquals("Auth Variables", tabs.getTitleAt(2));
-        assertEquals("Headers", tabs.getTitleAt(3));
-        assertEquals("Cookies", tabs.getTitleAt(4));
+    void authProfileFormUsesDrawerSections() throws Exception {
+        var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(AuthProviderOption.manual()), null);
+        assertEquals(List.of("General", "Credentials", "TOTP", "Auth variables", "Headers", "Cookies"),
+                form.sections().stream().map(dev.nquangit.corestra.ui.component.Drawer.Section::name).toList());
+        assertEquals("New Auth Profile", form.toModel().name());
     }
 
     @Test
@@ -158,11 +146,10 @@ class AccessUiControllerTest {
         JTabbedPane authenticationTabs = findTabbedPane(authentication);
         assertEquals(List.of("Auth Providers", "Auth Profiles"), tabTitles(authenticationTabs));
 
-        JTabbedPane accessTabs = findTabbedPane(accessTesting);
         assertEquals(List.of(
-                        "Data Profiles", "Templates", "Flow Targets", "Evaluation Profiles",
+                        "Data Profiles", "Templates", "Flow Targets", "Evaluation",
                         "Matrix", "Results", "Guide"),
-                tabTitles(accessTabs));
+                accessTesting.stepTitles());
 
         AtomicBoolean navigated = new AtomicBoolean();
         accessTesting.setAuthenticationNavigator(() -> navigated.set(true));
@@ -216,12 +203,14 @@ class AccessUiControllerTest {
         assertTrue(form.getPreferredSize().width <= 1100, "form must fit a 1280x720 Burp window");
         assertTrue(form.getPreferredSize().height <= 560, "form must fit a 1280x720 Burp window");
 
-        JTabbedPane tabs = findTabbedPane(form);
-        assertEquals(4, tabs.getTabCount());
-        assertEquals("Target", tabs.getTitleAt(0));
-        assertEquals("Setup", tabs.getTitleAt(1));
-        assertEquals("Post-checks", tabs.getTitleAt(2));
-        assertEquals("Teardown", tabs.getTitleAt(3));
+        Method sections = formClass.getDeclaredMethod("sections");
+        sections.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        List<dev.nquangit.corestra.ui.component.Drawer.Section> pages =
+                (List<dev.nquangit.corestra.ui.component.Drawer.Section>) sections.invoke(form);
+        assertEquals(List.of("Target", "Setup", "Post-checks", "Teardown"),
+                pages.stream().map(dev.nquangit.corestra.ui.component.Drawer.Section::name).toList());
+        assertEquals(form, pages.getFirst().component(), "the form itself is the Target page");
 
         Method toModel = formClass.getDeclaredMethod("toModel");
         toModel.setAccessible(true);

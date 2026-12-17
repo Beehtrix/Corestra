@@ -67,6 +67,9 @@ public final class OverlayHost extends JLayeredPane {
         add(content, DEFAULT_LAYER);
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "corestra.overlay.close");
+        // Also when focus left the host (e.g. a clicked link was rebuilt away): only while the drawer is on screen.
+        getInputMap(WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "corestra.overlay.closeShown");
         getActionMap().put("corestra.overlay.close", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -77,6 +80,18 @@ public final class OverlayHost extends JLayeredPane {
             @Override
             public boolean isEnabled() {
                 return drawerShown();
+            }
+        });
+        getActionMap().put("corestra.overlay.closeShown", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                closeDrawer();
+            }
+
+            /** Window-wide: only while the drawer is really on screen (never steals Esc from other Burp tabs). */
+            @Override
+            public boolean isEnabled() {
+                return drawerShown() && isShowing();
             }
         });
     }

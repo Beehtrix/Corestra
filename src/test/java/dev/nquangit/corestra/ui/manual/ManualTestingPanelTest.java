@@ -242,7 +242,7 @@ class ManualTestingPanelTest {
         SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);vars.addRow(new String[]{"a","1"});
             selectLane(1);vars.addRow(new String[]{"b","2"});selectLane(0);
             panel.optionsForm=form->{((JCheckBox)findNamed(form,"manualOptionKeep")).setSelected(true);
-                ((JTextField)findNamed(form,"manualOptionOrigins")).setText("https://other.test");return true;};
+                ((dev.nquangit.corestra.ui.component.ChipField)findNamed(form,"manualOptionOrigins")).setValues(List.of("https://other.test"));return true;};
             panel.showOptions();
             assertTrue(field("keepVariables",JCheckBox.class).isSelected());assertEquals("https://other.test",field("origins",JTextField.class).getText());
             assertEquals(Map.of("a","1"),table());selectLane(1);assertEquals(Map.of("b","2"),table());});
@@ -269,7 +269,7 @@ class ManualTestingPanelTest {
             // OK with a new tool and origins: applied together, runtime reset once (Keep variables off → cleared).
             panel.optionsForm=form->{shown.incrementAndGet();((JCheckBox)findNamed(form,"manualOptionKeep")).setSelected(false);
                 ((JComboBox<?>)findNamed(form,"manualOptionTool")).setSelectedItem("PROXY");
-                ((JTextField)findNamed(form,"manualOptionOrigins")).setText(" https://sso.test ");return true;};
+                ((dev.nquangit.corestra.ui.component.ChipField)findNamed(form,"manualOptionOrigins")).setValues(List.of(" https://sso.test "));return true;};
             panel.showOptions();
             assertEquals("PROXY",field("tool",JComboBox.class).getSelectedItem());assertEquals("https://sso.test",field("origins",JTextField.class).getText());
             assertEquals(Map.of(),table());assertEquals(3,shown.get());assertEquals(0,sends.get());});

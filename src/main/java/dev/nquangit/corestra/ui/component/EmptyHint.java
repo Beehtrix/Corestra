@@ -19,8 +19,6 @@ import java.awt.Color;
 import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
@@ -36,6 +34,9 @@ import java.util.function.BooleanSupplier;
 public final class EmptyHint {
     /** Most buttons an empty state shows. */
     public static final int MAX_ACTIONS = 3;
+
+    /** Client property set on tables/lists whose own painted hint is replaced by an action empty state. */
+    private static final String SUPPRESSED = "corestra.emptyHint.suppressed";
 
     private EmptyHint() {
     }
@@ -54,7 +55,7 @@ public final class EmptyHint {
             @Override
             protected void paintComponent(Graphics graphics) {
                 super.paintComponent(graphics);
-                if (getRowCount() == 0) paintHint(this, graphics, hint);
+                if (getRowCount() == 0 && getClientProperty(SUPPRESSED) == null) paintHint(this, graphics, hint);
             }
         };
     }
@@ -65,7 +66,7 @@ public final class EmptyHint {
             @Override
             protected void paintComponent(Graphics graphics) {
                 super.paintComponent(graphics);
-                if (getModel().getSize() == 0) paintHint(this, graphics, hint);
+                if (getModel().getSize() == 0 && getClientProperty(SUPPRESSED) == null) paintHint(this, graphics, hint);
             }
         };
     }
@@ -99,7 +100,9 @@ public final class EmptyHint {
     public static JComponent wrap(JTable table, String hint, Action... actions) {
         if (actions.length == 0) return wrap(table, hint);
         table.setFillsViewportHeight(true);
-        JLayer<JScrollPane> layer = withActions(new JScrollPane(table), () -> table.getRowCount() == 0, hint, actions);
+        table.putClientProperty(SUPPRESSED, Boolean.TRUE);
+        JLayer<JScrollPane> layer = withActions(new JScrollPane(table), () -> table.getRowCount() == 0, hint, actions,
+                () -> table.getTableHeader() == null ? 0 : table.getTableHeader().getPreferredSize().height);
         TableModelListener update = event -> refresh(layer, table.getRowCount() == 0);
         table.getModel().addTableModelListener(update);
         table.addPropertyChangeListener("model", event -> {
@@ -112,7 +115,8 @@ public final class EmptyHint {
 
     /** Like {@link #wrap(JTable, String, Action...)} for a list. */
     public static JComponent wrap(JList<?> list, String hint, Action... actions) {
-        JLayer<JScrollPane> layer = withActions(new JScrollPane(list), () -> list.getModel().getSize() == 0, hint, actions);
+        list.putClientProperty(SUPPRESSED, Boolean.TRUE);
+        JLayer<JScrollPane> layer = withActions(new JScrollPane(list), () -> list.getModel().getSize() == 0, hint, actions, () -> 0);
         ListDataListener update = new ListDataListener() {
             @Override public void intervalAdded(ListDataEvent e) { refresh(layer, list.getModel().getSize() == 0); }
             @Override public void intervalRemoved(ListDataEvent e) { refresh(layer, list.getModel().getSize() == 0); }
@@ -127,14 +131,15 @@ public final class EmptyHint {
         return layer;
     }
 
-    private static JLayer<JScrollPane> withActions(JScrollPane scroll, BooleanSupplier empty, String hint, Action[] actions) {
+    private static JLayer<JScrollPane> withActions(JScrollPane scroll, BooleanSupplier empty, String hint, Action[] actions,
+                                                   java.util.function.IntSupplier headerHeight) {
         if (actions.length > MAX_ACTIONS) throw new IllegalArgumentException("At most " + MAX_ACTIONS + " actions");
         JLayer<JScrollPane> layer = new JLayer<>(scroll, new LayerUI<>());
         JPanel content = new JPanel();
         content.setOpaque(false);
         content.setLayout(new javax.swing.BoxLayout(content, javax.swing.BoxLayout.Y_AXIS));
         JLabel label = new JLabel(hint) {
-            @Override public Color getForeground() { return UiPalette.muted(); }
+            @Override public Color getForeground() { return hintColor(); }
         };
         label.setAlignmentX(0.5f);
         content.add(label);
@@ -148,11 +153,23 @@ public final class EmptyHint {
         buttons.setAlignmentX(0.5f);
         content.add(buttons);
         // The glass pane only takes clicks on its visible children, so empty space still reaches the table.
+        // Placed just below the header (like the plain hint) so a short table never draws it over the column titles.
         JPanel glass = layer.getGlassPane();
-        glass.setLayout(new GridBagLayout());
-        glass.add(content, new GridBagConstraints());
+        glass.setLayout(new java.awt.BorderLayout() {
+            @Override public void layoutContainer(java.awt.Container parent) {
+                java.awt.Dimension size = content.getPreferredSize();
+                int width = Math.min(size.width, parent.getWidth());
+                content.setBounds(Math.max(0, (parent.getWidth() - width) / 2), headerHeight.getAsInt() + 6, width, size.height);
+            }
+        });
+        glass.add(content);
         refresh(layer, empty.getAsBoolean());
         return layer;
+    }
+
+    /** Muted text lifted toward the normal text colour: Burp's dark "disabled" grey is too faint for a hint. */
+    private static Color hintColor() {
+        return UiTheme.blend(UiPalette.muted(), UiPalette.text(), 0.3f);
     }
 
     private static void refresh(JLayer<?> layer, boolean empty) {
@@ -168,7 +185,7 @@ public final class EmptyHint {
         Graphics2D g = (Graphics2D) graphics.create();
         try {
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g.setColor(UiPalette.muted());
+            g.setColor(hintColor());
             g.setFont(component.getFont());
             int x = visible.x + Math.max(8, (visible.width - g.getFontMetrics().stringWidth(hint)) / 2);
             g.drawString(hint, x, visible.y + 12 + g.getFontMetrics().getAscent());

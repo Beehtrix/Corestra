@@ -1,7 +1,18 @@
 package dev.nquangit.corestra.ui.watch;
 
+import dev.nquangit.corestra.manual.ManualWatchHook;
+import dev.nquangit.corestra.ui.component.ChipField;
+import dev.nquangit.corestra.ui.component.ChipValues;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
+import dev.nquangit.corestra.ui.component.RegexField;
+import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.TableHeaderBar;
+import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.watch.WatchEngine;
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.ui.editor.HttpRequestEditor;
@@ -12,7 +23,6 @@ import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.component.StyledButton;
-import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.ui.component.WrapLayout;
 import dev.nquangit.corestra.watch.WatchDefinition;
 import dev.nquangit.corestra.watch.WatchDefinitionValidator;
@@ -25,13 +35,10 @@ import dev.nquangit.corestra.watch.WatchResult;
 import dev.nquangit.corestra.watch.WatchSnapshot;
 import dev.nquangit.corestra.watch.WatchTiming;
 
-import javax.swing.BorderFactory;
-import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.DefaultCellEditor;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
-import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -48,7 +55,6 @@ import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.table.AbstractTableModel;
-import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -68,11 +74,12 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
- * "Watch" extension tab: configure Repeater-only before/after state watches and review recent results.
+ * "Watch" extension tab: before/after state watches around Repeater (and manual) requests.
  *
- * <p>Left: watch list with enable checkboxes. Right: tabbed editor (General, Probe, Request
- * variables, Observations, Expectations, Display &amp; timing) with Save/Revert. Bottom: recent results
- * fed by the live handler through {@link #showResult(WatchResult)}.</p>
+ * <p>Left: watch list with enable checkboxes. Right, per selected watch: <b>Definition</b> (General, Probe,
+ * Request variables, Observations, Expectations, Display &amp; timing with Save/Revert), <b>Console</b>
+ * ({@link WatchConsole}: capture on demand, timeline, observed keys, body diff) and <b>History</b> (every
+ * observation, fed by the live handlers through {@link #showResult}).</p>
  *
  * <p>All record rebuilding lives in {@link WatchEditorModel}; validation in
  * {@link WatchDefinitionValidator}. Probe tests run off the EDT.</p>
@@ -94,15 +101,17 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private final JTabbedPane editorTabs = new JTabbedPane();
     private final JTextField nameField = new JTextField(24);
     private final JCheckBox enabledBox = new JCheckBox("Enabled");
-    private final JTextField methodsField = new JTextField(16);
-    private final JTextField hostPatternField = new JTextField(24);
-    private final JTextField pathPatternField = new JTextField(24);
+    private final ChipField methodsField = ChipField.free("Type a method, then Enter (none = any method)")
+            .casing(ChipValues.Case.UPPER).suggestions(() -> List.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"));
+    private final RegexField hostPatternField = new RegexField(24);
+    private final RegexField pathPatternField = new RegexField(24);
     private final JTextField probeHostField = new JTextField(18);
     private final JTextField probePortField = new JTextField("443", 5);
     private final JCheckBox probeHttpsBox = new JCheckBox("HTTPS", true);
-    private final JTextField inheritHeadersField = new JTextField(20);
+    private final ChipField inheritHeadersField = ChipField.free("Type a header name, then Enter")
+            .splitOnWhitespace(false).suggestions(() -> List.of("Cookie", "Authorization", "X-CSRF-Token", "X-XSRF-TOKEN", "X-Api-Key"));
     private final ProbeEditor probeEditor;
-    private final JButton testProbeButton = StyledButton.primary("Test probe");
+    private final JButton testProbeButton = StyledButton.neutral("Test probe");
     private final DefaultTableModel snapshotModel = readOnlyModel("Key", "Raw value", "Parsed number");
     private final RecordTableModel<WatchEditorModel.VariableDraft> variablesModel =
             new RecordTableModel<>(WatchEditorModel.VARIABLE_COLUMNS);
@@ -123,12 +132,14 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private final JSpinner settleMax = spinner(6_000, 0, 300_000, 500);
     private final JSpinner flowWait = spinner(60_000, 1_000, 600_000, 1_000);
     private final JTextArea messages = new JTextArea(3, 40);
+    private final JTabbedPane sections = new JTabbedPane();
+    private final WatchConsole console;
     private SwingWorker<WatchProbeContexts.ProbeTest, Void> probeWorker;
 
     // Results
     private final WatchResultHistory history = new WatchResultHistory(WatchResultHistory.DEFAULT_CAPACITY);
     private final ResultsModel resultsModel = new ResultsModel();
-    private final JTable resultsTable = EmptyHint.table(resultsModel, "Results of watched Repeater and Manual Testing requests appear here");
+    private final JTable resultsTable = new JTable(resultsModel);
     private final DefaultTableModel detailModel = readOnlyModel("Key", "Before", "After", "Delta", "Verdict", "Explanation");
     private final JTextArea notesArea = new JTextArea(3, 30);
 
@@ -140,25 +151,33 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
      * @param probeTester sends one probe for "Test probe" (blocking; called off the EDT); null disables the button
      */
     public WatchPanel(WatchRepository repository, MontoyaApi api, Function<WatchDefinition, WatchProbeContexts.ProbeTest> probeTester) {
+        this(repository, api, probeTester, null);
+    }
+
+    /**
+     * Creates the Watch tab with the console.
+     *
+     * @param repository  watch storage
+     * @param api         Montoya API for Burp-native editors, Repeater and Comparer; null in tests
+     * @param probeTester sends one probe for "Test probe" (blocking; called off the EDT); null disables the button
+     * @param engine      captures and compares for the console; null disables capturing there
+     */
+    public WatchPanel(WatchRepository repository, MontoyaApi api, Function<WatchDefinition, WatchProbeContexts.ProbeTest> probeTester,
+                      WatchEngine engine) {
         super(new BorderLayout(4, 4));
         this.repository = Objects.requireNonNull(repository, "repository");
         this.probeTester = probeTester;
         this.probeEditor = api == null ? new TextProbeEditor() : new BurpProbeEditor(api.userInterface().createHttpRequestEditor());
+        this.console = new WatchConsole(engine, history, this::draftDefinition, api, () -> {
+            resultsModel.fireTableDataChanged();
+            updateHistoryTitle();
+        }, this::addObservation);
 
-        JSplitPane top = new StableSidebarSplitPane(listPanel(), editorPanel(), 200);
-        JSplitPane main = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, resultsPanel());
-        main.setResizeWeight(0.7);
-        main.setOneTouchExpandable(true);
-        // The editor's preferred height would push results off small screens: split by ratio once sized.
-        main.addComponentListener(new java.awt.event.ComponentAdapter() {
-            @Override
-            public void componentResized(java.awt.event.ComponentEvent event) {
-                if (main.getHeight() <= 0) return;
-                main.removeComponentListener(this);
-                main.setDividerLocation(0.68);
-            }
-        });
-        add(main, BorderLayout.CENTER);
+        sections.addTab("Definition", editorPanel());
+        sections.addTab("Console", console);
+        sections.addTab("History", resultsPanel());
+        sections.setSelectedIndex(1);
+        add(new StableSidebarSplitPane(listPanel(), sections, 220), BorderLayout.CENTER);
 
         repository.addListener(repositoryListener);
         reloadList();
@@ -185,17 +204,30 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
      * @param source shown in the Source column, e.g. "Manual · Alice"
      */
     public void showResult(WatchResult result, String source) {
+        showResult(result, source, WatchResultHistory.Trigger.NONE);
+    }
+
+    /**
+     * Adds a passive result with the live request behind it ("Open in Repeater" in the console). Any thread.
+     *
+     * @param result  result
+     * @param source  shown in the Source column
+     * @param trigger the request that triggered it, or {@link WatchResultHistory.Trigger#NONE}
+     */
+    public void showResult(WatchResult result, String source, WatchResultHistory.Trigger trigger) {
         Objects.requireNonNull(result, "result");
         long receivedAt = System.currentTimeMillis();
         Runnable add = () -> {
             WatchResultHistory.Entry selected = selectedResult();
-            history.add(receivedAt, result, source);
+            history.add(receivedAt, result, source, WatchResultHistory.Kind.PASSIVE, trigger);
             resultsModel.fireTableDataChanged();
-            int index = selected == null ? 0 : history.entries().indexOf(selected);
+            updateHistoryTitle();
+            int index = selected == null ? 0 : indexOfSeq(selected.seq());
             if (index >= 0 && index < resultsModel.getRowCount()) {
                 resultsTable.setRowSelectionInterval(index, index);
             }
             showResultDetail();
+            console.refresh();
         };
         if (SwingUtilities.isEventDispatchThread()) {
             add.run();
@@ -208,6 +240,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     @Override
     public void close() {
         repository.removeListener(repositoryListener);
+        console.close();
         if (probeWorker != null) {
             probeWorker.cancel(true);
         }
@@ -265,11 +298,9 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     // ── Layout ──────────────────────────────────────────────────────────────
 
     private JComponent listPanel() {
-        JPanel panel = new JPanel(new BorderLayout(2, 2));
-        panel.setBorder(BorderFactory.createTitledBorder("Watches"));
         watchTable.setName("watchList");
-        watchTable.setToolTipText("Repeater only: a read-only probe captures state before the request and after it"
-                + " until stable; results decorate the Repeater response and appear below.");
+        watchTable.setToolTipText("A read-only probe captures state before and after each watched Repeater (or manual) request;"
+                + " the Console captures on demand.");
         watchTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         watchTable.getColumnModel().getColumn(0).setMaxWidth(40);
         watchTable.getSelectionModel().addListSelectionListener(event -> {
@@ -277,37 +308,42 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                 selectionChanged();
             }
         });
-        RowActions.on(watchTable)
+        TableHeaderBar bar = RowActions.on(watchTable)
                 .add("Add watch", this::addWatch)
                 .edit(() -> {
+                    sections.setSelectedIndex(0);
                     editorTabs.setSelectedIndex(0);
                     nameField.requestFocusInWindow();
                 })
                 .item("Duplicate", this::duplicateWatch)
                 .remove("Delete", this::deleteWatch)
                 .clearAll("watches", this::deleteAllWatches)
-                .install();
-        panel.add(new JScrollPane(watchTable), BorderLayout.CENTER);
+                .install()
+                .headerBar("Watches");
+        JPanel panel = new JPanel(new BorderLayout(2, 2));
+        panel.add(bar, BorderLayout.NORTH);
+        panel.add(EmptyHint.wrap(watchTable, "No watches yet.", EmptyHint.action("+ Add watch", this::addWatch)), BorderLayout.CENTER);
         return panel;
     }
 
     private JComponent editorPanel() {
         editorTabs.addTab("General", generalTab());
         editorTabs.addTab("Probe", probeTab());
-        editorTabs.addTab("Request variables", tableTab(variablesTable, variablesModel, "Add variable", "variables",
+        editorTabs.addTab("Request variables", tableTab(variablesTable, variablesModel, "Request variables", "Add variable", "variables",
                 () -> WatchEditorModel.newVariable(UUID.randomUUID().toString()),
-                "Read from the live Repeater request; use as {{name}} in expressions and the probe. "
-                        + "JSON_PATH: $.amount | REGEX: amount=(\\d+) | HEADER/COOKIE: name."));
-        editorTabs.addTab("Observations", tableTab(observationsTable, observationsModel, "Add observation", "observations",
+                "Read from the live request; use as {{name}} in expressions and the probe. "
+                        + "JSON_PATH: $.amount · REGEX: amount=(\\d+) · HEADER/COOKIE: name."));
+        editorTabs.addTab("Observations", tableTab(observationsTable, observationsModel, "Observations", "Add observation", "observations",
                 () -> WatchEditorModel.newObservation(UUID.randomUUID().toString()),
                 "JSON_SELECTOR/REGEX: one key = name. JSON_COLLECTION: items path ($.accounts) + element key/value dot paths "
-                        + "(accountNo, balance.available) → name[key]. REGEX_COLLECTION: regex with (?<key>…) and (?<value>…)."));
+                        + "(accountNo, balance.available) → name[key]. REGEX_COLLECTION: regex with (?<key>…) and (?<value>…)."
+                        + " Tip: Console › diff › \"Watch this JSON path\" adds one from a real response."));
         editorTabs.addTab("Expectations", expectationsTab());
         editorTabs.addTab("Display & timing", displayTimingTab());
         configureEnumEditors();
 
         JPanel actions = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 2));
-        actions.add(button(StyledButton.success("Save"), this::save));
+        actions.add(button(StyledButton.primary("Save"), this::save));
         actions.add(button(StyledButton.neutral("Revert"), this::revert));
         messages.setRows(1);
         messages.setEditable(false);
@@ -325,19 +361,23 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     }
 
     private JComponent generalTab() {
-        JPanel form = new JPanel(new GridBagLayout());
-        int row = 0;
         JPanel name = new JPanel(new BorderLayout(8, 0));
         name.add(nameField, BorderLayout.CENTER);
         name.add(enabledBox, BorderLayout.EAST);
-        row = formRow(form, row, "Name", name);
-        row = formRow(form, row, "Methods", methodsField);
-        row = formRow(form, row, "Host regex", hostPatternField);
-        formRow(form, row, "Path regex", pathPatternField);
-        methodsField.setToolTipText("Comma list, e.g. POST, PUT. Empty matches any method.");
-        hostPatternField.setToolTipText("Java regex, find() against the request host, e.g. bank\\.example\\.com");
-        pathPatternField.setToolTipText("Java regex, find() against path + query, e.g. ^/api/transfer");
-        return wrapNorth(form);
+        JPanel identity = new JPanel(new GridBagLayout());
+        formRow(identity, 0, "Name", name);
+        JPanel scope = new JPanel(new GridBagLayout());
+        int row = 0;
+        row = formRow(scope, row, "Methods", methodsField);
+        row = helpRow(scope, row, "No method = any method.");
+        row = formRow(scope, row, "Host regex", hostPatternField);
+        row = helpRow(scope, row, "Java regex, found anywhere in the request host, e.g. bank\\.example\\.com");
+        row = formRow(scope, row, "Path regex", pathPatternField);
+        helpRow(scope, row, "Java regex, found anywhere in path + query, e.g. ^/api/transfer");
+        return wrapNorth(Section.stack(
+                Section.of("Watch", null, identity),
+                Section.of("Which requests start it", "Repeater requests (and manual sends when enabled in the Console) that match"
+                        + " all of these run the probe before and after.", scope)));
     }
 
     private JComponent probeTab() {
@@ -347,20 +387,23 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         target.add(new JLabel("Port"));
         target.add(probePortField);
         target.add(probeHttpsBox);
-        target.add(new JLabel("Inherit headers"));
-        target.add(inheritHeadersField);
-        inheritHeadersField.setToolTipText("Header names copied from the live Repeater request into the probe (default Cookie, Authorization).");
-        target.setToolTipText("Read-only probe request (e.g. GET /accounts); {{name}} is filled from request variables."
-                + " Leave the editor empty for no probe.");
+        JPanel inherit = new JPanel(new BorderLayout(6, 0));
+        inherit.add(new JLabel("Inherit headers"), BorderLayout.WEST);
+        inherit.add(inheritHeadersField, BorderLayout.CENTER);
+        JPanel north = new JPanel(new BorderLayout(0, 2));
+        north.add(target, BorderLayout.NORTH);
+        north.add(inherit, BorderLayout.CENTER);
+        north.add(help("Read-only request (e.g. GET /accounts) that shows the state; {{name}} is filled from request variables and"
+                + " the listed headers are copied from the live request. Leave the editor empty for no probe."), BorderLayout.SOUTH);
 
         JPanel testPanel = new JPanel(new BorderLayout(2, 2));
-        testPanel.setBorder(BorderFactory.createTitledBorder("Probe test"));
         JPanel testButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 2));
         testButtons.add(button(testProbeButton, this::testProbe));
         testProbeButton.setEnabled(probeTester != null);
         testProbeButton.setToolTipText(probeTester == null ? "Probe testing is not available"
                 : "Sends the probe as currently edited (unsaved edits included) and shows the observed values.");
-        testPanel.add(testButtons, BorderLayout.NORTH);
+        testPanel.add(Section.of("Probe test", "Sends the probe once with the last matching live request's variables and headers.",
+                testButtons), BorderLayout.NORTH);
         JTable snapshotTable = new JTable(snapshotModel);
         testPanel.add(new JScrollPane(snapshotTable), BorderLayout.CENTER);
 
@@ -368,22 +411,23 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, editor, testPanel);
         split.setResizeWeight(0.6);
         JPanel panel = new JPanel(new BorderLayout(2, 2));
-        panel.add(target, BorderLayout.NORTH);
+        panel.add(north, BorderLayout.NORTH);
         panel.add(split, BorderLayout.CENTER);
         return panel;
     }
 
     private JComponent expectationsTab() {
-        JComponent table = tableTab(expectationsTable, expectationsModel, "Add expectation", "expectations",
+        JComponent table = tableTab(expectationsTable, expectationsModel, "Expectations", "Add expectation", "expectations",
                 () -> WatchEditorModel.newExpectation(UUID.randomUUID().toString()), null);
         JTextArea help = new JTextArea(WatchEditorModel.EXPRESSION_HELP, 3, 20);
         help.setEditable(false);
         help.setLineWrap(true);
         help.setWrapStyleWord(true);
         help.setCaretPosition(0);
-        JScrollPane helpScroll = new JScrollPane(help);
-        helpScroll.setBorder(BorderFactory.createTitledBorder("Expression grammar"));
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, table, helpScroll);
+        JPanel grammar = new JPanel(new BorderLayout());
+        grammar.add(Section.header("Expression grammar", null), BorderLayout.NORTH);
+        grammar.add(new JScrollPane(help), BorderLayout.CENTER);
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, table, grammar);
         split.setResizeWeight(1.0);
         return split;
     }
@@ -391,28 +435,23 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private JComponent displayTimingTab() {
         JPanel display = new JPanel();
         display.setLayout(new BoxLayout(display, BoxLayout.Y_AXIS));
-        display.setBorder(BorderFactory.createTitledBorder("Show the result on the Repeater response (any combination)"));
         for (JCheckBox box : List.of(headersBox, envelopeBox, textBlockBox, annotationsBox)) {
             display.add(box);
         }
         JPanel timing = new JPanel(new GridBagLayout());
-        timing.setBorder(BorderFactory.createTitledBorder("Timing"));
         int row = 0;
         row = formRow(timing, row, "Probe timeout (ms)", probeTimeout);
         row = formRow(timing, row, "Settle interval (ms)", settleInterval);
         row = formRow(timing, row, "Stable captures needed", stableCount);
         row = formRow(timing, row, "Settle max (ms, 0 = no re-capture)", settleMax);
         formRow(timing, row, "Downstream flow wait (ms)", flowWait);
-        JPanel panel = new JPanel();
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        panel.add(display);
-        panel.add(timing);
-        panel.add(Box.createVerticalGlue());
-        return wrapNorth(panel);
+        return wrapNorth(Section.stack(
+                Section.of("Show the result on the Repeater response", "Any combination.", display),
+                Section.of("Timing", "AFTER is re-captured every settle interval until it is stable (or settle max passes).", timing)));
     }
 
-    /** Inline-editable rows: double-click edits a cell, right-click adds / reorders / removes. */
-    private <T> JComponent tableTab(JTable table, RecordTableModel<T> model, String addLabel, String plural,
+    /** Inline-editable rows: double-click edits a cell, right-click / "+" adds, reorders, removes. */
+    private <T> JComponent tableTab(JTable table, RecordTableModel<T> model, String title, String addLabel, String plural,
                                     java.util.function.Supplier<T> factory, String hint) {
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
@@ -423,14 +462,14 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         }
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         table.setPreferredScrollableViewportSize(new Dimension(320, 120));
-        if (hint != null) table.setToolTipText(hint);
-        RowActions.on(table)
-                .add(addLabel, () -> {
-                    stopEditing(table);
-                    model.add(factory.get());
-                    int last = model.getRowCount() - 1;
-                    table.setRowSelectionInterval(last, last);
-                })
+        Runnable add = () -> {
+            stopEditing(table);
+            model.add(factory.get());
+            int last = model.getRowCount() - 1;
+            table.setRowSelectionInterval(last, last);
+        };
+        TableHeaderBar bar = RowActions.on(table)
+                .add(addLabel, add)
                 .item("Move up", () -> move(table, model, -1))
                 .item("Move down", () -> move(table, model, 1))
                 .remove(() -> {
@@ -442,24 +481,43 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                     stopEditing(table);
                     model.setRows(List.of());
                 })
-                .install();
-        return new JScrollPane(table);
+                .install()
+                .headerBar(title);
+        JPanel panel = new JPanel(new BorderLayout(0, 2));
+        JPanel north = new JPanel(new BorderLayout());
+        north.add(bar, BorderLayout.NORTH);
+        if (hint != null) north.add(help(hint), BorderLayout.CENTER);
+        panel.add(north, BorderLayout.NORTH);
+        panel.add(EmptyHint.wrap(table, "No " + plural + " yet.", EmptyHint.action("+ " + addLabel, add)), BorderLayout.CENTER);
+        return panel;
     }
 
     private JComponent resultsPanel() {
-        resultsTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        resultsTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         resultsTable.getColumnModel().getColumn(0).setMaxWidth(80);
         resultsTable.getColumnModel().getColumn(1).setPreferredWidth(110);
-        resultsTable.getColumnModel().getColumn(3).setMaxWidth(100);
-        resultsTable.getColumnModel().getColumn(3).setCellRenderer(new StatusRenderer());
+        resultsTable.getColumnModel().getColumn(3).setMinWidth(90);
+        resultsTable.getColumnModel().getColumn(3).setMaxWidth(120);
+        resultsTable.getColumnModel().getColumn(3).setCellRenderer(StatusPill.renderer(v -> v instanceof WatchResult.Status status
+                ? switch (status) {
+                    case FAIL -> UiPalette.Tone.BAD;
+                    case ERROR -> UiPalette.Tone.WARN;
+                    case PASS -> UiPalette.Tone.OK;
+                    case CHANGED -> UiPalette.Tone.INFO;
+                    case NO_CHANGE -> UiPalette.Tone.MUTED;
+                } : UiPalette.Tone.MUTED, EnumLabels::label));
         resultsTable.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) showResultDetail();
         });
-        RowActions.on(resultsTable).add("Clear results", () -> {
-            history.clear();
-            resultsModel.fireTableDataChanged();
-            showResultDetail();
-        }).group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE).install();
+        RowActions.on(resultsTable)
+                .item("Compare the two selected in Console", this::compareSelected).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
+                .add("Clear results", () -> {
+                    history.clear();
+                    resultsModel.fireTableDataChanged();
+                    updateHistoryTitle();
+                    showResultDetail();
+                    console.historyCleared();
+                }).group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE).install();
         resultsTable.setPreferredScrollableViewportSize(new Dimension(300, 120));
         JTable detailTable = new JTable(detailModel);
         detailTable.setPreferredScrollableViewportSize(new Dimension(300, 80));
@@ -470,11 +528,13 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         JPanel detail = new JPanel(new BorderLayout(2, 2));
         detail.add(new JScrollPane(detailTable), BorderLayout.CENTER);
         detail.add(new JScrollPane(notesArea), BorderLayout.SOUTH);
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(resultsTable), detail);
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+                EmptyHint.wrap(resultsTable, "Results of watched Repeater and Manual Testing requests, baselines and checks appear here."),
+                detail);
         split.setResizeWeight(0.45);
         JPanel panel = new JPanel(new BorderLayout(2, 2));
-        panel.setBorder(BorderFactory.createTitledBorder("Recent results (last " + WatchResultHistory.DEFAULT_CAPACITY
-                + ", right-click to clear)"));
+        panel.add(help("Last " + WatchResultHistory.DEFAULT_CAPACITY + " observations per watch, memory only. Select two rows of one"
+                + " watch and right-click › Compare to diff them in the Console."), BorderLayout.NORTH);
         panel.add(split, BorderLayout.CENTER);
         return panel;
     }
@@ -614,6 +674,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
 
     private void showDefinition(WatchDefinition watch) {
         current = watch;
+        console.setWatch(watch);
         boolean present = watch != null;
         setEditorEnabled(present);
         snapshotModel.setRowCount(0);
@@ -622,14 +683,14 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                 present ? watch : WatchDefinition.empty("", ""));
         nameField.setText(present ? state.name() : "");
         enabledBox.setSelected(state.enabled());
-        methodsField.setText(state.methods());
+        methodsField.setValues(WatchEditorModel.parseList(state.methods()));
         hostPatternField.setText(state.hostPattern());
         pathPatternField.setText(state.pathPattern());
         probeHostField.setText(state.probeHost());
         probePortField.setText(state.probePort());
         probeHttpsBox.setSelected(state.probeHttps());
         probeEditor.setText(state.probeRaw());
-        inheritHeadersField.setText(state.inheritHeaders());
+        inheritHeadersField.setValues(WatchEditorModel.parseList(state.inheritHeaders()));
         variablesModel.setRows(state.variables());
         observationsModel.setRows(state.observations());
         expectationsModel.setRows(state.expectations());
@@ -647,17 +708,25 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     }
 
     private WatchEditorModel.EditorState readState() {
-        for (JTable table : List.of(variablesTable, observationsTable, expectationsTable)) stopEditing(table);
-        for (JSpinner spinner : List.of(probeTimeout, settleInterval, stableCount, settleMax, flowWait)) {
-            try {
-                spinner.commitEdit();
-            } catch (ParseException ignored) {
-                // Keep the last valid value.
+        return readState(true);
+    }
+
+    /** Widget values; {@code commit} first ends cell and spinner edits (false = read without disturbing the user). */
+    private WatchEditorModel.EditorState readState(boolean commit) {
+        if (commit) {
+            for (JTable table : List.of(variablesTable, observationsTable, expectationsTable)) stopEditing(table);
+            for (JSpinner spinner : List.of(probeTimeout, settleInterval, stableCount, settleMax, flowWait)) {
+                try {
+                    spinner.commitEdit();
+                } catch (ParseException ignored) {
+                    // Keep the last valid value.
+                }
             }
         }
-        return new WatchEditorModel.EditorState(nameField.getText(), enabledBox.isSelected(), methodsField.getText(),
+        return new WatchEditorModel.EditorState(nameField.getText(), enabledBox.isSelected(),
+                WatchEditorModel.joinList(methodsField.getValues()),
                 hostPatternField.getText(), pathPatternField.getText(), probeHostField.getText(), probePortField.getText(),
-                probeHttpsBox.isSelected(), probeEditor.text(), inheritHeadersField.getText(),
+                probeHttpsBox.isSelected(), probeEditor.text(), WatchEditorModel.joinList(inheritHeadersField.getValues()),
                 variablesModel.rows(), observationsModel.rows(), expectationsModel.rows(),
                 new WatchDisplayOptions(headersBox.isSelected(), envelopeBox.isSelected(), textBlockBox.isSelected(),
                         annotationsBox.isSelected()),
@@ -697,6 +766,75 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         }
         showMessage(result.warnings().isEmpty() ? "Saved." : "Saved with warnings:\n" + String.join("\n", result.warnings()),
                 !result.warnings().isEmpty());
+    }
+
+    /** The watch as edited (unsaved edits included), else as saved; null when none is selected. For the console. */
+    private WatchDefinition draftDefinition() {
+        if (current == null) return null;
+        try {
+            return WatchEditorModel.apply(current, readState(false));
+        } catch (IllegalArgumentException invalid) {
+            return current;
+        }
+    }
+
+    /** "Watch this JSON path": appends the observation to the editor (unsaved until Save). */
+    private void addObservation(WatchObservation observation) {
+        if (current == null) return;
+        stopEditing(observationsTable);
+        observationsModel.add(observation);
+        int last = observationsModel.getRowCount() - 1;
+        observationsTable.setRowSelectionInterval(last, last);
+        showMessage("Added observation \"" + observation.name() + "\" (" + observation.selector() + "). Save to keep it.", false);
+    }
+
+    private void compareSelected() {
+        int[] rows = resultsTable.getSelectedRows();
+        List<WatchResultHistory.Entry> entries = history.entries();
+        if (rows.length != 2 || rows[1] >= entries.size()) {
+            Toast.warn(this, "Select exactly two rows (Ctrl+click) to compare.");
+            return;
+        }
+        WatchResultHistory.Entry a = entries.get(rows[0]), b = entries.get(rows[1]);
+        if (!Objects.equals(a.result().watchId(), b.result().watchId())) {
+            Toast.warn(this, "Select two rows of the same watch.");
+            return;
+        }
+        if (current == null || !current.id().equals(a.result().watchId())) {
+            int index = indexOf(listModel.rows, a.result().watchId());
+            if (index < 0) {
+                Toast.warn(this, "That watch no longer exists.");
+                return;
+            }
+            watchTable.setRowSelectionInterval(index, index);
+            if (current == null || !current.id().equals(a.result().watchId())) return; // discard refused
+        }
+        sections.setSelectedIndex(1);
+        console.compare(a, b);
+    }
+
+    private void updateHistoryTitle() {
+        int index = sections.indexOfTab("History") >= 0 ? sections.indexOfTab("History") : 2;
+        if (index < sections.getTabCount()) sections.setTitleAt(index, history.size() == 0 ? "History" : "History " + history.size());
+    }
+
+    private int indexOfSeq(long seq) {
+        List<WatchResultHistory.Entry> entries = history.entries();
+        for (int i = 0; i < entries.size(); i++) if (entries.get(i).seq() == seq) return i;
+        return -1;
+    }
+
+    /**
+     * Wires the console's context sources: the remembered live requests and the Manual Testing watch hook
+     * (its "Run on manual sends" / "Probe as" controls live in the console). EDT.
+     */
+    public void setContextSources(WatchProbeContexts contexts, ManualWatchHook hook, Function<String, String> laneLabel) {
+        console.setContextSources(contexts, hook, laneLabel);
+    }
+
+    /** Selects the Console sub-tab. */
+    public void showConsole() {
+        sections.setSelectedIndex(1);
     }
 
     private void revert() {
@@ -752,8 +890,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
 
     private void showMessage(String text, boolean problem) {
         messages.setText(text);
-        messages.setForeground(problem ? UiTheme.pick(new Color(170, 30, 30), new Color(255, 130, 130))
-                : UiTheme.pick(new Color(30, 110, 30), new Color(130, 210, 130)));
+        messages.setForeground((problem ? UiPalette.Tone.BAD : UiPalette.Tone.OK).foreground());
     }
 
     private void setEditorEnabled(boolean enabled) {
@@ -838,6 +975,25 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         c.fill = field instanceof JTextField || field instanceof JPanel ? GridBagConstraints.HORIZONTAL : GridBagConstraints.NONE;
         form.add(field, c);
         return row + 1;
+    }
+
+    private static int helpRow(JPanel form, int row, String text) {
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridy = row;
+        c.gridx = 1;
+        c.insets = new Insets(0, 6, 4, 6);
+        c.anchor = GridBagConstraints.WEST;
+        c.weightx = 1;
+        c.fill = GridBagConstraints.HORIZONTAL;
+        form.add(help(text), c);
+        return row + 1;
+    }
+
+    /** One muted line of inline help (wraps). */
+    private static JComponent help(String text) {
+        return new WrappedText(text, 520) {
+            @Override public Color getForeground() { return UiPalette.muted(); }
+        };
     }
 
     private static JComponent wrapNorth(JComponent component) {
@@ -928,24 +1084,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                 case 3 -> entry.result().status();
                 default -> WatchResultHistory.summary(entry.result());
             };
-        }
-    }
-
-    private static final class StatusRenderer extends DefaultTableCellRenderer {
-        @Override
-        public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus,
-                                                       int row, int column) {
-            Component component = super.getTableCellRendererComponent(table, EnumLabels.label(value), selected, focus, row, column);
-            if (!selected && value instanceof WatchResult.Status status) {
-                component.setForeground(switch (status) {
-                    case FAIL -> UiTheme.pick(new Color(180, 20, 20), new Color(255, 120, 120));
-                    case ERROR -> UiTheme.pick(new Color(180, 100, 0), new Color(255, 180, 90));
-                    case PASS -> UiTheme.pick(new Color(20, 130, 40), new Color(120, 220, 140));
-                    case CHANGED -> UiTheme.pick(new Color(30, 80, 170), new Color(130, 170, 255));
-                    case NO_CHANGE -> table.getForeground();
-                });
-            }
-            return component;
         }
     }
 

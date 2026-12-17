@@ -107,7 +107,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final AtomicReference<Thread> activeThread = new AtomicReference<>();
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final List<JButton> idleButtons = new ArrayList<>();
-    private final JButton stop = iconButton(StyledButton.danger(""), RunIcon.STOP, "");
+    private final JButton stop = iconButton(StyledButton.danger("Stop"), RunIcon.STOP, "");
+    /** Run toolbar buttons and their short labels; the labels are hidden when the toolbar is too narrow. */
+    private final Map<JButton, String> toolbarLabels = new java.util.LinkedHashMap<>();
+    private int fullToolbarWidth;
     /** Tooltips that name a hotkey; re-run when the user changes hotkeys. */
     private final List<Runnable> keyHints = new ArrayList<>();
     private final Runnable keyHintRefresh = () -> SwingUtilities.invokeLater(() -> keyHints.forEach(Runnable::run));
@@ -196,7 +199,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         // Rendered is shown on one side only: picking it on one side puts the other side back on its own message.
         leftView.addActionListener(e -> { if ("Rendered".equals(leftView.getSelectedItem())) rightView.setSelectedItem("Response"); viewChanged(); });
         rightView.addActionListener(e -> { if ("Rendered".equals(rightView.getSelectedItem())) leftView.setSelectedItem("Template"); viewChanged(); });
-        for (JLabel info : List.of(renderedInfoLeft, renderedInfoRight)) info.setForeground(UiTheme.pick(new Color(0x6B6B6B), new Color(0x9AA3AD)));
+        for (JLabel info : List.of(renderedInfoLeft, renderedInfoRight)) info.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
         leftCards.add(request.uiComponent(), "Template"); leftCards.add(renderedLeft.uiComponent(), "Rendered");
         rightCards.add(response.uiComponent(), "Response"); rightCards.add(renderedRight.uiComponent(), "Rendered");
         JPanel leftHeader = new JPanel(new BorderLayout());
@@ -302,19 +305,27 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         apply.run(); keyHints.add(apply);
     }
 
-    private JButton runButton(RunIcon icon, String tooltip, dev.nquangit.corestra.actions.HotkeyAction key, Runnable action) {
-        JButton b = iconButton(StyledButton.success(""), icon, tooltip); idleButtons.add(b); hinted(b, tooltip, key);
+    /** A run button: icon + short label; the single primary (orange) one is plain Run. */
+    private JButton runButton(JButton button, RunIcon icon, String tooltip, dev.nquangit.corestra.actions.HotkeyAction key, Runnable action) {
+        JButton b = iconButton(button, icon, tooltip); idleButtons.add(b); hinted(b, tooltip, key);
+        toolbarLabels.put(b, b.getText());
         b.addActionListener(e -> guarded(action).run()); return b;
+    }
+
+    /** Whether the run buttons drop their labels: the labelled group would leave the actor chips less than ~160 px. */
+    static boolean compactToolbar(int available, int labelledRunWidth, int eastWidth) {
+        return available > 0 && available < labelledRunWidth + eastWidth + 160;
     }
 
     /** Run group (WEST), actor chips that wrap to a second line (CENTER), Options (EAST, never cut off). */
     private JPanel toolbar() {
         JPanel all = new JPanel(new BorderLayout(4, 0));
         JPanel run = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        run.add(runButton(RunIcon.PLAY, "Run the selected request", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_SELECTED, () -> run(0)));
-        run.add(runButton(RunIcon.PLAY_FROM, "Run from the selected request to the end", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_FROM, () -> run(1)));
-        run.add(runButton(RunIcon.PLAY_TO, "Run from the first request to the selected one", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_TO_HERE, () -> run(3)));
-        run.add(runButton(RunIcon.PLAY_ALL, "Run all requests", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_ALL, () -> run(2)));
+        run.add(runButton(StyledButton.primary("Run"), RunIcon.PLAY, "Run the selected request", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_SELECTED, () -> run(0)));
+        run.add(runButton(StyledButton.neutral("Run from"), RunIcon.PLAY_FROM, "Run from the selected request to the end", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_FROM, () -> run(1)));
+        run.add(runButton(StyledButton.neutral("Run to"), RunIcon.PLAY_TO, "Run from the first request to the selected one", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_TO_HERE, () -> run(3)));
+        run.add(runButton(StyledButton.neutral("Run all"), RunIcon.PLAY_ALL, "Run all requests", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_ALL, () -> run(2)));
+        toolbarLabels.put(stop, stop.getText());
         run.add(stop);
         JButton render = StyledButton.neutral("Render");
         render.setName("manualRender");
@@ -322,7 +333,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 + " rule and session applied and stop without sending it", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RENDER);
         render.addActionListener(e -> guarded(() -> run(4)).run());
         idleButtons.add(render); run.add(render);
-        JButton reset = iconButton(StyledButton.neutral(""), RunIcon.RESET, "Reset runtime of every actor: clear variables, session binding and progress (templates and rules are kept)");
+        JButton reset = iconButton(StyledButton.neutral("Reset"), RunIcon.RESET, "Reset runtime of every actor: clear variables, session binding and progress (templates and rules are kept)");
+        toolbarLabels.put(reset, reset.getText());
         idleButtons.add(reset); reset.addActionListener(e -> guarded(this::resetRuntime).run()); run.add(reset);
         runMode.setName("manualRunMode");
         runMode.setToolTipText("One by one: each actor runs the whole range in turn. In parallel: all actors at once. Selected actor only: just the selected chip.");
@@ -335,6 +347,16 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         optionsButton.setToolTipText("Rule tool, extra origins and keep-variables options for this runtime");
         JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 2)); east.add(optionsButton);
         all.add(east, BorderLayout.EAST);
+        all.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent e) {
+                boolean labelled = toolbarLabels.keySet().stream().anyMatch(b -> !b.getText().isEmpty());
+                if (labelled) fullToolbarWidth = run.getPreferredSize().width;
+                boolean compact = compactToolbar(all.getWidth(), fullToolbarWidth, east.getPreferredSize().width);
+                if (compact == !labelled) return;
+                toolbarLabels.forEach((b, label) -> b.setText(compact ? "" : label));
+                all.revalidate();
+            }
+        });
         return all;
     }
 
@@ -342,7 +364,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     void showOptions() {
         JComboBox<String> toolChoice = new JComboBox<>(new String[]{"REPEATER", "PROXY", "SCANNER", "INTRUDER"});
         toolChoice.setName("manualOptionTool"); toolChoice.setSelectedItem(tool.getSelectedItem());
-        JTextField originChoice = new JTextField(origins.getText(), 32); originChoice.setName("manualOptionOrigins");
+        dev.nquangit.corestra.ui.component.ChipField originChoice = dev.nquangit.corestra.ui.component.ChipField
+                .free("Type an origin (scheme://host:port), then Enter").splitOnWhitespace(true).validator(ManualTestingPanel::originError);
+        originChoice.setName("manualOptionOrigins");
+        originChoice.setValues(originList(origins.getText()));
         JCheckBox keepChoice = new JCheckBox("Keep variables when an actor's session changes", keepVariables.isSelected());
         keepChoice.setName("manualOptionKeep");
         JComboBox<ManualSwapDialog.OpenTab> tabChoice = new JComboBox<>(ManualSwapDialog.OpenTab.values());
@@ -351,7 +376,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var c = new GridBagConstraints(); c.anchor = GridBagConstraints.WEST; c.insets = new Insets(2, 0, 2, 8); c.fill = GridBagConstraints.HORIZONTAL;
         Object[][] rows = {
                 {"Rule tool", toolChoice, "Tool type that Session Handler rule filters see for manual sends."},
-                {"Extra origins", originChoice, "Other exact origins (scheme://host:port, comma-separated) a pinned session may be sent to. Empty = only the first request's origin."},
+                {"Extra origins", originChoice, "Other exact origins (scheme://host:port) a pinned session may be sent to. Empty = only the first request's origin."},
                 {"", keepChoice, "Off: changing an actor's session clears its variables. On: they are kept; review actor-specific values before sending."},
                 {"Breakpoint opens on", tabChoice, "Tab shown when a breakpoint pauses a run. Last used = the tab you had open at the previous pause. Applies to every project."}};
         for (int i = 0; i < rows.length; i++) {
@@ -363,11 +388,31 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         form.add(new WrappedText("Changing Rule tool or Extra origins clears the session binding of every actor in this flow when you press OK.", 520), c);
         if (!optionsForm.test(form)) return;
         prefs.setString(BREAKPOINT_TAB_PREF, ((ManualSwapDialog.OpenTab) tabChoice.getSelectedItem()).name());
-        boolean changed = !Objects.equals(toolChoice.getSelectedItem(), tool.getSelectedItem()) || !originChoice.getText().strip().equals(origins.getText().strip());
+        String originText = String.join(", ", originChoice.getValues());
+        boolean changed = !Objects.equals(toolChoice.getSelectedItem(), tool.getSelectedItem()) || !originList(originText).equals(originList(origins.getText()));
         keepVariables.setSelected(keepChoice.isSelected());
         if (!changed) { status("Options saved. No request was sent."); return; }
-        tool.setSelectedItem(toolChoice.getSelectedItem()); origins.setText(originChoice.getText().strip());
+        tool.setSelectedItem(toolChoice.getSelectedItem()); origins.setText(originText);
         optionsChanged();
+    }
+
+    private static List<String> originList(String text) {
+        return Arrays.stream(text.split(",")).map(String::strip).filter(s -> !s.isBlank()).toList();
+    }
+
+    /** Null for an exact http(s) origin (scheme://host[:port]), otherwise why it is not one. */
+    static String originError(String value) {
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(java.util.Locale.ROOT);
+            if (!scheme.equals("http") && !scheme.equals("https")) return "Origin must start with http:// or https://";
+            if (uri.getHost() == null) return "Origin needs a host";
+            if ((uri.getRawPath() != null && !uri.getRawPath().isEmpty() && !uri.getRawPath().equals("/")) || uri.getRawQuery() != null
+                    || uri.getRawFragment() != null || uri.getRawUserInfo() != null) return "Only scheme://host:port, no path or query";
+            return null;
+        } catch (java.net.URISyntaxException invalid) {
+            return "Not a valid origin";
+        }
     }
 
     /** Manual Testing keys; active while focus is anywhere in this tab (Burp editors may keep keys they use themselves). */
@@ -452,6 +497,13 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         @Override public void copyFromFlowise() { guarded(ManualTestingPanel.this::chooseSource).run(); }
         @Override public void move(FlowDefinition flow, int toIndex) { guarded(() -> moveFlow(flow, toIndex)).run(); }
     }
+    /** Opens manual flow {@code flowId} (command palette); refused with a status line while a run is active. */
+    public void selectFlow(String flowId) {
+        if (closed) return;
+        if (running) { status("Stop the run before switching flow."); return; }
+        controller.flows().stream().filter(f -> f.id().equals(flowId)).findFirst().ifPresent(controller::setActiveFlow);
+    }
+
     /** Reorders the manual flows (persisted); selection and runtime are unchanged. */
     void moveFlow(FlowDefinition flow, int toIndex) {
         if (!commitDisplayed(true)) return;
@@ -1174,13 +1226,18 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         auth.setToolTipText("Auth Profile whose credentials.* / auth.* values are loaded into this actor's variables");
         data.setToolTipText("Data Profile whose data.* values are loaded. Profiles owned by another Auth Profile are listed last: pick one to test cross-actor access (IDOR).");
         session.setToolTipText("Session injection runs last. Choose ‘No session injection’ when testing auth fields manually.");
-        JPanel grid = new JPanel(new GridLayout(0, 2, 6, 4));
-        grid.add(new JLabel("Name")); grid.add(name); grid.add(new JLabel("Auth profile")); grid.add(auth);
-        grid.add(new JLabel("Data profile")); grid.add(data); grid.add(new JLabel("Session")); grid.add(session);
-        JPanel form = new JPanel(new BorderLayout(0, 8)); form.add(grid, BorderLayout.NORTH);
-        form.add(new WrappedText("Default = the session Session Handler picks for this request by its scope rules (same as live Burp traffic). "
-                + "Ask once = you choose a Session Profile at the first send; kept until Reset.\n"
-                + "With two or more actors only one may use Default or Ask once; the others need their own Session Profile or No session injection.", 380), BorderLayout.CENTER);
+        JPanel identity = new JPanel(new GridLayout(0, 2, 6, 4));
+        identity.add(new JLabel("Name")); identity.add(name);
+        JPanel profiles = new JPanel(new GridLayout(0, 2, 6, 4));
+        profiles.add(new JLabel("Auth profile")); profiles.add(auth); profiles.add(new JLabel("Data profile")); profiles.add(data);
+        JPanel sessionRow = new JPanel(new GridLayout(0, 2, 6, 4));
+        sessionRow.add(new JLabel("Session")); sessionRow.add(session);
+        JComponent form = dev.nquangit.corestra.ui.component.Section.stack(
+                dev.nquangit.corestra.ui.component.Section.of("Actor", null, identity),
+                dev.nquangit.corestra.ui.component.Section.of("Profiles", "Values loaded into this actor's variables: credentials.* / auth.* from the Auth profile, data.* from the Data profile.", profiles),
+                dev.nquangit.corestra.ui.component.Section.of("Session", "Default = the session Session Handler picks for this request by its scope rules (same as live Burp traffic). "
+                        + "Ask once = you choose a Session Profile at the first send; kept until Reset. "
+                        + "With two or more actors only one may use Default or Ask once; the others need their own Session Profile or No session injection.", sessionRow));
         while (FormDialogs.showForm(this, form, "Edit actor")) {
             try {
                 var s = (SessionItem) session.getSelectedItem();

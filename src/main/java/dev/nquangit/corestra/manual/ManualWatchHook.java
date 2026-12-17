@@ -44,8 +44,22 @@ import java.util.function.Supplier;
  * to the same origin (remembered here at runtime only, never persisted).</p>
  */
 public final class ManualWatchHook {
-    /** One delivered result. */
-    public record Result(String runId, String laneKey, WatchResult result) { }
+    /**
+     * One delivered result.
+     *
+     * @param request   the manual request as sent (after session injection); null when unknown
+     * @param variables request variables extracted from it
+     */
+    public record Result(String runId, String laneKey, WatchResult result, HttpRequest request, Map<String, String> variables) {
+        public Result {
+            variables = variables == null ? Map.of() : Map.copyOf(variables);
+        }
+
+        /** A result without its request. */
+        public Result(String runId, String laneKey, WatchResult result) {
+            this(runId, laneKey, result, null, Map.of());
+        }
+    }
 
     static final int MAX_REMEMBERED = 256;
 
@@ -53,6 +67,7 @@ public final class ManualWatchHook {
     private final WatchEngine engine;
     private final ExtractionService extraction;
     private final List<Consumer<Result>> listeners = new CopyOnWriteArrayList<>();
+    private final List<Runnable> settingsListeners = new CopyOnWriteArrayList<>();
     private final Map<String, List<String>> lastHeaders = new LinkedHashMap<>(16, .75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, List<String>> eldest) { return size() > MAX_REMEMBERED; }
     };
@@ -68,13 +83,23 @@ public final class ManualWatchHook {
     }
 
     /** Turns Watch on manual sends on or off (runtime only). */
-    public void setEnabled(boolean value) { enabled = value; }
+    public void setEnabled(boolean value) { if (enabled != value) { enabled = value; settingsChanged(); } }
     /** Returns whether Watch runs on manual sends. */
     public boolean isEnabled() { return enabled; }
     /** Maps a manual run id to its lane key; null restores the default (the run id itself). */
     public void setLaneResolver(Function<String, String> resolver) { laneResolver = resolver == null ? Function.identity() : resolver; }
     /** Probes as this owner lane key; null/blank = each lane probes as itself. */
-    public void setProbeAs(String ownerLaneKey) { probeAs = ownerLaneKey == null ? "" : ownerLaneKey.strip(); }
+    public void setProbeAs(String ownerLaneKey) {
+        String value = ownerLaneKey == null ? "" : ownerLaneKey.strip();
+        if (!value.equals(probeAs)) { probeAs = value; settingsChanged(); }
+    }
+    /** Called (on the caller's thread) after "Run Watch on manual sends" or "Probe as" changes, so every view stays in sync. */
+    public void addSettingsListener(Runnable listener) { settingsListeners.add(Objects.requireNonNull(listener)); }
+    private void settingsChanged() {
+        for (Runnable listener : settingsListeners) {
+            try { listener.run(); } catch (RuntimeException ignored) { /* a view must not break the toggle */ }
+        }
+    }
     /** Returns the owner lane key, or "" when each lane probes as itself. */
     public String probeAs() { return probeAs; }
     /** Remembers each matched send's variables and probe header lines here (for "Test probe"); null = off. */
@@ -91,6 +116,13 @@ public final class ManualWatchHook {
         return lanes;
     }
 
+    /** Header lines of the last request {@code laneKey} sent to {@code origin} ({@code https://host:443}), or empty. */
+    public List<String> lastHeaders(String laneKey, String origin) {
+        synchronized (lastHeaders) {
+            return lastHeaders.getOrDefault(laneKey + "\n" + origin.toLowerCase(Locale.ROOT), List.of());
+        }
+    }
+
     /** Forgets remembered lane headers. */
     public void clear() { synchronized (lastHeaders) { lastHeaders.clear(); } }
 
@@ -105,7 +137,7 @@ public final class ManualWatchHook {
         Pending pending = enabled ? prepare(lane, origin, request, lines) : null;
         if (!lines.isEmpty()) synchronized (lastHeaders) { lastHeaders.put(lane + "\n" + origin, lines); }
         HttpResponse response = send.get();
-        if (pending != null) finish(runId, lane, pending, RequestLogText.of(request));
+        if (pending != null) finish(runId, lane, pending, request);
         return response;
     }
 
@@ -138,7 +170,8 @@ public final class ManualWatchHook {
         return new Pending(definition, variables, inherited, before, notes);
     }
 
-    private void finish(String runId, String lane, Pending pending, String request) {
+    private void finish(String runId, String lane, Pending pending, HttpRequest sent) {
+        String request = RequestLogText.of(sent);
         WatchResult result;
         try {
             result = engine.complete(pending.definition, pending.variables, pending.inherited, pending.before, pending.notes);
@@ -149,7 +182,7 @@ public final class ManualWatchHook {
                     pending.before, WatchSnapshot.failed(System.currentTimeMillis(), 0, "AFTER failed"), notes);
         }
         RepeaterWatchHttpHandler.logResult(result, request);
-        Result delivered = new Result(runId, lane, result);
+        Result delivered = new Result(runId, lane, result, sent, pending.variables);
         for (Consumer<Result> listener : listeners) {
             try { listener.accept(delivered); } catch (RuntimeException ignored) { /* listeners must not fail the manual send */ }
         }

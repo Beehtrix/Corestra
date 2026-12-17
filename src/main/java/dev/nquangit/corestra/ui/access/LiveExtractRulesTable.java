@@ -32,7 +32,7 @@ final class LiveExtractRulesTable extends JPanel {
 
     LiveExtractRulesTable(List<ExtractRule> rules) {
         super(new BorderLayout(6, 6));
-        setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+        setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
         model = new DefaultTableModel(new Object[]{"Enabled", "Side", "Type", "Selector", "Save to auth.", "Id"}, 0) {
             @Override
             public Class<?> getColumnClass(int columnIndex) {
@@ -45,7 +45,7 @@ final class LiveExtractRulesTable extends JPanel {
         table.getColumnModel().getColumn(2)
                 .setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExtractRule.ExtractorType.values())));
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
-        RowActions.on(table)
+        RowActions actions = RowActions.on(table)
                 .add("Add rule", () -> addRow(ExtractRule.ExtractorType.COOKIE))
                 .add("Add header rule", () -> addRow(ExtractRule.ExtractorType.HEADER))
                 .add("Add JSON path rule", () -> addRow(ExtractRule.ExtractorType.JSON_PATH))
@@ -55,10 +55,17 @@ final class LiveExtractRulesTable extends JPanel {
                     model.setRowCount(0);
                 })
                 .install();
-        add(new WrappedText("Runs on every response the Session Handler handles for a user of this provider "
+        WrappedText intro = new WrappedText("Runs on every response the Session Handler handles for a user of this provider "
                 + "(after failure rules). A match updates auth.<key> of that user; no match or an empty value "
-                + "keeps the old value. Not used by Access Testing runs."), BorderLayout.NORTH);
-        add(new JScrollPane(table), BorderLayout.CENTER);
+                + "keeps the old value. Not used by Access Testing runs.");
+        JPanel north = new JPanel(new BorderLayout(0, 4));
+        north.add(intro, BorderLayout.NORTH);
+        north.add(actions.headerBar("Live extract rules"), BorderLayout.SOUTH);
+        add(north, BorderLayout.NORTH);
+        add(dev.nquangit.corestra.ui.component.EmptyHint.wrap(table, "No live extract rules.",
+                dev.nquangit.corestra.ui.component.EmptyHint.action("+ Cookie rule", () -> addRow(ExtractRule.ExtractorType.COOKIE)),
+                dev.nquangit.corestra.ui.component.EmptyHint.action("+ Header rule", () -> addRow(ExtractRule.ExtractorType.HEADER))),
+                BorderLayout.CENTER);
         if (rules != null) {
             for (ExtractRule rule : rules) {
                 originals.put(rule.id(), rule);
@@ -66,6 +73,11 @@ final class LiveExtractRulesTable extends JPanel {
                         rule.sourceSelector(), rule.targetVariableName(), rule.id()});
             }
         }
+    }
+
+    /** Calls {@code listener} after every row edit, add or removal. */
+    void addChangeListener(Runnable listener) {
+        model.addTableModelListener(event -> listener.run());
     }
 
     /** Current rules, including a value still being typed. Rows without a target key are dropped. */
@@ -93,7 +105,8 @@ final class LiveExtractRulesTable extends JPanel {
 
     private void addRow(ExtractRule.ExtractorType type) {
         AccessTables.commit(table);
-        model.addRow(new Object[]{true, ExtractRule.SourceSide.RESPONSE, type, "", "", ""});
+        // A stable id now, so reading the rules twice (dirty check, save) gives the same rule.
+        model.addRow(new Object[]{true, ExtractRule.SourceSide.RESPONSE, type, "", "", "live-" + UUID.randomUUID()});
     }
 
     private void removeSelectedRow() {

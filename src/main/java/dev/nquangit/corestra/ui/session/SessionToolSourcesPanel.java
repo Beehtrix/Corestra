@@ -1,7 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
 import dev.nquangit.corestra.session.SessionToolSources;
-import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.BorderFactory;
@@ -39,7 +38,9 @@ final class SessionToolSourcesPanel extends JPanel {
     SessionToolSourcesPanel(Runnable onChange) {
         this.onChange = onChange;
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-        setBorder(BorderFactory.createTitledBorder("Requests from"));
+        javax.swing.JComponent title = dev.nquangit.corestra.ui.component.Section.header("Requests from", null);
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        add(title);
         ButtonGroup group = new ButtonGroup();
         group.add(allBurpTools);
         group.add(only);
@@ -101,10 +102,10 @@ final class SessionToolSourcesPanel extends JPanel {
         Color normal = UIManager.getColor("Label.foreground");
         if (sources.matchesNothing()) {
             hint.setText(NOTHING_ERROR);
-            hint.setForeground(UiTheme.pick(new Color(0xC92A2A), new Color(0xFF8787)));
+            hint.setForeground(dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground());
         } else if (sources.extensions()) {
             hint.setText(EXTENSIONS_WARNING);
-            hint.setForeground(UiTheme.pick(new Color(0x9A5200), new Color(0xF0B450)));
+            hint.setForeground(dev.nquangit.corestra.ui.component.UiPalette.Tone.WARN.foreground());
         } else {
             hint.setText(HINT);
             if (normal != null) hint.setForeground(normal);

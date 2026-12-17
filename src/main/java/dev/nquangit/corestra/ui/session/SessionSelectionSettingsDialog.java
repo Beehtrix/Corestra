@@ -46,10 +46,10 @@ final class SessionSelectionSettingsDialog extends JDialog {
                 + " its tool filters still apply.");
         JPanel header = new JPanel(new GridLayout(0, 1, 0, 4));
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        top.add(enabled); top.add(new JLabel("Tools:")); top.add(toolOptions);
+        top.add(enabled); top.add(new JLabel("Tools")); top.add(toolOptions);
         header.add(top);
         JPanel options = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        options.add(new JLabel("Scope:")); options.add(mode);
+        options.add(new JLabel("Scope")); options.add(mode);
         options.add(new JLabel("Timeout (s):")); options.add(timeout);
         options.add(new JLabel("Strip header (blank = keep):")); options.add(stripHeader);
         header.add(options);

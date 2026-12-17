@@ -54,6 +54,10 @@ class SchedulerJobsPanelTest {
         assertTrue(model.getValueAt(0, 8).toString().startsWith("In 30 s"));
         assertEquals("SKIPPED", model.getValueAt(0, 9));
         assertFalse(model.isCellEditable(0, 0));
+        assertEquals(dev.nquangit.corestra.ui.component.UiPalette.Tone.WARN,
+                SchedulerJobsPanel.tone(String.valueOf(model.getValueAt(0, 3))));
+        assertEquals(dev.nquangit.corestra.ui.component.UiPalette.Tone.INFO, SchedulerJobsPanel.tone("Running"));
+        assertEquals(dev.nquangit.corestra.ui.component.UiPalette.Tone.MUTED, SchedulerJobsPanel.tone("Stopped"));
     }
 
     @Test

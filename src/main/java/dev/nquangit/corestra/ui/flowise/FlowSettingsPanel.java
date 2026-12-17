@@ -8,7 +8,11 @@ import dev.nquangit.corestra.flow.TargetRule;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
+import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.TableHeaderBar;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.RowActions;
@@ -19,12 +23,12 @@ import dev.nquangit.corestra.util.Duplicates;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
+import javax.swing.JComponent;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
-import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
@@ -41,9 +45,11 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Flow settings of the active flow, shown in place of the step detail when the pinned "⚙ Flow settings" row is
- * selected: shared inject/extract rules, default variables, and ordered target rules. Every change is one
- * {@code controller.updateActiveFlowRules}. Call on the EDT.
+ * Flow settings of the active flow, opened as an overlay {@link Drawer} from the pinned "⚙ Flow settings" row: shared
+ * inject/extract rules, default variables, ordered target rules and flow switches (enable, session-handling
+ * prerequisite, Organizer log). The step detail stays visible behind it. Rule changes are one
+ * {@code controller.updateActiveFlowRules}. This panel only holds the pages; {@link #withStepDetail} shows them.
+ * Call on the EDT.
  */
 public final class FlowSettingsPanel extends JPanel {
     private static final String[] INJECT_COLUMNS = {"On", "Name", "Target", "Selector", "Value", "Skips steps"};
@@ -63,6 +69,13 @@ public final class FlowSettingsPanel extends JPanel {
     final JTable targetTable = table(targetModel);
     private boolean refreshing;
     private final JComboBox<dev.nquangit.corestra.flow.OrganizerLogMode> organizerLog = OrganizerLogControl.flowSelector();
+    final JCheckBox flowEnabledBox = new JCheckBox("Enable this flow");
+    final JCheckBox sessionHandlingBox = new JCheckBox("Register as session-handling prerequisite");
+    private final JComponent rulesPage;
+    private final JComponent variablesPage;
+    private final JComponent targetPage;
+    private final JComponent flowPage;
+    private final JComponent flowSwitches;
 
     public FlowSettingsPanel(FlowWorkspaceController controller, AccessUiController accessController) {
         super(new BorderLayout());
@@ -74,32 +87,36 @@ public final class FlowSettingsPanel extends JPanel {
             rules.getColumnModel().getColumn(0).setMaxWidth(40);
         }
 
-        RowActions.on(injectTable).add("Add inject rule", this::addInject).edit(this::editInject)
+        TableHeaderBar injectBar = RowActions.on(injectTable).add("Add inject rule", this::addInject).edit(this::editInject)
                 .item("Exclude steps…", () -> excludeSteps(false))
                 .item("Copy rule(s) to clipboard", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copySelected(false)).group(MenuGroup.CLIPBOARD)
                 .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> transfer.pasteToSettings(this, false)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicate(false))
                 .remove(() -> remove(false))
-                .clearAll("shared inject rules", () -> saveRules(rules().sharedExtractRules(), List.of())).install();
-        RowActions.on(extractTable).add("Add extract rule", this::addExtract).edit(this::editExtract)
+                .clearAll("shared inject rules", () -> saveRules(rules().sharedExtractRules(), List.of())).install()
+                .headerBar("Inject rules");
+        TableHeaderBar extractBar = RowActions.on(extractTable).add("Add extract rule", this::addExtract).edit(this::editExtract)
                 .item("Exclude steps…", () -> excludeSteps(true))
                 .item("Copy rule(s) to clipboard", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copySelected(true)).group(MenuGroup.CLIPBOARD)
                 .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> transfer.pasteToSettings(this, true)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicate(true))
                 .remove(() -> remove(true))
-                .clearAll("shared extract rules", () -> saveRules(List.of(), rules().sharedInjectRules())).install();
-        RowActions.on(variablesTable).add("Add variable", this::addVariable)
+                .clearAll("shared extract rules", () -> saveRules(List.of(), rules().sharedInjectRules())).install()
+                .headerBar("Extract rules");
+        TableHeaderBar variablesBar = RowActions.on(variablesTable).add("Add variable", this::addVariable)
                 .copy("Copy placeholder", row -> "{{" + cell(variablesModel, row, 0) + "}}")
                 .copyValue("Copy value", row -> cell(variablesModel, row, 1))
                 .remove(this::removeVariables)
-                .clearAll("default variables", () -> saveVariables(Map.of())).install();
-        RowActions.on(targetTable).add("Add target rule", this::addTarget).edit(this::editTarget)
+                .clearAll("default variables", () -> saveVariables(Map.of())).install()
+                .headerBar("Default variables");
+        TableHeaderBar targetBar = RowActions.on(targetTable).add("Add target rule", this::addTarget).edit(this::editTarget)
                 .item("Exclude steps…", this::excludeTargetSteps)
                 .item("Duplicate", this::duplicateTarget)
                 .item("Move up", () -> moveTarget(-1)).group(MenuGroup.EDIT)
                 .item("Move down", () -> moveTarget(1)).group(MenuGroup.EDIT)
                 .remove(this::removeTargets)
-                .clearAll("target rules", () -> saveTargets(List.of())).install();
+                .clearAll("target rules", () -> saveTargets(List.of())).install()
+                .headerBar("Target rules");
 
         injectModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) toggle(false, event.getFirstRow()); });
         extractModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) toggle(true, event.getFirstRow()); });
@@ -107,28 +124,39 @@ public final class FlowSettingsPanel extends JPanel {
         targetModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) toggleTarget(event.getFirstRow()); });
 
         JSplitPane rulesSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
-                section("Inject rules — applied to every step before the step's own rules; a step rule with the same target "
-                        + "and selector wins", injectTable, "No shared inject rules. Right-click to add or paste (e.g. a User-Agent header)."),
-                section("Extract rules — run on every step's response after the step's own extractors; a step extractor "
-                        + "writing the same variable wins", extractTable, "No shared extract rules. Right-click to add or paste."));
+                page(injectBar, "Applied to every step before the step's own rules; a step rule with the same target and selector wins.",
+                        EmptyHint.wrap(injectTable, "No shared inject rules (e.g. a User-Agent header).",
+                                EmptyHint.action("+ Add inject rule", this::addInject),
+                                EmptyHint.action("Paste rules", () -> transfer.pasteToSettings(this, false)))),
+                page(extractBar, "Run on every step's response after its own extractors; a step extractor of the same variable wins.",
+                        EmptyHint.wrap(extractTable, "No shared extract rules.",
+                                EmptyHint.action("+ Add extract rule", this::addExtract),
+                                EmptyHint.action("Paste rules", () -> transfer.pasteToSettings(this, true)))));
         rulesSplit.setResizeWeight(0.5);
         rulesSplit.setBorder(BorderFactory.createEmptyBorder());
+        rulesPage = rulesSplit;
+        variablesPage = page(variablesBar, "Initial values of every run. Run Context or lane values win; values extracted during "
+                + "the run win over both. Edit cells in place.", EmptyHint.wrap(variablesTable, "No default variables.",
+                EmptyHint.action("+ Add variable", this::addVariable)));
+        targetPage = page(targetBar, "The first enabled rule whose Match fits a step's captured host decides where it connects; a "
+                + "step's own target rule wins. Fields render at send time ({{var}}, pipes, $1).",
+                EmptyHint.wrap(targetTable, "No target rules (e.g. dev → prod).", EmptyHint.action("+ Add target rule", this::addTarget)));
 
-        JPanel variables = section("Initial values of every run. A Run Context or lane value wins over a default; values "
-                + "extracted during the run win over both. Edit cells in place.", variablesTable,
-                "No default variables. Right-click to add.");
-        JPanel targets = section("First enabled rule whose Match fits a step's captured host decides where it connects; "
-                        + "a step's own target rule wins. Fields render at send time ({{var}}, pipes, $1).", targetTable,
-                "No target rules. Right-click to add one (e.g. dev → prod).");
-
-        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
-        tabs.addTab("Header & rules", rulesSplit);
-        tabs.addTab("Default variables", variables);
-        tabs.addTab("Target", targets);
-        JPanel organizer = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 2));
-        JLabel organizerLabel = new JLabel("Organizer log (steps without their own):");
+        flowEnabledBox.setToolTipText("Master switch — when disabled this flow is skipped by session handling and auto-trigger");
+        flowEnabledBox.addActionListener(event -> saveFlowSwitches());
+        sessionHandlingBox.addActionListener(event -> saveFlowSwitches());
+        JPanel switches = new JPanel();
+        switches.setLayout(new BoxLayout(switches, BoxLayout.Y_AXIS));
+        switches.setOpaque(false);
+        switches.add(flowEnabledBox);
+        switches.add(sessionHandlingBox);
+        flowSwitches = Section.of("Flow", "Disabled flows are skipped by session handling and auto-trigger.", switches);
+        flowSwitches.setVisible(false); // Flowise only; Manual Testing flows are never triggered
+        JLabel organizerLabel = new JLabel("Steps without their own:");
         organizerLabel.setLabelFor(organizerLog);
         organizerLabel.setToolTipText(OrganizerLogControl.HINT);
+        JPanel organizer = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        organizer.setOpaque(false);
         organizer.add(organizerLabel);
         organizer.add(organizerLog);
         organizerLog.addActionListener(event -> {
@@ -136,22 +164,69 @@ public final class FlowSettingsPanel extends JPanel {
             var mode = (dev.nquangit.corestra.flow.OrganizerLogMode) organizerLog.getSelectedItem();
             if (mode != null && mode != rules().organizerLog()) controller.updateActiveFlowRules(rules().withOrganizerLog(mode));
         });
-        add(organizer, BorderLayout.NORTH);
-        add(tabs, BorderLayout.CENTER);
+        JComponent flowStack = Section.stack(flowSwitches, Section.of("Organizer log", OrganizerLogControl.HINT, organizer));
+        flowStack.setBorder(BorderFactory.createEmptyBorder(0, 8, 8, 8));
+        flowPage = flowStack;
 
         controller.addFlowChangeListener(this::refresh);
         refresh();
     }
 
-    /** Cards showing {@code settings} while the "Flow settings" row is selected, else {@code stepDetail}. */
+    /** Shows "Enable this flow" and "Register as session-handling prerequisite" on the Flow page (Flowise). */
+    public void showFlowSwitches() {
+        flowSwitches.setVisible(true);
+    }
+
+    /** The overlay pages: Shared rules, Default variables, Target, Flow. */
+    List<Drawer.Section> drawerSections() {
+        return List.of(
+                new Drawer.Section("Shared rules", () -> badge(rules().sharedInjectRules().size() + rules().sharedExtractRules().size()), rulesPage),
+                new Drawer.Section("Default variables", () -> badge(rules().defaultVariables().size()), variablesPage),
+                new Drawer.Section("Target", () -> badge(rules().targetRules().size()), targetPage),
+                new Drawer.Section("Flow", null, flowPage));
+    }
+
+    private static String badge(int count) {
+        return count == 0 ? null : Integer.toString(count);
+    }
+
+    /**
+     * Returns {@code stepDetail} wrapped so that the Flow settings overlay opens over it whenever the controller asks
+     * for it ({@link FlowWorkspaceController#showFlowSettings} or {@link FlowWorkspaceController#selectFlowSettings});
+     * closing the overlay restores the previous step when the settings row had taken the selection.
+     */
     public static JPanel withStepDetail(FlowWorkspaceController controller, java.awt.Component stepDetail, FlowSettingsPanel settings) {
-        java.awt.CardLayout cards = new java.awt.CardLayout();
-        JPanel panel = new JPanel(cards);
-        panel.add(stepDetail, "step");
-        panel.add(settings, "settings");
-        Runnable sync = () -> cards.show(panel, controller.flowSettingsSelected() ? "settings" : "step");
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(stepDetail, BorderLayout.CENTER);
+        Drawer.Handle[] drawer = {null};
+        String[] lastStep = {null};
+        Runnable sync = () -> {
+            FlowStep step = controller.selectedStep();
+            if (step != null) lastStep[0] = step.id();
+            boolean open = drawer[0] != null && drawer[0].isOpen();
+            boolean wanted = controller.flowSettingsShown();
+            if (wanted && !open && panel.isShowing()) {
+                FlowDefinition flow = controller.activeFlow();
+                drawer[0] = Drawer.open(panel, new Drawer.Spec("Flow settings · " + ChooserPopup.clip(flow.name(), 40))
+                        .sections(settings.drawerSections())
+                        .footerText("Saved automatically · Esc to close")
+                        .width(0.7, 520, 1100)
+                        .onClosed(() -> {
+                            controller.showFlowSettings(false);
+                            if (controller.flowSettingsSelected()) {
+                                FlowDefinition active = controller.activeFlow();
+                                controller.setSelectedStep(active == null ? null : active.steps().stream()
+                                        .filter(s -> s.id().equals(lastStep[0])).findFirst()
+                                        .orElse(active.steps().isEmpty() ? null : active.steps().getFirst()));
+                            }
+                        }));
+            } else if (!wanted && open) {
+                drawer[0].dispose();
+            } else if (open) {
+                drawer[0].refresh();
+            }
+        };
         controller.addFlowChangeListener(sync);
-        sync.run();
         return panel;
     }
 
@@ -179,6 +254,10 @@ public final class FlowSettingsPanel extends JPanel {
             }
             organizerLog.setSelectedItem(rules.organizerLog());
             organizerLog.setEnabled(flow != null);
+            flowEnabledBox.setEnabled(flow != null);
+            sessionHandlingBox.setEnabled(flow != null);
+            flowEnabledBox.setSelected(flow != null && flow.enabled());
+            sessionHandlingBox.setSelected(flow != null && flow.triggerConfig().sessionHandlingIntegrationEnabled());
             targetModel.setRowCount(0);
             for (TargetRule rule : rules.targetRules()) {
                 targetModel.addRow(new Object[]{rule.enabled(), rule.name(), targetMatch(rule), targetConnect(rule),
@@ -543,11 +622,29 @@ public final class FlowSettingsPanel extends JPanel {
         return table;
     }
 
-    private static JPanel section(String help, JTable table, String emptyHint) {
-        JPanel section = new JPanel(new BorderLayout(0, 4));
-        section.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-        section.add(new WrappedText(help, 640), BorderLayout.NORTH);
-        section.add(EmptyHint.wrap(table, emptyHint), BorderLayout.CENTER);
-        return section;
+    /** A header bar, a muted one-line help and the table. */
+    private static JComponent page(TableHeaderBar bar, String help, JComponent table) {
+        JPanel top = new JPanel(new BorderLayout(0, 2));
+        top.setOpaque(false);
+        top.add(bar, BorderLayout.NORTH);
+        WrappedText text = new WrappedText(help, 640) {
+            @Override public java.awt.Color getForeground() { return dev.nquangit.corestra.ui.component.UiPalette.muted(); }
+        };
+        top.add(text, BorderLayout.CENTER);
+        JPanel page = new JPanel(new BorderLayout(0, 4));
+        page.setBorder(BorderFactory.createEmptyBorder(4, 8, 6, 8));
+        page.add(top, BorderLayout.NORTH);
+        page.add(table, BorderLayout.CENTER);
+        return page;
+    }
+
+    private void saveFlowSwitches() {
+        FlowDefinition active = controller.activeFlow();
+        if (refreshing || active == null) return;
+        dev.nquangit.corestra.flow.FlowTriggerConfig old = active.triggerConfig();
+        controller.updateFlow(new FlowDefinition(active.id(), active.name(), active.description(), flowEnabledBox.isSelected(),
+                active.steps(), active.rules(), active.aggregation(), new dev.nquangit.corestra.flow.FlowTriggerConfig(
+                old.prerequisiteStepIds(), old.prerequisiteFlowIds(), old.recoveryFlowId(), sessionHandlingBox.isSelected(),
+                old.followUpHooks())));
     }
 }

@@ -1,71 +1,91 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.ui.component.MessageDialogs;
-import dev.nquangit.corestra.ui.component.UniqueLabels;
-
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.TotpReuse;
-import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.session.SessionAction;
+import dev.nquangit.corestra.session.SessionAuthenticationResult;
 import dev.nquangit.corestra.ui.component.BulkDelete;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
+import dev.nquangit.corestra.ui.component.Drawer;
+import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.MenuGroup;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.ui.session.SessionActionMenu;
 
-import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
-import javax.swing.JLabel;
+import javax.swing.JComponent;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
-import java.awt.Dimension;
+import java.awt.Component;
 import java.awt.FlowLayout;
-import java.awt.GridLayout;
-import java.util.ArrayList;
-import java.util.List;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private static final DateTimeFormatter STATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
             .withZone(ZoneId.systemDefault());
+    private static final int ID_COLUMN = 5;
     private final AccessUiController controller;
     private final DefaultTableModel tableModel;
     private final JTable table;
     private boolean editingEnabled = true;
 
     AuthProfilesPanel(AccessUiController controller) {
-        super(new BorderLayout(8, 8));
+        super(new BorderLayout(0, 4));
         this.controller = controller;
         tableModel = new DefaultTableModel(new Object[]{"Name", "Role", "Provider", "Auth State", "Enabled", "Id"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
+
+            @Override
+            public Class<?> getColumnClass(int column) {
+                return column == 4 ? Boolean.class : Object.class;
+            }
         };
         table = AccessTables.table(tableModel, "Right-click to add an auth profile (one per real actor)");
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(5));
-        RowActions.on(table)
-                .add("Add profile", whenEditable(() -> showEditor(null)))
-                .edit(whenEditable(() -> selectedProfile().ifPresent(this::showEditor)))
+        table.getColumnModel().getColumn(3).setCellRenderer(StatusPill.renderer(
+                value -> value instanceof AuthStateLabel state ? state.tone() : UiPalette.Tone.MUTED, String::valueOf));
+        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
+        RowActions actions = RowActions.on(table)
+                .add("Add profile", whenEditable(() -> openEditor(null)))
+                .edit(whenEditable(() -> selectedProfile().ifPresent(this::openEditor)))
                 .item("Duplicate", whenEditable(() -> duplicate(false)))
                 .item("Duplicate as blank template", whenEditable(() -> duplicate(true)))
                 .item("Auth actions…", () -> selectedProfile().ifPresent(this::showSessionActions))
-                .group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
-                .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE)
+                .group(MenuGroup.RUN)
+                .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(MenuGroup.DELETE)
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
                 .clearAll("auth profiles", whenEditable(this::deleteAllProfiles))
                 .install();
-
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        add(actions.headerBar("Auth Profiles"), BorderLayout.NORTH);
+        add(EmptyHint.wrap(table, "No auth profiles yet. Add one per real user (actor).",
+                EmptyHint.action("+ Add profile", whenEditable(() -> openEditor(null)))), BorderLayout.CENTER);
         refresh();
     }
 
@@ -74,28 +94,45 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             if (editingEnabled) {
                 action.run();
             } else {
-                dev.nquangit.corestra.ui.component.Toast.show(table, AuthenticationPanel.LOCKED);
+                Toast.show(table, AuthenticationPanel.LOCKED);
             }
         };
     }
 
     private void duplicate(boolean blankValues) {
-        selectedProfile().ifPresent(profile -> AccessTables.duplicate(table, 5, "Auth Profile",
-                () -> controller.duplicateAuthProfile(profile.id(), blankValues).id(), this::refresh));
+        selectedProfile().ifPresent(profile -> {
+            try {
+                AuthProfile copy = controller.duplicateAuthProfile(profile.id(), blankValues);
+                refresh();
+                AccessTables.selectId(table, ID_COLUMN, copy.id());
+                openEditor(copy);
+            } catch (IllegalArgumentException | IllegalStateException exception) {
+                showEditError(exception);
+            }
+        });
     }
 
     private void showSessionActions(AuthProfile profile) {
-        AccessUiController.SessionActions actions = controller.sessionActions().orElse(null);
         java.awt.Rectangle cell = table.getCellRect(table.getSelectedRow(), 0, true);
-        if (actions == null) return;
-        dev.nquangit.corestra.ui.session.SessionActionMenu.popup(actions.problems(profile.id()), action -> {
-            if (action == dev.nquangit.corestra.session.SessionAction.CLEAR) {
-                clearState(profile);
+        actionMenu(profile, () -> clearState(profile), () -> {
+        }).ifPresent(menu -> menu.show(table, cell.x + 16, cell.y + cell.height));
+    }
+
+    /**
+     * The session action menu for {@code profile}; {@code onClear} handles Clear, {@code afterRun} runs on the EDT after
+     * an action finished (its result is shown as a toast).
+     */
+    private java.util.Optional<javax.swing.JPopupMenu> actionMenu(AuthProfile profile, Runnable onClear, Runnable afterRun) {
+        AccessUiController.SessionActions actions = controller.sessionActions().orElse(null);
+        if (actions == null) return java.util.Optional.empty();
+        return java.util.Optional.of(SessionActionMenu.popup(actions.problems(profile.id()), action -> {
+            if (action == SessionAction.CLEAR) {
+                onClear.run();
                 return;
             }
-            new javax.swing.SwingWorker<dev.nquangit.corestra.session.SessionAuthenticationResult, Void>() {
+            new SwingWorker<SessionAuthenticationResult, Void>() {
                 @Override
-                protected dev.nquangit.corestra.session.SessionAuthenticationResult doInBackground() {
+                protected SessionAuthenticationResult doInBackground() {
                     return actions.run(profile.id(), action);
                 }
 
@@ -103,7 +140,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 protected void done() {
                     String text;
                     try {
-                        text = dev.nquangit.corestra.ui.session.SessionActionMenu.describe(action, get());
+                        text = SessionActionMenu.describe(action, get());
                     } catch (InterruptedException exception) {
                         Thread.currentThread().interrupt();
                         text = action.label() + " was interrupted";
@@ -112,13 +149,14 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                         text = action.label() + " failed: " + cause.getMessage();
                     }
                     refresh();
-                    dev.nquangit.corestra.ui.component.Toast.show(table, text);
+                    Toast.show(table, ChooserPopup.clip(text, 160));
+                    afterRun.run();
                 }
             }.execute();
-        }).show(table, cell.x + 16, cell.y + cell.height);
+        }));
     }
 
-    private void clearState(AuthProfile profile) {
+    private boolean clearState(AuthProfile profile) {
         int result = MessageDialogs.showConfirmDialog(this,
                 "Clear cached auth variables, headers, cookies, and expiry for \"" + profile.name()
                         + "\"? Credentials will be preserved.",
@@ -127,25 +165,100 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             try {
                 controller.clearAuthProfileState(profile.id());
                 refresh();
+                return true;
             } catch (IllegalArgumentException | IllegalStateException exception) {
                 showEditError(exception);
             }
         }
+        return false;
     }
 
-    private void showEditor(AuthProfile existing) {
+    private void openEditor(AuthProfile existing) {
+        openEditor(existing, null);
+    }
+
+    /** Opens the Auth Profile drawer; saved on close or with the save hotkey. {@code section} null = General. */
+    private void openEditor(AuthProfile existing, String section) {
         AuthProfileFormPanel form = new AuthProfileFormPanel(controller.authProviderOptions(), existing == null
                 ? null
                 : AuthProfileFormModel.from(existing));
-        while (FormDialogs.showForm(this, form, existing == null ? "Add Auth Profile" : "Edit Auth Profile", "access.authProfile")) {
+        String[] savedId = {existing == null ? "" : existing.id()};
+        AuthProfileFormModel opened = form.toModelOrNull();
+        List<Object> baseline = new ArrayList<>(List.of(fingerprint(opened)));
+        RecordDrawer drawer = new RecordDrawer(controller,
+                () -> !fingerprint(form.toModelOrNull()).equals(baseline.getFirst()), () -> {
             try {
-                controller.saveAuthProfile(existing == null ? "" : existing.id(), form.toModel());
+                AuthProfileFormModel model = form.toModel();
+                // State tables the user did not touch take the latest stored state (logins may run meanwhile).
+                AuthProfile latest = savedId[0].isEmpty() ? null : controller.authProfile(savedId[0]).orElse(null);
+                if (latest != null && opened != null && sameState(model, opened)) model = withStateOf(model, latest);
+                AuthProfile saved = controller.saveAuthProfile(savedId[0], model);
+                savedId[0] = saved.id();
+                baseline.set(0, fingerprint(form.toModelOrNull()));
                 refresh();
-                return;
+                return null;
             } catch (IllegalArgumentException | IllegalStateException exception) {
-                MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid Auth Profile", JOptionPane.ERROR_MESSAGE);
+                return exception.getMessage();
             }
+        }, form::setLocked);
+        Drawer.Handle[] handle = new Drawer.Handle[1];
+        JButton authActions = StyledButton.success("Auth actions ▾");
+        authActions.setToolTipText("Login, refresh, validate, keep-alive or expire this user's session (saves first)");
+        authActions.setEnabled(existing != null);
+        authActions.addActionListener(event -> {
+            if (!drawer.saveIfChanged(authActions)) return;
+            controller.authProfile(savedId[0]).ifPresent(profile -> actionMenu(profile, () -> {
+                if (clearState(profile)) reopen(handle[0], savedId[0], "Auth variables");
+            }, () -> reopen(handle[0], savedId[0], "Auth variables"))
+                    .ifPresentOrElse(menu -> menu.show(authActions, 0, authActions.getHeight()),
+                            () -> Toast.warn(authActions, "Auth actions are not available yet")));
+        });
+        JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        header.setOpaque(false);
+        header.add(form.enabled);
+        header.add(authActions);
+        header.add(drawer.statePill());
+        Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Profile" : existing.name())
+                .header(header)
+                .sections(form.sections())
+                .footerText(RecordDrawer.footer())
+                .width(0.65, 520, 1100);
+        if (existing == null) {
+            JButton create = StyledButton.primary("Create");
+            create.setToolTipText("Create this Auth Profile and close");
+            create.addActionListener(event -> {
+                if (savedId[0].isEmpty() && !drawer.saveNow(create, true)) return;
+                if (handle[0] != null) handle[0].close();
+            });
+            spec.footerButtons(create);
         }
+        handle[0] = drawer.open(table, spec, form.pages(), () -> form.totpCredentials.setLive(false));
+        form.totpCredentials.setLive(true); // ticks only while the TOTP page is on screen
+        if (section != null) handle[0].select(section);
+    }
+
+    /** After an auth action the stored state changed: show it by reopening the drawer (nothing unsaved is left). */
+    private void reopen(Drawer.Handle handle, String profileId, String section) {
+        if (handle == null || !handle.isOpen()) return;
+        handle.dispose();
+        controller.authProfile(profileId).ifPresent(profile -> openEditor(profile, section));
+    }
+
+    private static List<Object> fingerprint(AuthProfileFormModel m) {
+        if (m == null) return List.of("invalid");
+        return List.of(m.name(), m.role(), m.providerId(), m.enabled(), m.credentials(), m.variables(), m.headers(),
+                m.cookies(), m.expiresAtEpochMillis(), m.lastUpdatedAtEpochMillis(), m.totpReuse());
+    }
+
+    private static boolean sameState(AuthProfileFormModel a, AuthProfileFormModel b) {
+        return a.variables().equals(b.variables()) && a.headers().equals(b.headers()) && a.cookies().equals(b.cookies())
+                && a.expiresAtEpochMillis() == b.expiresAtEpochMillis();
+    }
+
+    private static AuthProfileFormModel withStateOf(AuthProfileFormModel m, AuthProfile latest) {
+        return new AuthProfileFormModel(m.name(), m.role(), m.providerId(), m.enabled(), m.credentials(),
+                latest.state().variables(), latest.state().headers(), latest.state().cookies(),
+                latest.state().expiresAtEpochMillis(), latest.state().lastUpdatedAtEpochMillis(), m.totpReuse());
     }
 
     private void deleteProfile(AuthProfile profile) {
@@ -178,7 +291,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             return java.util.Optional.empty();
         }
         int modelRow = table.convertRowIndexToModel(row);
-        String id = (String) tableModel.getValueAt(modelRow, 5);
+        String id = (String) tableModel.getValueAt(modelRow, ID_COLUMN);
         return controller.authProfile(id);
     }
 
@@ -198,6 +311,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void refresh() {
+        String selected = selectedProfile().map(AuthProfile::id).orElse("");
         tableModel.setRowCount(0);
         List<AuthProfile> profiles = controller.authProfiles();
         for (AuthProfile profile : profiles) {
@@ -205,10 +319,11 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                     profile.name(),
                     profile.role(),
                     providerName(profile.providerId()),
-                    authStateLabel(profile),
+                    authState(profile, System.currentTimeMillis()),
                     profile.enabled(),
                     profile.id()});
         }
+        if (!selected.isEmpty()) AccessTables.selectId(table, ID_COLUMN, selected);
     }
 
     private String providerName(String providerId) {
@@ -220,13 +335,22 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .orElse("Missing provider");
     }
 
-    private static String authStateLabel(AuthProfile profile) {
-        if (AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())) return "Manual";
+    /** Auth State cell: the text keeps the timestamp, the tone says valid / expired / not acquired. */
+    record AuthStateLabel(String text, UiPalette.Tone tone) {
+        @Override
+        public String toString() {
+            return text;
+        }
+    }
+
+    static AuthStateLabel authState(AuthProfile profile, long now) {
+        if (AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())) return new AuthStateLabel("Manual", UiPalette.Tone.MUTED);
         long expiresAt = profile.state().expiresAtEpochMillis();
-        if (profile.state().lastUpdatedAtEpochMillis() == 0L) return "Not acquired";
-        if (expiresAt == 0L) return "Expiry unknown";
+        if (profile.state().lastUpdatedAtEpochMillis() == 0L) return new AuthStateLabel("Not acquired", UiPalette.Tone.MUTED);
+        if (expiresAt == 0L) return new AuthStateLabel("Valid · expiry unknown", UiPalette.Tone.INFO);
         String timestamp = STATE_TIME.format(Instant.ofEpochMilli(expiresAt));
-        return expiresAt <= System.currentTimeMillis() ? "Expired " + timestamp : "Valid until " + timestamp;
+        return expiresAt <= now ? new AuthStateLabel("Expired " + timestamp, UiPalette.Tone.BAD)
+                : new AuthStateLabel("Valid until " + timestamp, UiPalette.Tone.OK);
     }
 
     /** Partitions stored credentials: true → TOTP (otpauth URI values), false → plain values. */
@@ -250,13 +374,15 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         return merged;
     }
 
-    private static final class AuthProfileFormPanel extends JPanel {
-        private final JTextField name = new JTextField();
-        private final JTextField role = new JTextField();
+    /** The drawer's pages: General, Credentials, TOTP, Auth variables, Headers, Cookies. */
+    static final class AuthProfileFormPanel extends JPanel {
+        private final JTextField name = new JTextField(28);
+        private final JTextField role = new JTextField(28);
         private final JComboBox<AuthProviderOption> provider = new JComboBox<>();
-        private final JCheckBox enabled = new JCheckBox("Enabled", true);
+        final JCheckBox enabled = new JCheckBox("Enabled", true);
+        private final JCheckBox enabledInGeneral = new JCheckBox("Enabled");
         private final KeyValueTablePanel credentials;
-        private final TotpCredentialsPanel totpCredentials;
+        final TotpCredentialsPanel totpCredentials;
         private final KeyValueTablePanel variables;
         private final KeyValueTablePanel headers;
         private final KeyValueTablePanel cookies;
@@ -264,12 +390,16 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 "Project default", "Wait for a fresh code", "Allow reuse"});
         private final long expiresAtEpochMillis;
         private final long lastUpdatedAtEpochMillis;
+        private final List<Drawer.Section> sections;
+        private final List<JComponent> pages = new ArrayList<>();
 
         AuthProfileFormPanel(List<AuthProviderOption> providerOptions, AuthProfileFormModel model) {
-            super(new BorderLayout(8, 8));
+            super(new BorderLayout());
             AuthProfileFormModel initial = model == null
                     ? new AuthProfileFormModel("New Auth Profile", "", true, java.util.Map.of(), java.util.Map.of(), java.util.Map.of())
                     : model;
+            enabledInGeneral.setModel(enabled.getModel());
+            enabled.setOpaque(false);
             name.setText(initial.name());
             role.setText(initial.role());
             enabled.setSelected(initial.enabled());
@@ -285,20 +415,50 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             cookies = new KeyValueTablePanel(initial.cookies(), "auth.cookie.");
             expiresAtEpochMillis = initial.expiresAtEpochMillis();
             lastUpdatedAtEpochMillis = initial.lastUpdatedAtEpochMillis();
+            provider.setToolTipText("The Auth Provider whose flows log this user in; Manual = values below only");
 
-            JPanel fields = new JPanel(new GridLayout(0, 4, 6, 6));
-            fields.add(new JLabel("Name"));
-            fields.add(name);
-            fields.add(new JLabel(""));
-            fields.add(enabled);
-            fields.add(new JLabel("Role"));
-            fields.add(role);
-            fields.add(new JLabel("Provider"));
-            fields.add(provider);
+            JComponent general = RecordDrawer.page(Section.stack(Section.of("General", null,
+                    RecordDrawer.form("Name", name, "", enabledInGeneral, "Role", role, "Provider", provider))), null);
+            JComponent credentialsPage = RecordDrawer.page(new WrappedText("Per-user login inputs. Auth flows read them as "
+                    + "credentials.username, credentials.password and similar keys."), credentials);
+            JComponent totpPage = RecordDrawer.page(Section.stack(Section.of("Code reuse", null,
+                    RecordDrawer.form("Code reuse", totpReuse))), totpCredentials);
+            JComponent variablesPage = RecordDrawer.page(new WrappedText("Cached or extracted auth state such as accessToken,"
+                    + " refreshToken, csrfToken or sessionId. The next login overwrites edited values."), variables);
+            JComponent headersPage = RecordDrawer.page(new WrappedText("Auth state headers ({{auth.header.<name>}})."), headers);
+            JComponent cookiesPage = RecordDrawer.page(new WrappedText("Auth state cookies ({{auth.cookie.<name>}})."), cookies);
+            sections = List.of(
+                    new Drawer.Section("General", null, general),
+                    new Drawer.Section("Credentials", () -> count(credentials.values().size()), credentialsPage),
+                    new Drawer.Section("TOTP", () -> count(totpCredentials.values().size()), totpPage),
+                    new Drawer.Section("Auth variables", () -> count(variables.values().size()), variablesPage),
+                    new Drawer.Section("Headers", () -> count(headers.values().size()), headersPage),
+                    new Drawer.Section("Cookies", () -> count(cookies.values().size()), cookiesPage));
+            sections.forEach(section -> pages.add((JComponent) section.component()));
+        }
 
-            add(fields, BorderLayout.NORTH);
-            add(buildValueTabs(), BorderLayout.CENTER);
-            setPreferredSize(new Dimension(760, 460));
+        private static String count(int n) {
+            return n == 0 ? null : String.valueOf(n);
+        }
+
+        List<Drawer.Section> sections() {
+            return sections;
+        }
+
+        List<JComponent> pages() {
+            return pages;
+        }
+
+        void setLocked(boolean locked) {
+            for (JComponent page : pages) setTreeEnabled(page, !locked);
+            enabled.setEnabled(!locked);
+        }
+
+        private static void setTreeEnabled(Component root, boolean value) {
+            root.setEnabled(value);
+            if (root instanceof java.awt.Container container) {
+                for (Component child : container.getComponents()) setTreeEnabled(child, value);
+            }
         }
 
         AuthProfileFormModel toModel() {
@@ -316,32 +476,13 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                     selectedTotpReuse());
         }
 
-        private JTabbedPane buildValueTabs() {
-            JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
-            credentials.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-            variables.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-            headers.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-            cookies.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-            tabs.addTab("Credentials", credentials);
-            tabs.setToolTipTextAt(0, "Per-user login inputs. Auth flows can read them as credentials.username, credentials.password, and similar keys.");
-            totpCredentials.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-            JPanel totpTab = new JPanel(new BorderLayout(0, 6));
-            JPanel reuseRow = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
-            JLabel reuseLabel = new JLabel("Code reuse");
-            reuseLabel.setLabelFor(totpReuse);
-            reuseLabel.setToolTipText(totpReuse.getToolTipText());
-            reuseRow.add(reuseLabel);
-            reuseRow.add(totpReuse);
-            totpTab.add(reuseRow, BorderLayout.NORTH);
-            totpTab.add(totpCredentials, BorderLayout.CENTER);
-            tabs.addTab("TOTP", totpTab);
-            tabs.setToolTipTextAt(1, "Time-based one-time password secrets; live codes are shown only while this tab is open.");
-            tabs.addChangeListener(event -> totpCredentials.setLive(tabs.getSelectedComponent() == totpTab));
-            tabs.addTab("Auth Variables", variables);
-            tabs.setToolTipTextAt(2, "Cached/extracted auth state such as accessToken, refreshToken, csrfToken, or sessionId.");
-            tabs.addTab("Headers", headers);
-            tabs.addTab("Cookies", cookies);
-            return tabs;
+        /** {@link #toModel()}, or null while the form is invalid. */
+        AuthProfileFormModel toModelOrNull() {
+            try {
+                return toModel();
+            } catch (IllegalArgumentException | IllegalStateException invalid) {
+                return null;
+            }
         }
 
         private TotpReuse selectedTotpReuse() {
@@ -373,7 +514,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 provider.addItem(new AuthProviderOption(options.get(index).id(), labels.get(index)));
             }
             for (int index = 0; index < provider.getItemCount(); index++) {
-                if (provider.getItemAt(index).id().equals(selectedProviderId)) {
+                if (Objects.equals(provider.getItemAt(index).id(), selectedProviderId)) {
                     provider.setSelectedIndex(index);
                     return;
                 }

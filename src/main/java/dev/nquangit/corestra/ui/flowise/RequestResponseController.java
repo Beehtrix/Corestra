@@ -133,7 +133,7 @@ public final class RequestResponseController {
             requestEditor.setRequest(showLastSent
                     ? HttpRequest.httpRequest(lastRequest)
                     : request == null
-                            ? HttpRequest.httpRequest("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
+                            ? HttpRequest.httpRequest("") // no step selected: show nothing rather than a fake request
                             : templateToMontoyaRequest(request));
             displayedRequest = request;
             displayedLastRequest = lastRequest;

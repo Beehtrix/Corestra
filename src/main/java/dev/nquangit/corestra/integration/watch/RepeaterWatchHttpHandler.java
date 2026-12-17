@@ -89,6 +89,20 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
     private final AtomicBoolean closed = new AtomicBoolean();
     private final ConcurrentHashMap<Integer, PendingWatch> pending = new ConcurrentHashMap<>();
     private volatile WatchProbeContexts probeContexts;
+    private volatile Consumer<Delivery> deliveries;
+
+    /**
+     * A completed watch with the Repeater request that triggered it (memory only; for the Watch console).
+     *
+     * @param result    result
+     * @param request   the request as sent (after auto trigger)
+     * @param variables request variables extracted from it
+     */
+    public record Delivery(WatchResult result, HttpRequest request, Map<String, String> variables) {
+        public Delivery {
+            variables = Map.copyOf(variables);
+        }
+    }
 
     /**
      * Creates the coordinator.
@@ -127,6 +141,11 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
         this.pendingTtlMillis = pendingTtlMillis;
     }
 
+    /** Receives each result with its triggering request <em>instead of</em> the results consumer; null = off. */
+    public void setDeliveryListener(Consumer<Delivery> listener) {
+        deliveries = listener;
+    }
+
     /** Remembers each matched request's variables and header lines here (for "Test probe"); null = off. */
     public void setProbeContexts(WatchProbeContexts contexts) {
         probeContexts = contexts;
@@ -160,7 +179,7 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
                     prepared.definition.timing().flowWaitMillis()).orElse(null);
             store(request.messageId(), new PendingWatch(prepared.definition, prepared.variables,
                     prepared.inheritedHeaders, prepared.before, notes, downstream, clock.millis(),
-                    RequestLogText.of(request)));
+                    RequestLogText.of(request), action.request() == null ? request : action.request()));
         } catch (RuntimeException failure) {
             report("Watch [" + prepared.definition.name() + "] skipped: " + describe(failure));
         }
@@ -195,7 +214,9 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
             }
             logResult(result, watch.request);
             try {
-                results.accept(result);
+                Consumer<Delivery> delivery = deliveries;
+                if (delivery != null) delivery.accept(new Delivery(result, watch.sent, watch.variables));
+                else results.accept(result);
             } catch (RuntimeException listener) {
                 report("Watch result listener failed: " + describe(listener));
             }
@@ -425,7 +446,7 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
     private record PendingWatch(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders,
                                 WatchSnapshot before, List<String> notes,
                                 AutoTriggerHttpHandler.SynchronousDownstream downstream, long createdAtMillis,
-                                String request) {
+                                String request, HttpRequest sent) {
         PendingWatch {
             variables = Map.copyOf(variables);
             inheritedHeaders = List.copyOf(inheritedHeaders);

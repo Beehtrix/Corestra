@@ -368,7 +368,10 @@ class SessionHandlerPanelTest {
 
         assertEquals(6, tabs.getTabCount());
         runOnEdt(() -> profileList.setSelectedIndex(1));
-        assertEquals(List.of("General", "Scope", "Scheduler", "State"), tabTitles(tabs));
+        assertEquals(List.of("General", "Scope", "Injection", "Extraction", "Scheduler", "State"), tabTitles(tabs),
+                "linked profiles keep the rule tabs (stable order) with a pointer to the Auth Provider");
+        javax.swing.JPanel cards = field(panel, "injectionCards", javax.swing.JPanel.class);
+        assertTrue(cards.getComponent(1).isVisible(), "linked card shown");
 
         runOnEdt(() -> profileList.setSelectedIndex(0));
         assertEquals(List.of("General", "Scope", "Injection", "Extraction", "Scheduler", "State"), tabTitles(tabs));
@@ -494,7 +497,7 @@ class SessionHandlerPanelTest {
     }
 
     @Test
-    void standaloneLiveResendFieldsLoadSaveWarnAndRejectInvalidInput() throws Exception {
+    void standaloneLiveTrafficLoadsSavesWarnsAndRejectsInvalidPatterns() throws Exception {
         SessionProfileRepository repository = new SessionProfileRepository();
         var custom = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("GET", "DELETE"), "(?i)/bye");
         SessionProfile standalone = profile("p1", "Owner", true);
@@ -502,30 +505,34 @@ class SessionHandlerPanelTest {
                 standalone.authConfig().withLiveResend(custom), standalone.scheduler(), List.of(), List.of()));
         SessionHandlerPanel panel = panel(repository);
         JList<?> profileList = field(panel, "profileList", JList.class);
-        var fields = field(panel, "liveResendFields", dev.nquangit.corestra.ui.component.LiveResendFields.class);
-        JLabel status = field(panel, "statusLabel", JLabel.class);
+        var traffic = field(panel, "liveTraffic", dev.nquangit.corestra.ui.component.LiveTrafficPanel.class);
 
         runOnEdt(() -> profileList.setSelectedIndex(1));
-        assertEquals("GET, DELETE", fields.methodsField().getText());
-        assertEquals("(?i)/bye", fields.ignorePathField().getText());
+        assertEquals(List.of("GET", "DELETE"), traffic.methodsField().getValues());
+        assertEquals(custom, traffic.policy());
+        assertEquals(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.RESEND, traffic.mode());
+
+        runOnEdt(() -> traffic.modeControl().setSelected(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.RELOGIN));
+        assertEquals(List.of(), repository.profile("p1").orElseThrow().authConfig().liveResend().methods());
+        runOnEdt(() -> traffic.modeControl().setSelected(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.RESEND));
+        assertEquals(List.of("GET", "DELETE"), repository.profile("p1").orElseThrow().authConfig().liveResend().methods());
+        assertTrue(panel.statusText().contains("state-changing"), panel.statusText());
+
+        runOnEdt(() -> traffic.modeControl().setSelected(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.OFF));
+        assertEquals(dev.nquangit.corestra.access.auth.AuthRetryPolicy.NO_RETRY,
+                repository.profile("p1").orElseThrow().authConfig().retryPolicy());
 
         runOnEdt(() -> {
-            fields.methodsField().setText("get, post");
-            fields.methodsField().postActionEvent();
+            traffic.setPatterns(List.of(new dev.nquangit.corestra.ui.component.PathPatterns.Row(true, "(",
+                    dev.nquangit.corestra.ui.component.PathPatterns.Kind.REGEX)));
+            traffic.modeControl().setSelected(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.RESEND);
         });
-        assertEquals(List.of("GET", "POST"), repository.profile("p1").orElseThrow().authConfig().liveResend().methods());
-        assertTrue(status.getText().contains("state-changing"), status.getText());
-
-        runOnEdt(() -> {
-            fields.ignorePathField().setText("(");
-            fields.ignorePathField().postActionEvent();
-        });
-        assertTrue(status.getText().startsWith("Not saved"), status.getText());
+        assertTrue(panel.statusText().startsWith("Not saved"), panel.statusText());
         assertEquals("(?i)/bye", repository.profile("p1").orElseThrow().authConfig().liveResend().ignorePathRegex());
 
-        runOnEdt(() -> fields.resetButton().doClick());
-        assertEquals(dev.nquangit.corestra.access.auth.LiveResendPolicy.defaults(),
-                repository.profile("p1").orElseThrow().authConfig().liveResend());
+        runOnEdt(() -> traffic.resetPatternsButton().doClick());
+        assertEquals(dev.nquangit.corestra.access.auth.LiveResendPolicy.DEFAULT_IGNORE_PATH_REGEX,
+                repository.profile("p1").orElseThrow().authConfig().liveResend().ignorePathRegex());
     }
 
     @Test
@@ -569,14 +576,13 @@ class SessionHandlerPanelTest {
     void runAuthNowKeepsVisibleResultAfterBackgroundRefresh() throws Exception {
         SessionHandlerPanel panel = panel(new SessionProfileRepository());
         JButton runAuthButton = field(panel, "runAuthButton", JButton.class);
-        JLabel statusLabel = field(panel, "statusLabel", JLabel.class);
+
 
         runOnEdt(runAuthButton::doClick);
-        waitForStatus(runAuthButton, statusLabel, "Authentication not run:");
+        waitForStatus(runAuthButton, panel, "Authentication not run:");
 
         assertTrue(runAuthButton.isEnabled());
-        assertTrue(statusLabel.getText().contains("No linked Auth Profile"));
-        assertEquals(statusLabel.getText(), statusLabel.getToolTipText());
+        assertTrue(panel.statusText().contains("No linked Auth Profile"));
     }
 
     @Test
@@ -585,10 +591,10 @@ class SessionHandlerPanelTest {
         repository.saveProfile(generalWithRules());
         SessionManager manager = manager(repository);
         SessionHandlerPanel panel = panel(manager);
-        JTextField ttlField = field(panel, "ttlField", JTextField.class);
+        javax.swing.JSpinner ttlField = field(panel, "ttlSpinner", javax.swing.JSpinner.class);
         JTable injectionTable = field(panel, "injectionTable", JTable.class);
 
-        runOnEdt(() -> ttlField.setText("999"));
+        runOnEdt(() -> ttlField.setValue(999L));
 
         manager.applyExtractionRules(
                 repository.profile(SessionProfile.GENERAL_ID).orElseThrow(),
@@ -599,7 +605,7 @@ class SessionHandlerPanelTest {
         });
 
         JTable stateTable = field(panel, "stateTable", JTable.class);
-        assertEquals("999", ttlField.getText());
+        assertEquals(999L, ((Number) ttlField.getValue()).longValue());
         assertEquals(1, injectionTable.getRowCount());
         assertEquals(1, stateTable.getRowCount());
     }
@@ -702,17 +708,17 @@ class SessionHandlerPanelTest {
         }
     }
 
-    private static void waitForStatus(JButton button, JLabel label, String expectedPrefix) throws Exception {
+    private static void waitForStatus(JButton button, SessionHandlerPanel panel, String expectedPrefix) throws Exception {
         long deadline = System.currentTimeMillis() + 3_000L;
         while (System.currentTimeMillis() < deadline) {
             runOnEdt(() -> {
             });
-            if (button.isEnabled() && label.getText().startsWith(expectedPrefix)) {
+            if (button.isEnabled() && panel.statusText().startsWith(expectedPrefix)) {
                 return;
             }
             Thread.sleep(10L);
         }
-        throw new AssertionError("Timed out waiting for auth result; current status: " + label.getText());
+        throw new AssertionError("Timed out waiting for auth result; current status: " + panel.statusText());
     }
 
     private static <T> T field(Object target, String fieldName, Class<T> type) throws Exception {

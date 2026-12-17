@@ -86,6 +86,23 @@ class ManualWatchHookTest {
         assertEquals(Set.of("alice", "bob"), hook.knownLanes());
     }
 
+    @Test void resultsCarryTheSentRequestAndSettingChangesNotifyViews() {
+        List<String> changes = new ArrayList<>();
+        hook.addSettingsListener(() -> changes.add(hook.isEnabled() + "/" + hook.probeAs()));
+        hook.setEnabled(true);
+        hook.setEnabled(true);
+        hook.setProbeAs("alice");
+        assertEquals(List.of("true/", "true/alice"), changes, "only real changes notify");
+        hook.setProbeAs("");
+        HttpRequest request = transfer("alice-cookie");
+        send("alice", request);
+        assertSame(request, results.getFirst().request());
+        assertEquals(Map.of("amount", "500"), results.getFirst().variables());
+        assertEquals(List.of("Cookie: alice-cookie"), hook.lastHeaders("alice", "https://bank.test:443").stream()
+                .filter(line -> line.startsWith("Cookie")).toList());
+        assertEquals(List.of(), hook.lastHeaders("bob", "https://bank.test:443"));
+    }
+
     @Test void probeAsUnknownOwnerFallsBackToCurrentLaneWithNote() {
         hook.setEnabled(true);
         hook.setProbeAs("carol");

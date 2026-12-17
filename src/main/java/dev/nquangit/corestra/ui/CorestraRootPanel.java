@@ -136,7 +136,7 @@ public final class CorestraRootPanel extends JPanel {
     }
 
     /**
-     * Installs the Log tab immediately before the last (Project) tab. Its title shows the
+     * Installs the Log tab immediately before the last (Project) tab. A red pill beside its title shows the
      * number of errors and warnings reported since the tab was last shown.
      *
      * @param panel Log panel
@@ -146,14 +146,50 @@ public final class CorestraRootPanel extends JPanel {
         Objects.requireNonNull(panel);
         tabs.insertTab("Log", null, panel, "Everything Corestra did at runtime (kept in memory only, never saved).",
                 Math.max(0, tabs.getTabCount() - 1));
-        panel.setUnseenListener(unseen -> {
-            int index = tabs.indexOfComponent(panel);
-            if (index >= 0) tabs.setTitleAt(index, unseen > 0 ? "Log (" + unseen + ")" : "Log");
-        });
+        // Tab component (title + pill): moves with the tab when later tabs are inserted; the title text stays "Log".
+        var badge = new dev.nquangit.corestra.ui.log.LogTabBadge("Log");
+        tabs.setTabComponentAt(tabs.indexOfComponent(panel), badge);
+        panel.setUnseenListener(badge::setCount);
         tabs.addChangeListener(event -> {
             if (tabs.getSelectedComponent() == panel) panel.markSeen();
         });
         ThemeCoordinator.applyTheme(panel, api); UiPolish.apply(panel);
+    }
+
+    /** Titles of every top-level tab, in order. */
+    public java.util.List<String> tabTitles() {
+        java.util.List<String> titles = new java.util.ArrayList<>();
+        for (int i = 0; i < tabs.getTabCount(); i++) titles.add(tabs.getTitleAt(i));
+        return titles;
+    }
+
+    /** Selects the top-level tab titled {@code title}; returns its component, or null when there is none. */
+    public java.awt.Component showTab(String title) {
+        int index = tabs.indexOfTab(title);
+        if (index < 0) return null;
+        tabs.setSelectedIndex(index);
+        return tabs.getComponentAt(index);
+    }
+
+    /** The selected top-level tab's component. */
+    public java.awt.Component selectedTab() {
+        return tabs.getSelectedComponent();
+    }
+
+    /** Binds the command palette key (customizable, works anywhere inside the Corestra tab). */
+    public void installCommandPalette(dev.nquangit.corestra.ui.palette.CommandRegistry registry) {
+        Objects.requireNonNull(registry, "registry");
+        putClientProperty(dev.nquangit.corestra.ui.component.ChooserPopup.TOP_CENTER, Boolean.TRUE);
+        getActionMap().put("corestraCommandPalette", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                dev.nquangit.corestra.ui.palette.CommandPalette.show(CorestraRootPanel.this, registry);
+            }
+
+            // Window-wide binding (works right after clicking a Corestra tab title), but only while Corestra is shown.
+            @Override public boolean isEnabled() { return isShowing(); }
+        });
+        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_IN_FOCUSED_WINDOW,
+                dev.nquangit.corestra.actions.HotkeyAction.COMMAND_PALETTE, "corestraCommandPalette");
     }
 
     /** Navigates to the explicitly installed manual workspace. */

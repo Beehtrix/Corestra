@@ -6,7 +6,8 @@ import dev.nquangit.corestra.access.auth.AuthInjectionMode;
 import dev.nquangit.corestra.access.auth.AuthInjectionRule;
 import dev.nquangit.corestra.access.auth.LiveResendPolicy;
 import dev.nquangit.corestra.ui.component.FormDialogs;
-import dev.nquangit.corestra.ui.component.LiveResendFields;
+import dev.nquangit.corestra.ui.component.LiveTrafficPanel;
+import dev.nquangit.corestra.ui.component.PathPatterns;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import javax.swing.JComboBox;
 import javax.swing.table.DefaultTableModel;
@@ -73,7 +74,7 @@ class AuthProvidersPanelTest {
         JPanel form = constructForm(AuthProviderFormModel.from(p), List.of(loginFlow()));
         var toModel = form.getClass().getDeclaredMethod("toModel");
         toModel.setAccessible(true);
-        LiveResendFields fields = descendants(form, LiveResendFields.class).getFirst();
+        LiveTrafficPanel fields = descendants(form, LiveTrafficPanel.class).getFirst();
         JTextArea contract = descendants(form, JTextArea.class).stream()
                 .filter(area -> area.getText().contains("Produced Auth State")).findFirst().orElseThrow();
         AtomicReference<AuthProviderFormModel> restored = new AtomicReference<>();
@@ -83,11 +84,12 @@ class AuthProvidersPanelTest {
             try {
                 restored.set((AuthProviderFormModel) toModel.invoke(form));
                 assertTrue(contract.getText().contains("state-changing"), contract.getText());
-                fields.ignorePathField().setText("(");
+                fields.setPatterns(List.of(new PathPatterns.Row(true, "(", PathPatterns.Kind.REGEX)));
                 try { toModel.invoke(form); } catch (java.lang.reflect.InvocationTargetException e) { invalid.set(e.getCause()); }
-                fields.ignorePathField().postActionEvent();
+                fields.modeControl().setSelected(LiveTrafficPanel.Mode.RELOGIN);
                 assertTrue(contract.getText().startsWith("ERROR"), contract.getText());
-                fields.resetButton().doClick();
+                fields.resetPatternsButton().doClick();
+                fields.modeControl().setSelected(LiveTrafficPanel.Mode.RESEND);
                 afterReset.set((AuthProviderFormModel) toModel.invoke(form));
             } catch (ReflectiveOperationException e) {
                 throw new AssertionError(e);
@@ -95,7 +97,8 @@ class AuthProvidersPanelTest {
         });
         assertEquals(custom, restored.get().liveResend());
         assertInstanceOf(IllegalArgumentException.class, invalid.get());
-        assertEquals(LiveResendPolicy.defaults(), afterReset.get().liveResend());
+        assertEquals(new LiveResendPolicy(List.of("GET", "DELETE"), LiveResendPolicy.DEFAULT_IGNORE_PATH_REGEX),
+                afterReset.get().liveResend());
     }
 
     @Test
@@ -210,7 +213,12 @@ class AuthProvidersPanelTest {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
             try {
-                form.set((JPanel) constructor.newInstance(model, flows));
+                AuthProvidersPanel.AuthProviderFormPanel built = (AuthProvidersPanel.AuthProviderFormPanel) constructor.newInstance(model, flows);
+                // The drawer shows the pages; here they are re-parented into the form so tests can search them.
+                built.setLayout(new javax.swing.BoxLayout(built, javax.swing.BoxLayout.Y_AXIS));
+                built.add(built.header());
+                built.pages().forEach(built::add);
+                form.set(built);
             } catch (Throwable throwable) {
                 failure.set(throwable);
             }

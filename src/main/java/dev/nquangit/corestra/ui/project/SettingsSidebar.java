@@ -138,6 +138,11 @@ public final class SettingsSidebar extends JPanel {
         selectVisible(name);
     }
 
+    /** Every page name in insertion order. */
+    public List<String> pageNames() {
+        return List.copyOf(pages.keySet());
+    }
+
     /** The page shown now. */
     public String selectedPage() {
         return selected;

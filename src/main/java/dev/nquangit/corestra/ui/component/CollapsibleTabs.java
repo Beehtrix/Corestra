@@ -56,7 +56,13 @@ public final class CollapsibleTabs extends JSplitPane {
         buttons.add(collapse, gap);
         Component bottom = tabs;
         if (flatLaf()) {
-            tabs.putClientProperty("JTabbedPane.trailingComponent", buttons);
+            // FlatLaf stretches the trailing component over the free tab-row space: keep the buttons at its right
+            // edge, and reserve their width so narrow windows never push them out.
+            JPanel trailing = new JPanel(new BorderLayout());
+            trailing.setOpaque(false);
+            trailing.add(buttons, BorderLayout.EAST);
+            trailing.setMinimumSize(buttons.getPreferredSize());
+            tabs.putClientProperty("JTabbedPane.trailingComponent", trailing);
         } else { // other look and feels: a strip beside the tabs, never over tab titles or scroll arrows
             JPanel east = new JPanel(new BorderLayout());
             east.add(buttons, BorderLayout.NORTH);

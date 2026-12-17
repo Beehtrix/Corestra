@@ -317,10 +317,13 @@ public final class CorestraBootstrap {
                 flowRepository::loadAll,
                 raceRunner,
                 controller::updateFlow);
-        AccessTestingPanel accessTestingPanel = new AccessTestingPanel(accessUiController);
+        AccessTestingPanel accessTestingPanel = new AccessTestingPanel(accessUiController, api);
         AuthenticationPanel authenticationPanel = new AuthenticationPanel(accessUiController);
         FlowisePanel flowisePanel = new FlowisePanel(controller, api, accessUiController, executionLog);
         SessionHandlerPanel sessionHandlerPanel = new SessionHandlerPanel(sessionManager, flowRepository::loadAll, settingsRepo);
+        sessionHandlerPanel.setAuthProviderOpener(providerId -> dev.nquangit.corestra.ui.access.AuthProviderEditor
+                .open(sessionHandlerPanel, accessUiController, providerId));
+        sessionHandlerPanel.setSchedulerSnapshot(sessionSchedulerService::snapshot);
         // Every new actor gets a disabled Session Handler profile selected by its X-Corestra-User header.
         accessUiController.setAuthProfileCreatedListener(profile -> sessionManager
                 .createLinkedProfile(profile.id(), profile.name())
@@ -395,7 +398,7 @@ public final class CorestraBootstrap {
         // "Test probe" reuses the variables/headers of the last live request each watch matched (memory only).
         var watchProbeContexts = new dev.nquangit.corestra.watch.WatchProbeContexts();
         WatchPanel watchPanel = new WatchPanel(watchRepository, api,
-                definition -> watchProbeContexts.test(watchEngine, definition));
+                definition -> watchProbeContexts.test(watchEngine, definition), watchEngine);
         registry.registerCloseable(watchPanel);
         // Manual Testing is built earlier; its transport late-binds the Watch hook (off until the user enables it).
         var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
@@ -403,7 +406,16 @@ public final class CorestraBootstrap {
         manualTransport.setWatchHook(manualWatch);
         var manualWatchPanel = manualPanel.installWatch(manualWatch);
         manualWatch.addListener(result -> javax.swing.SwingUtilities.invokeLater(() -> watchPanel.showResult(
-                result.result(), "Manual · " + manualWatchPanel.laneLabel(result.laneKey()))));
+                result.result(), "Manual · " + manualWatchPanel.laneLabel(result.laneKey()),
+                new dev.nquangit.corestra.ui.watch.WatchResultHistory.Trigger(
+                        dev.nquangit.corestra.integration.RequestLogText.of(result.request()), result.request(), result.variables()))));
+        // Watch console: context picker + the manual-send toggle / "Probe as" (the Manual Watch tab links there).
+        watchPanel.setContextSources(watchProbeContexts, manualWatch, manualWatchPanel::laneLabel);
+        manualWatchPanel.setOpenWatchTab(() -> {
+            if (javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JTabbedPane.class, watchPanel)
+                    instanceof javax.swing.JTabbedPane tabs) tabs.setSelectedComponent(watchPanel);
+            watchPanel.showConsole();
+        });
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
         rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);
@@ -411,6 +423,11 @@ public final class CorestraBootstrap {
                 level -> api.persistence().preferences().setString(logLevelPref, level.name()));
         registry.registerCloseable(logPanel);
         rootPanel.installLog(logPanel, api);
+        // Command palette (Ctrl+Alt+K inside the Corestra tab): providers read the current flows/profiles on open.
+        var commandPalette = new dev.nquangit.corestra.ui.palette.CommandRegistry();
+        dev.nquangit.corestra.ui.palette.PaletteCommands.install(commandPalette, rootPanel, controller, manualController,
+                manualPanel, sessionManager, accessUiController, projectPanel);
+        rootPanel.installCommandPalette(commandPalette);
         flowisePanel.setManualTestingAction(flow -> {
             try { manualPanel.copyFrom(flow); rootPanel.showManualTesting(); }
             catch (RuntimeException exception) {
@@ -558,6 +575,9 @@ public final class CorestraBootstrap {
                 watchRepository::load, watchEngine, extractionService, autoTriggerHttpHandler,
                 trafficOrigin, watchPanel::showResult, errorLog.sink(CorestraLog.Area.WATCH, CorestraLog.Level.WARN));
         repeaterWatchHttpHandler.setProbeContexts(watchProbeContexts);
+        repeaterWatchHttpHandler.setDeliveryListener(delivery -> watchPanel.showResult(delivery.result(), "Repeater",
+                new dev.nquangit.corestra.ui.watch.WatchResultHistory.Trigger(
+                        dev.nquangit.corestra.integration.RequestLogText.of(delivery.request()), delivery.request(), delivery.variables())));
         registry.registerCloseable(repeaterWatchHttpHandler);
         api.http().registerHttpHandler(repeaterWatchHttpHandler);
 
