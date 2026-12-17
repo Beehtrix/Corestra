@@ -73,6 +73,21 @@ class ManualVariablesViewTest {
         assertEquals(wide, stale, "a stale resizing mark does not squeeze the key column");
     }
 
+    @Test void clearingRowsWhileOneIsSelectedDoesNotThrow() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        var model = new javax.swing.table.DefaultTableModel(new Object[]{"Variable", "Value"}, 0);
+        var table = new javax.swing.JTable(model);
+        var errors = new java.util.ArrayList<Throwable>();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            new ManualVariablesView(table, model);
+            model.addRow(new Object[]{"auth.a", "1"}); model.addRow(new Object[]{"auth.b", "2"});
+            table.setRowSelectionInterval(1, 1);
+            try { model.setRowCount(0); model.addRow(new Object[]{"data.x", "3"}); } catch (Throwable t) { errors.add(t); }
+        });
+        flush();
+        assertTrue(errors.isEmpty(), () -> "switching actor threw " + errors);
+    }
+
     private static String widthsOf(javax.swing.JTable t) {
         var m = t.getColumnModel();
         return "table=" + t.getWidth() + " key=" + m.getColumn(0).getWidth() + "/" + m.getColumn(0).getPreferredWidth()

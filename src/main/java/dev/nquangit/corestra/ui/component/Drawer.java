@@ -17,6 +17,8 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.FocusTraversalPolicy;
@@ -349,11 +351,8 @@ public final class Drawer {
                 for (int i = 0; i < sections.size(); i++) {
                     Section s = sections.get(i);
                     if (s.group() != null && !s.group().equals(lastGroup)) {
-                        JLabel g = new JLabel(s.group().toUpperCase(java.util.Locale.ROOT));
-                        g.setForeground(KitColors.muted());
+                        GroupHeader g = new GroupHeader(s.group(), i == 0);
                         if (base != null) g.setFont(base.deriveFont(Font.BOLD, Math.max(9f, base.getSize2D() - 2f)));
-                        g.setBorder(BorderFactory.createEmptyBorder(i == 0 ? 2 : 10, 12, 3, 12));
-                        g.setAlignmentX(LEFT_ALIGNMENT);
                         nav.add(g);
                     }
                     lastGroup = s.group();
@@ -429,12 +428,44 @@ public final class Drawer {
     }
 
     /** One nav row: selection bar, label, optional badge. Up/Down move, click/Enter/Space select. */
+    /** A category title in the nav: small muted capitals and a rule to the right; not clickable. */
+    private static final class GroupHeader extends JLabel {
+        GroupHeader(String text, boolean first) {
+            super(text.toUpperCase(java.util.Locale.ROOT));
+            setBorder(BorderFactory.createEmptyBorder(first ? 4 : 12, 12, 4, 10));
+            setAlignmentX(LEFT_ALIGNMENT);
+        }
+
+        @Override public Color getForeground() { return KitColors.muted(); }
+
+        @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            FontMetrics fm = g.getFontMetrics(getFont());
+            java.awt.Insets in = getInsets();
+            int x = in.left + fm.stringWidth(getText()) + 8, y = in.top + fm.getAscent() - fm.getAscent() / 3;
+            if (x < getWidth() - in.right) { g.setColor(KitColors.line()); g.drawLine(x, y, getWidth() - in.right, y); }
+        }
+    }
+
+    /** Badge colour by what it says: errors red, warnings amber, "on"/"OK" green; anything else neutral (null). */
+    static UiPalette.Tone badgeTone(String badge) {
+        String b = badge == null ? "" : badge.strip().toLowerCase(java.util.Locale.ROOT);
+        if (b.contains("error") || b.contains("invalid")) return UiPalette.Tone.BAD;
+        if (b.contains("warning")) return UiPalette.Tone.WARN;
+        if (b.equals("on") || b.equals("ok")) return UiPalette.Tone.OK;
+        return null;
+    }
+
     private static final class NavRow extends JLabel {
         private final Panel owner;
         private final int index;
         private final Section section;
-        private boolean selected;
+        private boolean selected, hover;
         private String badge = "";
+        private static final int INDENT = 20; // items sit under their category title (12)
 
         NavRow(Panel owner, int index, Section section) {
             this.owner = owner;
@@ -442,12 +473,17 @@ public final class Drawer {
             this.section = section;
             setFocusable(true);
             setAlignmentX(LEFT_ALIGNMENT);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             getAccessibleContext().setAccessibleName(section.name());
             addMouseListener(new MouseAdapter() {
                 @Override
                 public void mousePressed(MouseEvent e) {
                     owner.selectIndex(index, true);
                 }
+
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
             });
             addFocusListener(new FocusAdapter() {
                 @Override
@@ -487,7 +523,7 @@ public final class Drawer {
         public Dimension getPreferredSize() {
             FontMetrics fm = getFontMetrics(font());
             int badgeWidth = badge.isEmpty() ? 0 : fm.stringWidth(badge) + 16;
-            return new Dimension(Math.max(150, fm.stringWidth(section.name()) + badgeWidth + 30), fm.getHeight() + 10);
+            return new Dimension(Math.max(150, fm.stringWidth(section.name()) + badgeWidth + INDENT + 18), fm.getHeight() + 10);
         }
 
         @Override
@@ -513,6 +549,9 @@ public final class Drawer {
                 g2.fillRect(0, 0, w, h);
                 g2.setColor(KitColors.selectionBar());
                 g2.fillRect(0, 0, 3, h);
+            } else if (hover) {
+                g2.setColor(UiTheme.blend(KitColors.bar(), KitColors.line(), 0.45f));
+                g2.fillRect(0, 0, w, h);
             }
             g2.setFont(font());
             FontMetrics fm = g2.getFontMetrics();
@@ -521,17 +560,18 @@ public final class Drawer {
             if (!badge.isEmpty()) {
                 int bw = fm.stringWidth(badge) + 10;
                 int bh = fm.getHeight() - 2;
-                g2.setColor(KitColors.line());
+                UiPalette.Tone tone = badgeTone(badge);
+                g2.setColor(tone == null ? KitColors.line() : tone.background());
                 g2.fillRoundRect(right - bw, (h - bh) / 2, bw, bh, bh, bh);
-                g2.setColor(KitColors.text());
+                g2.setColor(tone == null ? KitColors.text() : tone.foreground());
                 g2.drawString(badge, right - bw + 5, baseline);
                 right -= bw + 6;
             }
             g2.setColor(KitColors.text());
             String name = section.name();
-            Rectangle clip = new Rectangle(12, 0, Math.max(0, right - 12), h);
+            Rectangle clip = new Rectangle(INDENT, 0, Math.max(0, right - INDENT), h);
             g2.clip(clip);
-            g2.drawString(name, 12, baseline);
+            g2.drawString(name, INDENT, baseline);
             g2.setClip(null);
             if (isFocusOwner()) {
                 g2.setColor(KitColors.focus());
