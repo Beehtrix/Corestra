@@ -17,6 +17,7 @@ import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.InlineEditor;
+import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.util.Duplicates;
 
@@ -365,72 +366,51 @@ public final class FlowTabsPanel extends JTabbedPane {
     }
 
     private JPopupMenu buildTabContextMenu(FlowDefinition flow, FlowGroup group) {
-        JPopupMenu menu = new JPopupMenu();
-
-        JMenuItem rename = new JMenuItem("Rename…");
-        rename.addActionListener(e -> SwingUtilities.invokeLater(() -> renameFlow(flow)));
-        menu.add(rename);
-
-        JMenuItem duplicate = new JMenuItem("Duplicate");
-        duplicate.addActionListener(e -> duplicateFlow(flow));
-        menu.add(duplicate);
-
-        JMenuItem analyze = new JMenuItem("Analyze & apply rules…");
-        analyze.addActionListener(e -> currentFlow(flow).ifPresent(current -> FlowRuleAnalysisAction.run(this, controller, current)));
-        menu.add(analyze);
-
-        JMenuItem toggle = new JMenuItem(flow.enabled() ? "Disable" : "Enable");
-        toggle.setToolTipText("Disabled flows are skipped by session handling and auto-trigger");
-        toggle.addActionListener(e -> currentFlow(flow).ifPresent(current -> controller.updateFlow(new FlowDefinition(
-                current.id(), current.name(), current.description(), !current.enabled(),
-                current.steps(), current.rules(), current.aggregation(), current.triggerConfig()))));
-        menu.add(toggle);
+        List<MenuGroup.Entry> items = new java.util.ArrayList<>();
+        items.add(menuEntry(MenuGroup.EDIT, "Rename…", () -> SwingUtilities.invokeLater(() -> renameFlow(flow))));
+        items.add(menuEntry(MenuGroup.CREATE, "Duplicate", () -> duplicateFlow(flow)));
+        items.add(menuEntry(MenuGroup.SUGGEST, "Analyze & apply rules…",
+                () -> currentFlow(flow).ifPresent(current -> FlowRuleAnalysisAction.run(this, controller, current))));
+        MenuGroup.Entry toggle = menuEntry(MenuGroup.EDIT, flow.enabled() ? "Disable" : "Enable",
+                () -> currentFlow(flow).ifPresent(current -> controller.updateFlow(new FlowDefinition(
+                        current.id(), current.name(), current.description(), !current.enabled(),
+                        current.steps(), current.rules(), current.aggregation(), current.triggerConfig()))));
+        toggle.item().setToolTipText("Disabled flows are skipped by session handling and auto-trigger");
+        items.add(toggle);
 
         if (manualTestingAction != null) {
-            JMenuItem manual = new JMenuItem("Copy to Manual Testing");
-            manual.addActionListener(e -> controller.flows().stream().filter(f -> f.id().equals(flow.id())).findFirst().ifPresent(manualTestingAction));
-            menu.add(manual);
+            items.add(menuEntry(MenuGroup.CREATE, "Copy to Manual Testing", () -> controller.flows().stream()
+                    .filter(f -> f.id().equals(flow.id())).findFirst().ifPresent(manualTestingAction)));
         }
 
         if (accessController != null) {
-            menu.addSeparator();
-            JMenuItem addFlowTarget = new JMenuItem("Add Flow as Access Target");
-            addFlowTarget.addActionListener(e -> addFlowAsAccessTarget(flow));
-            menu.add(addFlowTarget);
-
-            JMenuItem addMatrixTarget = new JMenuItem("Add Flow Last Step as Matrix Target");
-            addMatrixTarget.addActionListener(e -> addFlowLastStepAsMatrixTarget(flow));
-            menu.add(addMatrixTarget);
-
-            JMenuItem createTemplates = new JMenuItem("Create Templates from Flow Steps");
-            createTemplates.addActionListener(e -> createTemplatesFromFlowSteps(flow));
-            menu.add(createTemplates);
-
-            JMenuItem createProvider = new JMenuItem("Create Auth Provider from Flow…");
-            createProvider.setToolTipText("Opens the Auth Provider editor with this flow as the login flow");
-            createProvider.addActionListener(e -> currentFlow(flow).ifPresent(current ->
-                    dev.nquangit.corestra.ui.access.AuthProviderEditor.createFromFlow(this, accessController, current)));
-            createProvider.setEnabled(!accessController.isPlanRunning());
-            menu.add(createProvider);
+            items.add(menuEntry(MenuGroup.SUGGEST, "Add Flow as Access Target", () -> addFlowAsAccessTarget(flow)));
+            items.add(menuEntry(MenuGroup.SUGGEST, "Add Flow Last Step as Matrix Target", () -> addFlowLastStepAsMatrixTarget(flow)));
+            items.add(menuEntry(MenuGroup.SUGGEST, "Create Templates from Flow Steps", () -> createTemplatesFromFlowSteps(flow)));
+            MenuGroup.Entry createProvider = menuEntry(MenuGroup.SUGGEST, "Create Auth Provider from Flow…",
+                    () -> currentFlow(flow).ifPresent(current ->
+                            dev.nquangit.corestra.ui.access.AuthProviderEditor.createFromFlow(this, accessController, current)));
+            createProvider.item().setToolTipText("Opens the Auth Provider editor with this flow as the login flow");
+            createProvider.item().setEnabled(!accessController.isPlanRunning());
+            items.add(createProvider);
         }
 
-        menu.addSeparator();
-        menu.add(addToGroupMenu(flow));
+        items.add(new MenuGroup.Entry(MenuGroup.EDIT, addToGroupMenu(flow)));
         if (group != null) {
-            JMenuItem remove = new JMenuItem("Remove from group");
-            remove.addActionListener(e -> saveGroups(FlowGroups.unassign(groups(), flow.id())));
-            menu.add(remove);
+            items.add(menuEntry(MenuGroup.EDIT, "Remove from group", () -> saveGroups(FlowGroups.unassign(groups(), flow.id()))));
         } else {
             // A grouped flow takes its group's colour.
-            menu.add(colorMenu(resolveColorIndex(flow), i -> { saveColorIndex(flow.id(), i); entries = List.of(); refresh(); }));
+            items.add(new MenuGroup.Entry(MenuGroup.EDIT, colorMenu(resolveColorIndex(flow),
+                    i -> { saveColorIndex(flow.id(), i); entries = List.of(); refresh(); })));
         }
+        items.add(menuEntry(MenuGroup.DELETE, "Delete…", () -> deleteFlow(flow)));
+        return MenuGroup.popup(items);
+    }
 
-        menu.addSeparator();
-        JMenuItem delete = new JMenuItem("Delete…");
-        delete.addActionListener(e -> deleteFlow(flow));
-        menu.add(delete);
-
-        return menu;
+    private static MenuGroup.Entry menuEntry(MenuGroup group, String label, Runnable action) {
+        JMenuItem item = new JMenuItem(label);
+        item.addActionListener(e -> action.run());
+        return new MenuGroup.Entry(group, item);
     }
 
     private static JMenu colorMenu(int current, java.util.function.IntConsumer onPick) {
@@ -667,30 +647,22 @@ public final class FlowTabsPanel extends JTabbedPane {
         panel.setToolTipText(group.name() + " (" + label.size() + " flows) - click to "
                 + (group.collapsed() ? "expand" : "collapse"));
 
-        JPopupMenu menu = new JPopupMenu();
-        JMenuItem addFlow = new JMenuItem("Add flow…");
-        addFlow.addActionListener(e -> SwingUtilities.invokeLater(() -> chooseFlowForGroup(group)));
-        menu.add(addFlow);
-        JMenuItem duplicate = new JMenuItem("Duplicate group");
-        duplicate.setToolTipText("Copies every flow of the group into a new group placed after it");
-        duplicate.addActionListener(e -> duplicateGroup(group.id()));
-        menu.add(duplicate);
-        menu.addSeparator();
-        JMenuItem rename = new JMenuItem("Rename…");
-        rename.addActionListener(e -> SwingUtilities.invokeLater(() -> {
-            if (renameEditor != null) renameEditor.commit();
-            renameEditor = InlineEditor.start(name, value -> updateGroup(group.id(), g -> g.withName(value)));
-        }));
-        menu.add(rename);
-        JMenuItem toggle = new JMenuItem(group.collapsed() ? "Expand" : "Collapse");
-        toggle.addActionListener(e -> updateGroup(group.id(), g -> g.withCollapsed(!g.collapsed())));
-        menu.add(toggle);
-        menu.add(colorMenu(group.color(), i -> updateGroup(group.id(), g -> g.withColor(i))));
-        menu.addSeparator();
-        JMenuItem ungroup = new JMenuItem("Ungroup");
-        ungroup.setToolTipText("Keeps the flows, removes only the group");
-        ungroup.addActionListener(e -> saveGroups(FlowGroups.ungroup(groups(), group.id())));
-        menu.add(ungroup);
+        MenuGroup.Entry duplicate = menuEntry(MenuGroup.CREATE, "Duplicate group", () -> duplicateGroup(group.id()));
+        duplicate.item().setToolTipText("Copies every flow of the group into a new group placed after it");
+        MenuGroup.Entry ungroup = menuEntry(MenuGroup.DELETE, "Ungroup",
+                () -> saveGroups(FlowGroups.ungroup(groups(), group.id())));
+        ungroup.item().setToolTipText("Keeps the flows, removes only the group");
+        JPopupMenu menu = MenuGroup.popup(List.of(
+                menuEntry(MenuGroup.CREATE, "Add flow…", () -> SwingUtilities.invokeLater(() -> chooseFlowForGroup(group))),
+                duplicate,
+                menuEntry(MenuGroup.EDIT, "Rename…", () -> SwingUtilities.invokeLater(() -> {
+                    if (renameEditor != null) renameEditor.commit();
+                    renameEditor = InlineEditor.start(name, value -> updateGroup(group.id(), g -> g.withName(value)));
+                })),
+                menuEntry(MenuGroup.EDIT, group.collapsed() ? "Expand" : "Collapse",
+                        () -> updateGroup(group.id(), g -> g.withCollapsed(!g.collapsed()))),
+                new MenuGroup.Entry(MenuGroup.EDIT, colorMenu(group.color(), i -> updateGroup(group.id(), g -> g.withColor(i)))),
+                ungroup));
 
         MouseAdapter handler = new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {

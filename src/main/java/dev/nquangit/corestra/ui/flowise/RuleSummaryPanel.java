@@ -453,26 +453,43 @@ public final class RuleSummaryPanel extends JPanel {
             return;
         }
 
+        // Checkbox rows (click to toggle), like Auto extract: no Ctrl-click multi-selection.
+        boolean[] checked = new boolean[entries.size()];
+        for (int i = 0; i < entries.size(); i++) checked[i] = entries.get(i).preselected();
         JList<SuggestionEntry> list = new JList<>(entries.toArray(SuggestionEntry[]::new));
+        list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
         list.setCellRenderer((values, value, index, selected, focus) -> {
             // Measure at the visible width: rows measured wider than shown were cut off (long tokens).
             int width = values.getParent() instanceof javax.swing.JViewport viewport && viewport.getWidth() > 0
                     ? viewport.getWidth() : 700;
-            WrappedText label = new WrappedText(value.label(), width);
-            label.setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
-            label.setToolTipText(value.tooltip());
-            label.setOpaque(true);
-            label.setBackground(selected ? values.getSelectionBackground() : values.getBackground());
-            label.setForeground(selected ? values.getSelectionForeground() : values.getForeground());
-            return label;
+            javax.swing.JCheckBox box = new javax.swing.JCheckBox();
+            box.setSelected(checked[index]);
+            box.setOpaque(false);
+            WrappedText label = new WrappedText(value.label(), Math.max(100, width - box.getPreferredSize().width - 8));
+            label.setOpaque(false);
+            label.setForeground(values.getForeground());
+            JPanel boxColumn = new JPanel(new BorderLayout());
+            boxColumn.setOpaque(false);
+            boxColumn.add(box, BorderLayout.NORTH);
+            JPanel row = new JPanel(new BorderLayout(4, 0));
+            row.setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 4));
+            row.setToolTipText(value.tooltip());
+            row.setBackground(values.getBackground());
+            row.add(boxColumn, BorderLayout.WEST);
+            row.add(label, BorderLayout.CENTER);
+            return row;
         });
-        List<Integer> preselected = new ArrayList<>();
-        for (int i = 0; i < entries.size(); i++) {
-            if (entries.get(i).preselected()) preselected.add(i);
-        }
-        list.setSelectedIndices(preselected.stream().mapToInt(Integer::intValue).toArray());
+        list.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mousePressed(java.awt.event.MouseEvent event) {
+                int index = list.locationToIndex(event.getPoint());
+                java.awt.Rectangle cell = index < 0 ? null : list.getCellBounds(index, index);
+                if (cell == null || !cell.contains(event.getPoint())) return;
+                checked[index] = !checked[index];
+                list.repaint(cell);
+            }
+        });
         JPanel content = new JPanel(new BorderLayout(0, 6));
-        JLabel hint = new JLabel("Select the correlations to apply. New extractors are added to their producer step.");
+        JLabel hint = new JLabel("Tick the correlations to apply. New extractors are added to their producer step.");
         hint.setToolTipText("Matched by value against earlier steps' captured responses and by name. "
                 + "LOW items (values that also appear in an earlier request) are not pre-selected.");
         content.add(hint, BorderLayout.NORTH);
@@ -486,8 +503,10 @@ public final class RuleSummaryPanel extends JPanel {
             }
         });
         content.add(scroll, BorderLayout.CENTER);
-        if (!FormDialogs.showForm(this, content, "Review injection suggestions")
-                || list.getSelectedValuesList().isEmpty()) return;
+        List<SuggestionEntry> chosen = new ArrayList<>();
+        if (!FormDialogs.showForm(this, content, "Review injection suggestions")) return;
+        for (int i = 0; i < entries.size(); i++) if (checked[i]) chosen.add(entries.get(i));
+        if (chosen.isEmpty()) return;
 
         // Apply to the flow as it is now: the user may have edited it while the analysis ran.
         FlowDefinition flow = controller.activeFlow();
@@ -500,7 +519,7 @@ public final class RuleSummaryPanel extends JPanel {
         }
         List<InjectRule> byName = new ArrayList<>(step.injectRules());
         List<CorrelationSuggestion> byValue = new ArrayList<>();
-        for (SuggestionEntry entry : list.getSelectedValuesList()) {
+        for (SuggestionEntry entry : chosen) {
             if (entry.byName() != null) byName.add(entry.byName().rule());
             if (entry.byValue() != null) byValue.add(entry.byValue());
         }

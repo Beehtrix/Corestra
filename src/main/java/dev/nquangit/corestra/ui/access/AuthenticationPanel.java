@@ -5,7 +5,10 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.Timer;
+import dev.nquangit.corestra.ui.component.UiTheme;
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Font;
 import java.util.Objects;
 
 /**
@@ -13,6 +16,7 @@ import java.util.Objects;
  * Session Handler, and Access Testing.
  */
 public final class AuthenticationPanel extends JPanel {
+    static final String LOCKED = "Authentication editing is locked while an Access Testing plan is running.";
     private final AccessUiController controller;
     private final AuthProvidersPanel providersPanel;
     private final AuthProfilesPanel profilesPanel;
@@ -35,8 +39,12 @@ public final class AuthenticationPanel extends JPanel {
                 "Manage shared actors, roles, credentials, and cached authentication state.");
         tabs.addChangeListener(event -> refreshSelectedTab(tabs));
 
-        statusLabel = new JLabel("Authentication editing is locked while an Access Testing plan is running.");
+        statusLabel = new JLabel(LOCKED);
         statusLabel.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+        statusLabel.setOpaque(true);
+        statusLabel.setBackground(UiTheme.pick(new Color(0xFEF3C7), new Color(0x4A3A12)));
+        statusLabel.setForeground(UiTheme.pick(new Color(0x92400E), new Color(0xFCD34D)));
+        statusLabel.setFont(statusLabel.getFont().deriveFont(Font.BOLD));
         add(statusLabel, BorderLayout.NORTH);
         add(tabs, BorderLayout.CENTER);
 
@@ -64,7 +72,7 @@ public final class AuthenticationPanel extends JPanel {
         boolean locked = controller.isPlanRunning();
         providersPanel.setEditingEnabled(!locked);
         profilesPanel.setEditingEnabled(!locked);
-        // Only shown while it matters: right-click actions are silently ignored during a running plan.
+        // Only shown while it matters; ignored right-click actions show a toast.
         statusLabel.setVisible(locked);
     }
 
