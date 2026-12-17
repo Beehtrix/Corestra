@@ -18,6 +18,10 @@ import dev.nquangit.corestra.flow.control.StepConditionOperator;
 import dev.nquangit.corestra.flow.control.StepConditionSource;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.SegmentedControl;
+import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.TableHeaderBar;
+import dev.nquangit.corestra.ui.component.UiPalette;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultCellEditor;
@@ -26,7 +30,7 @@ import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JTabbedPane;
+import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
@@ -69,13 +73,16 @@ public final class ConditionActionPanel extends JPanel {
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setFillsViewportHeight(true);
         table.getTableHeader().setReorderingAllowed(false);
-        RowActions.on(table).add("Add rule", this::addRule).edit(this::editRule)
+        TableHeaderBar bar = RowActions.on(table).add("Add rule", this::addRule).edit(this::editRule)
                 .item("Duplicate", this::duplicateRule)
                 .item("Enable / disable", this::toggleRule).remove(this::removeRule)
-                .clearAll("rules", this::clearAllRules).install();
-
-        add(EmptyHint.wrap(table, "No rules. Right-click to add one; rules run after this step's response."),
-                BorderLayout.CENTER);
+                .clearAll("rules", this::clearAllRules).install().headerBar("Conditions & actions");
+        JPanel content = new JPanel(new BorderLayout(0, 2));
+        content.setBorder(BorderFactory.createEmptyBorder(2, 6, 4, 6));
+        content.add(bar, BorderLayout.NORTH);
+        content.add(EmptyHint.wrap(table, "No rules. They run after this step's response (retry, sleep, stop, trigger a flow).",
+                EmptyHint.action("+ Add rule", this::addRule)), BorderLayout.CENTER);
+        add(content, BorderLayout.CENTER);
         controller.addFlowChangeListener(this::refresh);
         refresh();
     }
@@ -204,7 +211,10 @@ public final class ConditionActionPanel extends JPanel {
     private static final class RuleDialog {
         private final JTextField name = new JTextField(24);
         private final JCheckBox enabled = new JCheckBox("Enabled");
-        private final JComboBox<ConditionMatchPolicy> matchPolicy = EnumLabels.combo(ConditionMatchPolicy.values());
+        private final SegmentedControl<ConditionMatchPolicy> matchPolicy = new SegmentedControl<ConditionMatchPolicy>()
+                .addSegment(ConditionMatchPolicy.ALL, "All conditions", "Every enabled condition must match (AND)")
+                .addSegment(ConditionMatchPolicy.ANY, "Any condition", "At least one enabled condition matches (OR)");
+        private final JLabel error = new JLabel(" ");
         private final ConditionTable conditions;
         private final ActionTable actions;
         private final String id;
@@ -213,9 +223,10 @@ public final class ConditionActionPanel extends JPanel {
             this.id = initial == null ? UUID.randomUUID().toString() : initial.id();
             name.setText(initial == null ? "New Condition Action Rule" : initial.name());
             enabled.setSelected(initial == null || initial.enabled());
-            matchPolicy.setSelectedItem(initial == null ? ConditionMatchPolicy.ALL : initial.matchPolicy());
+            matchPolicy.setSelected(initial == null ? ConditionMatchPolicy.ALL : initial.matchPolicy());
             conditions = new ConditionTable(initial == null ? List.of() : initial.conditions());
             actions = new ActionTable(initial == null ? List.of() : initial.actions(), flows);
+            error.setForeground(UiPalette.Tone.BAD.foreground());
         }
 
         private static Optional<StepConditionActionRule> show(
@@ -224,17 +235,15 @@ public final class ConditionActionPanel extends JPanel {
                 List<FlowDefinition> flows) {
             RuleDialog editor = new RuleDialog(initial, flows);
             JPanel panel = editor.panel();
-            while (true) {
-                if (!FormDialogs.showForm(parent, panel,
-                        initial == null ? "Add Condition & Actions" : "Edit Condition & Actions")) {
-                    return Optional.empty();
-                }
+            while (FormDialogs.showForm(parent, panel,
+                    initial == null ? "Add Condition & Actions" : "Edit Condition & Actions", "flowise.conditionRule")) {
                 try {
                     return Optional.of(editor.toRule());
                 } catch (IllegalArgumentException exception) {
-                    MessageDialogs.showMessageDialog(parent, exception.getMessage(), "Invalid Rule", JOptionPane.ERROR_MESSAGE);
+                    editor.error.setText(exception.getMessage()); // shown inline; the form reopens as it was
                 }
             }
+            return Optional.empty();
         }
 
         private JPanel panel() {
@@ -242,20 +251,24 @@ public final class ConditionActionPanel extends JPanel {
             top.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
             top.add(new JLabel("Name"), constraints(0, 0, 0, GridBagConstraints.NONE));
             top.add(name, constraints(1, 0, 1, GridBagConstraints.HORIZONTAL));
-            top.add(new JLabel("Match"), constraints(2, 0, 0, GridBagConstraints.NONE));
-            top.add(matchPolicy, constraints(3, 0, 0, GridBagConstraints.NONE));
-            top.add(enabled, constraints(4, 0, 0, GridBagConstraints.NONE));
-            matchPolicy.setToolTipText("ALL = every enabled condition (AND); ANY = at least one (OR). For HTTP 403 or 429 "
-                    + "use one RESPONSE_STATUS IN 403,429 condition, or two EQUALS conditions with ANY.");
+            top.add(enabled, constraints(2, 0, 0, GridBagConstraints.NONE));
+            matchPolicy.setToolTipText("For HTTP 403 or 429 use one Response status IN 403,429 condition, or two equals conditions with Any.");
 
-            JTabbedPane tabs = new JTabbedPane();
-            tabs.addTab("Conditions", conditions);
-            tabs.addTab("Actions", actions);
+            JPanel conditionsPage = new JPanel(new BorderLayout(0, 2));
+            conditionsPage.add(conditions.headerBar("When").addTrailing(matchPolicy), BorderLayout.NORTH);
+            conditionsPage.add(conditions, BorderLayout.CENTER);
+            JPanel actionsPage = new JPanel(new BorderLayout(0, 2));
+            actionsPage.add(actions.headerBar("Then, top to bottom"), BorderLayout.NORTH);
+            actionsPage.add(actions, BorderLayout.CENTER);
+            JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, conditionsPage, actionsPage);
+            split.setResizeWeight(0.55);
+            split.setBorder(BorderFactory.createEmptyBorder());
 
             JPanel panel = new JPanel(new BorderLayout());
-            panel.setPreferredSize(new Dimension(720, 340));
+            panel.setPreferredSize(new Dimension(760, 440));
             panel.add(top, BorderLayout.NORTH);
-            panel.add(tabs, BorderLayout.CENTER);
+            panel.add(split, BorderLayout.CENTER);
+            panel.add(error, BorderLayout.SOUTH);
             return panel;
         }
 
@@ -265,12 +278,12 @@ public final class ConditionActionPanel extends JPanel {
                 throw new IllegalArgumentException("Rule name must not be blank");
             }
             List<StepCondition> configuredConditions = conditions.conditions();
-            if (enabled.isSelected()) validateConditions((ConditionMatchPolicy) matchPolicy.getSelectedItem(), configuredConditions);
+            if (enabled.isSelected()) validateConditions(matchPolicy.getSelected(), configuredConditions);
             return new StepConditionActionRule(
                     id,
                     trimmedName,
                     enabled.isSelected(),
-                    (ConditionMatchPolicy) matchPolicy.getSelectedItem(),
+                    matchPolicy.getSelected(),
                     configuredConditions,
                     actions.actions());
         }
@@ -316,6 +329,7 @@ public final class ConditionActionPanel extends JPanel {
             }
         };
         private final JTable table = EnumLabels.install(new JTable(model));
+        private final RowActions rows;
 
         /** Selector only for named lookups; value and Case only where the operator compares (Case not for regex/numbers). */
         private boolean applies(int row, int column) {
@@ -359,7 +373,7 @@ public final class ConditionActionPanel extends JPanel {
                     + "FAILURE_TYPE: TIMEOUT, CONNECTION_ERROR, CONNECTION_REFUSED, DNS_ERROR, TLS_ERROR, NO_RESPONSE, "
                     + "TRANSPORT_ERROR (IN for a list). RESPONSE_STATUS / NOT_EXISTS = no HTTP response. "
                     + "Input, session binding and cancellation errors remain terminal.");
-            RowActions.on(table).add("Add condition", () -> model.addRow(new Object[]{
+            Runnable addCondition = () -> model.addRow(new Object[]{
                     true,
                     StepConditionSource.RESPONSE_STATUS,
                     "",
@@ -368,9 +382,14 @@ public final class ConditionActionPanel extends JPanel {
                     "200",
                     false,
                     false,
-                    UUID.randomUUID().toString()})).remove(() -> removeSelected(table, model))
+                    UUID.randomUUID().toString()});
+            rows = RowActions.on(table).add("Add condition", addCondition).remove(() -> removeSelected(table, model))
                     .clearAll("conditions", this::clearAll).install();
-            add(EmptyHint.wrap(table, "No conditions. Right-click to add one."), BorderLayout.CENTER);
+            add(EmptyHint.wrap(table, "No conditions yet.", EmptyHint.action("+ Add condition", addCondition)), BorderLayout.CENTER);
+        }
+
+        TableHeaderBar headerBar(String title) {
+            return rows.headerBar(title);
         }
 
         void clearAll() {
@@ -472,6 +491,7 @@ public final class ConditionActionPanel extends JPanel {
             }
         };
         private final JTable table;
+        private final RowActions rows;
 
         ActionTable(List<StepAction> actions, List<FlowDefinition> flows) {
             super(new BorderLayout());
@@ -495,15 +515,24 @@ public final class ConditionActionPanel extends JPanel {
                     + "); Retry = additional attempts (0–" + FlowEngine.MAX_RETRY_LIMIT + ", default "
                     + FlowEngine.DEFAULT_RETRY_LIMIT + "); Trigger flow = flow to run. "
                     + "Actions run top to bottom: place Sleep before Retry. Exhausted retries stop the flow.");
-            RowActions.on(table).add("Add action", () -> model.addRow(new Object[]{
+            Runnable addAction = () -> model.addRow(new Object[]{
                             true,
                             StepActionType.BREAK_FLOW,
                             "",
-                            UUID.randomUUID().toString()}))
+                            UUID.randomUUID().toString()});
+            rows = RowActions.on(table).add("Add action", addAction)
                     .item("Move up", () -> moveSelected(-1)).item("Move down", () -> moveSelected(1))
                     .remove(() -> removeSelected(table, model))
                     .clearAll("actions", this::clearAll).install();
-            add(EmptyHint.wrap(table, "No actions. Right-click to add one."), BorderLayout.CENTER);
+            add(EmptyHint.wrap(table, "No actions.", EmptyHint.action("+ Add action", addAction)), BorderLayout.CENTER);
+        }
+
+        /** Header with visible ↑ / ↓ (order matters: actions run top to bottom). */
+        TableHeaderBar headerBar(String title) {
+            StyledButton up = StyledButton.icon("↑", "Move up"), down = StyledButton.icon("↓", "Move down");
+            up.addActionListener(e -> moveSelected(-1));
+            down.addActionListener(e -> moveSelected(1));
+            return rows.headerBar(title).addTrailing(down).addTrailing(up);
         }
 
         void clearAll() {

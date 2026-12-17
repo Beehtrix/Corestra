@@ -11,6 +11,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
+import javax.swing.JComponent;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import java.awt.BorderLayout;
@@ -23,7 +24,7 @@ public final class StepTargetPanel extends JPanel {
     private final FlowWorkspaceController controller;
     private final WrappedText status = new WrappedText("No step selected.", 620);
     private final WrappedText preview = new WrappedText("", 620);
-    private final StyledButton edit = StyledButton.primary("Set step rule…");
+    private final StyledButton edit = StyledButton.neutral("Set step rule…");
     private final StyledButton useFlow = StyledButton.neutral("Use flow target");
     private final JCheckBox enabled = new JCheckBox("Enabled");
     private boolean refreshing;
@@ -47,9 +48,9 @@ public final class StepTargetPanel extends JPanel {
         actions.add(enabled);
         content.add(actions);
         content.add(Box.createVerticalStrut(8));
-        preview.setBorder(BorderFactory.createTitledBorder("Preview"));
-        preview.setAlignmentX(LEFT_ALIGNMENT);
-        content.add(preview);
+        JComponent previewSection = dev.nquangit.corestra.ui.component.Section.of("Preview", null, preview);
+        previewSection.setAlignmentX(LEFT_ALIGNMENT);
+        content.add(previewSection);
         add(content, BorderLayout.NORTH);
 
         edit.addActionListener(event -> editRule());

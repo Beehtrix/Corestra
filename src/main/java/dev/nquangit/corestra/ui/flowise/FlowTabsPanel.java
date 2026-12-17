@@ -286,7 +286,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         if (cf != null) close.setFont(cf.deriveFont(cf.getSize2D() + 1f));
         close.setToolTipText("Delete this flow");
         close.addMouseListener(new MouseAdapter() {
-            @Override public void mouseEntered(MouseEvent e) { close.setForeground(new Color(0xEF4444)); }
+            @Override public void mouseEntered(MouseEvent e) { close.setForeground(dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground()); }
             @Override public void mouseExited(MouseEvent e)  { close.setForeground(UIManager.getColor("Label.foreground")); }
         });
         close.addActionListener(e -> deleteFlow(flow));
@@ -605,7 +605,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         if (dragSource == null || dropIndex < 0 || dropIndex >= getTabCount()) return;
         Rectangle r = getBoundsAt(dropIndex);
         if (r == null) return;
-        g.setColor(UiTheme.pick(new Color(0x3B82F6), new Color(0x60A5FA)));
+        g.setColor(dev.nquangit.corestra.ui.component.UiPalette.selectionBar());
         g.fillRect((dropAfter ? r.x + r.width : r.x) - 1, r.y, 3, r.height);
     }
 
