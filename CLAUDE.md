@@ -90,7 +90,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   Compare (off-EDT, cached): `ManualLaneMatrix` (steps × actors, equality groups after `ManualIgnoreRules`,
   key `corestra.manual.compare.ignore`), `ManualPairDiff`, `ManualSeenValues`, `ManualRequestIdentity`,
   `ManualCompareSummary`; marks persisted by `ManualMarkStore` (`corestra.manual.marks`). Layout: no Save button
-  (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` wraps chips, flows reorder via `moveFlow`.
+  (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu), flows reorder via `moveFlow`.
   Promote: `ManualPromotionPlanner` →
   `ManualPromoteDialog`; promoted targets set `AccessFlowTarget.inlineTemplates` (Access runner renders manual
   `{{var}}` itself). No automatic verdict anywhere in Manual Testing. UI shows raw values (no masking);
