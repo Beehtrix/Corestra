@@ -38,7 +38,7 @@ import java.util.function.Consumer;
  * {@link #policy()} throws {@link IllegalArgumentException} for an invalid pattern so callers report it through
  * their own validation.</p>
  */
-public final class LiveTrafficPanel extends JPanel {
+public final class LiveTrafficPanel extends JPanel implements javax.swing.Scrollable {
     /** Re-login behaviour on a live failure-rule match. */
     public enum Mode { OFF, RELOGIN, RESEND }
 
@@ -247,6 +247,32 @@ public final class LiveTrafficPanel extends JPanel {
     public void setEditable(boolean value) {
         editable = value;
         refreshState();
+    }
+
+    @Override
+    public Dimension getPreferredScrollableViewportSize() {
+        return getPreferredSize();
+    }
+
+    @Override
+    public int getScrollableUnitIncrement(java.awt.Rectangle visible, int orientation, int direction) {
+        return 16;
+    }
+
+    @Override
+    public int getScrollableBlockIncrement(java.awt.Rectangle visible, int orientation, int direction) {
+        return Math.max(16, visible.height - 32);
+    }
+
+    /** Fills the scroll pane's width (text wraps) and scrolls vertically. */
+    @Override
+    public boolean getScrollableTracksViewportWidth() {
+        return true;
+    }
+
+    @Override
+    public boolean getScrollableTracksViewportHeight() {
+        return getParent() != null && getParent().getHeight() > getPreferredSize().height;
     }
 
     private void modePicked(Mode picked) {
