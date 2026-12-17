@@ -317,7 +317,7 @@ public final class CorestraBootstrap {
                 flowRepository::loadAll,
                 raceRunner,
                 controller::updateFlow);
-        AccessTestingPanel accessTestingPanel = new AccessTestingPanel(accessUiController);
+        AccessTestingPanel accessTestingPanel = new AccessTestingPanel(accessUiController, api);
         AuthenticationPanel authenticationPanel = new AuthenticationPanel(accessUiController);
         FlowisePanel flowisePanel = new FlowisePanel(controller, api, accessUiController, executionLog);
         SessionHandlerPanel sessionHandlerPanel = new SessionHandlerPanel(sessionManager, flowRepository::loadAll, settingsRepo);

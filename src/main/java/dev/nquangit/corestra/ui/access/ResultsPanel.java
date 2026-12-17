@@ -1,27 +1,44 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.ui.component.EnumLabels;
-import dev.nquangit.corestra.ui.component.MessageDialogs;
-import dev.nquangit.corestra.ui.component.EmptyHint;
-
+import burp.api.montoya.MontoyaApi;
+import dev.nquangit.corestra.access.matrix.AccessTestCase;
 import dev.nquangit.corestra.access.result.AccessEvidence;
 import dev.nquangit.corestra.access.result.AccessTestResult;
+import dev.nquangit.corestra.access.result.Verdict;
+import dev.nquangit.corestra.ui.component.Drawer;
+import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.SegmentedControl;
+import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.UiPalette.Tone;
 
+import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
-import javax.swing.JDialog;
+import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JFileChooser;
+import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.RowFilter;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.io.File;
@@ -30,23 +47,56 @@ import java.nio.file.Files;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
+/** Run results: verdict filter, Burp request/response editors for the evidence, post-check summary, finding drafts. */
 final class ResultsPanel extends JPanel implements AccessTabPanel {
+    private static final int VERDICT = 3;
+    private static final int ID = 6;
+    private static final DateTimeFormatter FINISHED = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(ZoneId.systemDefault());
+
+    /** Verdict filter segments; {@code null} verdict = all. */
+    enum Filter {
+        ALL(null, "All"), SUSPICIOUS(Verdict.SUSPICIOUS, "Suspicious"), REVIEW(Verdict.REVIEW, "Review"),
+        ERROR(Verdict.ERROR, "Error"), OK(Verdict.OK, "OK");
+
+        final Verdict verdict;
+        final String label;
+
+        Filter(Verdict verdict, String label) {
+            this.verdict = verdict;
+            this.label = label;
+        }
+    }
+
     private final AccessUiController controller;
     private final DefaultTableModel tableModel;
     private final JTable table;
-    private final JTextArea request = new JTextArea();
-    private final JTextArea response = new JTextArea();
+    private final TableRowSorter<DefaultTableModel> sorter;
+    private final SegmentedControl<Filter> filter = new SegmentedControl<>();
+    private final JTextField search = new JTextField(16);
+    private final RawMessageView request;
+    private final RawMessageView response;
     private final JTextArea postChecks = new JTextArea();
-    private static final DateTimeFormatter FINISHED = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-            .withZone(ZoneId.systemDefault());
     private Map<String, String> names = Map.of();
 
     ResultsPanel(AccessUiController controller) {
-        super(new BorderLayout(8, 8));
+        this(controller, null);
+    }
+
+    ResultsPanel(AccessUiController controller, MontoyaApi api) {
+        super(new BorderLayout(8, 4));
         this.controller = controller;
-        tableModel = new DefaultTableModel(new Object[]{"Test Case", "Status", "Verdict", "Reason", "Finished", "Id"}, 0) {
+        setBorder(BorderFactory.createEmptyBorder(6, 8, 8, 8));
+        request = RawMessageView.request(api, false);
+        response = RawMessageView.response(api);
+        tableModel = new DefaultTableModel(
+                new Object[]{"Test case", "Actor", "Expected", "Verdict", "Reason", "Finished", "Id"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -54,57 +104,130 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         };
         table = EnumLabels.install(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(5));
+        table.getColumnModel().getColumn(VERDICT).setCellRenderer(StatusPill.renderer(ResultsPanel::tone, EnumLabels::label));
+        table.getColumnModel().getColumn(VERDICT).setPreferredWidth(90);
+        table.getColumnModel().getColumn(VERDICT).setMaxWidth(120);
+        table.getColumnModel().getColumn(2).setMaxWidth(90);
+        table.getColumnModel().getColumn(4).setPreferredWidth(320);
+        sorter = new TableRowSorter<>(tableModel);
+        table.setRowSorter(sorter);
+        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID));
         RowActions.on(table).edit("Finding draft…", this::showFindingDraft).install();
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 showEvidence();
             }
         });
-        request.setEditable(false);
-        response.setEditable(false);
         postChecks.setEditable(false);
-        for (JTextArea area : new JTextArea[]{request, response, postChecks}) {
-            area.setLineWrap(true);
-            area.setWrapStyleWord(true);
-        }
+        postChecks.setLineWrap(true);
+        postChecks.setWrapStyleWord(true);
+        postChecks.setFont(new Font(Font.MONOSPACED, Font.PLAIN, postChecks.getFont().getSize()));
 
-        JSplitPane evidenceSplit = new JSplitPane(
-                JSplitPane.HORIZONTAL_SPLIT,
-                labelled("Request", new JScrollPane(request)),
-                labelled("Response", new JScrollPane(response)));
+        for (Filter value : Filter.values()) {
+            filter.addSegment(value, value.label, value.verdict == null ? "Every result"
+                    : "Results with verdict " + value.label);
+        }
+        filter.addChangeListener(value -> applyFilter());
+        search.setToolTipText("Filter by test case, actor or reason");
+        search.putClientProperty("JTextField.placeholderText", "Filter…");
+        search.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { applyFilter(); }
+            @Override public void removeUpdate(DocumentEvent e) { applyFilter(); }
+            @Override public void changedUpdate(DocumentEvent e) { applyFilter(); }
+        });
+        JButton draft = StyledButton.neutral("Finding draft…");
+        draft.setToolTipText("Markdown finding draft for the selected result (double-click a row)");
+        draft.addActionListener(event -> showFindingDraft());
+        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        bar.add(filter);
+        bar.add(search);
+        bar.add(draft);
+
+        JSplitPane evidenceSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+                Section.of("Request", null, request.panel()),
+                Section.of("Response", null, response.panel()));
         evidenceSplit.setResizeWeight(0.5);
-        JSplitPane lowerSplit = new JSplitPane(
-                JSplitPane.VERTICAL_SPLIT,
-                evidenceSplit,
-                labelled("Post-checks", new JScrollPane(postChecks)));
+        evidenceSplit.setBorder(BorderFactory.createEmptyBorder());
+        JSplitPane lowerSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, evidenceSplit,
+                Section.of("Post-checks, flow steps and teardown", null, new JScrollPane(postChecks)));
         lowerSplit.setResizeWeight(0.7);
+        lowerSplit.setBorder(BorderFactory.createEmptyBorder());
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, EmptyHint.wrap(table,
                 "No results yet. Run Matrix rows; double-click a result for its finding draft."), lowerSplit);
         split.setResizeWeight(0.4);
+        split.setBorder(BorderFactory.createEmptyBorder());
+        add(bar, BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
         refreshUi();
+    }
+
+    static Tone tone(Object verdict) {
+        if (!(verdict instanceof Verdict value)) return Tone.MUTED;
+        return switch (value) {
+            case OK -> Tone.OK;
+            case SUSPICIOUS -> Tone.BAD;
+            case ERROR -> Tone.WARN;
+            case REVIEW -> Tone.INFO;
+            case NOT_RUN -> Tone.MUTED;
+        };
     }
 
     private void showFindingDraft() {
         String resultId = selectedResultId();
         if (resultId.isBlank()) {
-            MessageDialogs.showMessageDialog(this, "Select a result first.",
-                    "Create Finding Draft", JOptionPane.INFORMATION_MESSAGE);
+            Toast.info(this, "Select a result first.");
             return;
         }
+        String markdown;
         try {
-            String markdown = controller.savedFindingDraft(resultId)
+            markdown = controller.savedFindingDraft(resultId)
                     .map(dev.nquangit.corestra.access.report.SavedFindingDraft::markdown)
                     .orElseGet(() -> new dev.nquangit.corestra.access.report.MarkdownFindingExporter()
                             .export(controller.createFindingDraft(resultId)));
-            FindingDraftDialog dialog = new FindingDraftDialog(resultId, markdown);
-            dialog.setLocationRelativeTo(this);
-            dialog.setVisible(true);
         } catch (IllegalArgumentException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Create Finding Draft", JOptionPane.ERROR_MESSAGE);
+            return;
         }
+        JTextArea area = new JTextArea(markdown, 24, 80);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setCaretPosition(0);
+        JLabel error = AccessDrawers.errorLabel();
+        JButton copy = StyledButton.primary("Copy Markdown");
+        JButton saveDraft = StyledButton.neutral("Save draft");
+        JButton saveFile = StyledButton.neutral("Save to file…");
+        copy.addActionListener(event -> {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(area.getText()), null);
+            Toast.success(this, "Finding draft copied");
+        });
+        saveDraft.addActionListener(event -> {
+            try {
+                controller.saveFindingDraft(resultId, area.getText());
+                error.setText("");
+                Toast.success(this, "Finding draft saved");
+            } catch (IllegalArgumentException exception) {
+                error.setText(exception.getMessage());
+            }
+        });
+        saveFile.addActionListener(event -> {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setSelectedFile(new File("corestra-finding-draft.md"));
+            if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+            try {
+                Files.writeString(chooser.getSelectedFile().toPath(), area.getText());
+                Toast.success(this, "Saved " + chooser.getSelectedFile().getName());
+            } catch (IOException exception) {
+                error.setText(exception.getMessage());
+            }
+        });
+        JPanel body = new JPanel(new BorderLayout());
+        body.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        body.add(new JScrollPane(area), BorderLayout.CENTER);
+        Drawer.open(this, new Drawer.Spec("Finding draft · " + names.getOrDefault(selectedTestCaseId(), "result"))
+                .body(body)
+                .footerText("Markdown; edits are kept only after Save draft")
+                .footerButtons(error, saveDraft, saveFile, copy));
     }
 
     @Override
@@ -112,40 +235,60 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         String selected = selectedResultId();
         tableModel.setRowCount(0);
         names = AccessUi.namesById(controller);
-        for (AccessTestResult result : controller.results()) {
+        Map<String, AccessTestCase> cases = controller.testCases().stream()
+                .collect(Collectors.toMap(AccessTestCase::id, Function.identity(), (a, b) -> a));
+        List<AccessTestResult> results = controller.results();
+        for (AccessTestResult result : results) {
+            AccessTestCase testCase = cases.get(result.testCaseId());
             tableModel.addRow(new Object[]{
                     names.getOrDefault(result.testCaseId(), "(deleted row)"),
-                    result.runStatus(),
+                    testCase == null ? "" : AccessUi.name(names, testCase.target().targetAuthProfileId()),
+                    testCase == null ? "" : testCase.expected(),
                     result.verdict(),
                     AccessUi.humanize(result.reason(), names),
                     result.finishedAtEpochMillis() == 0 ? ""
                             : FINISHED.format(Instant.ofEpochMilli(result.finishedAtEpochMillis())),
                     result.id()});
         }
+        int index = 0;
+        for (Filter value : Filter.values()) {
+            long count = value.verdict == null ? results.size()
+                    : results.stream().filter(result -> result.verdict() == value.verdict).count();
+            if (filter.getComponent(index) instanceof AbstractButton segment) segment.setText(value.label + " " + count);
+            index++;
+        }
+        filter.revalidate();
         select(selected);
         showEvidence();
     }
 
+    private void applyFilter() {
+        Filter selected = filter.getSelected();
+        String text = search.getText().strip().toLowerCase(Locale.ROOT);
+        sorter.setRowFilter(new RowFilter<>() {
+            @Override
+            public boolean include(Entry<? extends DefaultTableModel, ? extends Integer> entry) {
+                if (selected != null && selected.verdict != null && entry.getValue(VERDICT) != selected.verdict) return false;
+                if (text.isEmpty()) return true;
+                for (int column : new int[]{0, 1, 4}) {
+                    if (entry.getStringValue(column).toLowerCase(Locale.ROOT).contains(text)) return true;
+                }
+                return false;
+            }
+        });
+    }
+
     private void showEvidence() {
         String resultId = selectedResultId();
-        if (resultId.isBlank()) {
+        AccessEvidence evidence = resultId.isBlank() ? null : controller.evidenceByResultId(resultId).orElse(null);
+        if (evidence == null) {
             request.setText("");
             response.setText("");
             postChecks.setText("");
             return;
         }
-        controller.evidenceByResultId(resultId).ifPresentOrElse(this::showEvidence, () -> {
-            request.setText("");
-            response.setText("");
-            postChecks.setText("");
-        });
-    }
-
-    private void showEvidence(AccessEvidence evidence) {
         request.setText(evidence.renderedRequestRaw());
         response.setText(evidence.responseRaw());
-        request.setCaretPosition(0);
-        response.setCaretPosition(0);
         postChecks.setText(flowStepSummary(evidence) + postCheckSummary(evidence) + teardownSummary(evidence));
         postChecks.setCaretPosition(0);
     }
@@ -259,8 +402,13 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         if (row < 0) {
             return "";
         }
-        int modelRow = table.convertRowIndexToModel(row);
-        return (String) tableModel.getValueAt(modelRow, 5);
+        return (String) tableModel.getValueAt(table.convertRowIndexToModel(row), ID);
+    }
+
+    private String selectedTestCaseId() {
+        String id = selectedResultId();
+        return controller.results().stream().filter(result -> result.id().equals(id))
+                .map(AccessTestResult::testCaseId).findFirst().orElse("");
     }
 
     private void select(String id) {
@@ -268,83 +416,10 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
             return;
         }
         for (int row = 0; row < tableModel.getRowCount(); row++) {
-            if (id.equals(tableModel.getValueAt(row, 5))) {
-                table.setRowSelectionInterval(row, row);
+            if (id.equals(tableModel.getValueAt(row, ID))) {
+                int view = table.convertRowIndexToView(row);
+                if (view >= 0) table.setRowSelectionInterval(view, view);
                 return;
-            }
-        }
-    }
-
-    private static JPanel labelled(String title, JScrollPane child) {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createTitledBorder(title));
-        panel.add(child, BorderLayout.CENTER);
-        return panel;
-    }
-
-    private final class FindingDraftDialog extends JDialog {
-        private final String resultId;
-        private final JTextArea markdown = new JTextArea(24, 80);
-
-        FindingDraftDialog(String resultId, String initialMarkdown) {
-            super(javax.swing.SwingUtilities.getWindowAncestor(ResultsPanel.this),
-                    "Finding Draft",
-                    java.awt.Dialog.ModalityType.APPLICATION_MODAL);
-            this.resultId = resultId;
-            markdown.setText(initialMarkdown);
-            markdown.setCaretPosition(0);
-            setLayout(new BorderLayout(8, 8));
-            add(new JScrollPane(markdown), BorderLayout.CENTER);
-            add(buttons(), BorderLayout.SOUTH);
-            pack();
-        }
-
-        private JPanel buttons() {
-            JPanel panel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 6));
-            javax.swing.JButton copy = StyledButton.primary("Copy Markdown");
-            javax.swing.JButton saveDraft = StyledButton.neutral("Save Draft");
-            javax.swing.JButton save = StyledButton.neutral("Save Markdown to File");
-            javax.swing.JButton close = StyledButton.neutral("Close");
-            copy.addActionListener(event -> copyMarkdown());
-            saveDraft.addActionListener(event -> saveDraft());
-            save.addActionListener(event -> saveMarkdown());
-            close.addActionListener(event -> dispose());
-            panel.add(copy);
-            panel.add(saveDraft);
-            panel.add(save);
-            panel.add(close);
-            return panel;
-        }
-
-        private void copyMarkdown() {
-            Toolkit.getDefaultToolkit()
-                    .getSystemClipboard()
-                    .setContents(new StringSelection(markdown.getText()), null);
-        }
-
-        private void saveDraft() {
-            try {
-                controller.saveFindingDraft(resultId, markdown.getText());
-                MessageDialogs.showMessageDialog(this, "Finding draft saved.",
-                        "Save Draft", JOptionPane.INFORMATION_MESSAGE);
-            } catch (IllegalArgumentException exception) {
-                MessageDialogs.showMessageDialog(this, exception.getMessage(),
-                        "Save Draft", JOptionPane.ERROR_MESSAGE);
-            }
-        }
-
-        private void saveMarkdown() {
-            JFileChooser chooser = new JFileChooser();
-            chooser.setSelectedFile(new File("corestra-finding-draft.md"));
-            int result = chooser.showSaveDialog(this);
-            if (result != JFileChooser.APPROVE_OPTION) {
-                return;
-            }
-            try {
-                Files.writeString(chooser.getSelectedFile().toPath(), markdown.getText());
-            } catch (IOException exception) {
-                MessageDialogs.showMessageDialog(this, exception.getMessage(),
-                        "Save Markdown", JOptionPane.ERROR_MESSAGE);
             }
         }
     }

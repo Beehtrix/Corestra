@@ -1,0 +1,149 @@
+package dev.nquangit.corestra.ui.access;
+
+import dev.nquangit.corestra.ui.component.Drawer;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
+import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.UiPalette;
+
+import javax.swing.AbstractButton;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JSpinner;
+import javax.swing.JTable;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.text.JTextComponent;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Record editors of the Access Testing workspace as drawers. They keep the old dialog semantics: nothing is stored
+ * until Save (the one orange button); a refused save shows the reason next to Save and keeps the drawer open;
+ * Esc / ✕ / Close ask before dropping unsaved edits.
+ */
+final class AccessDrawers {
+    private AccessDrawers() {
+    }
+
+    /** A form part whose edits the change watcher cannot see (e.g. Burp's message editor). */
+    interface DirtySource {
+        boolean dirty();
+    }
+
+    /** Stores the form; throws with a readable message when the form is invalid. */
+    @FunctionalInterface
+    interface Save {
+        void run();
+    }
+
+    /** Opens an editor with one body. */
+    static Drawer.Handle editor(Component anchor, String title, Component body, Save save, Runnable afterSave) {
+        return editor(anchor, title, body, List.of(), save, afterSave);
+    }
+
+    /** Opens an editor with a section nav (empty {@code sections} = {@code body} only). */
+    static Drawer.Handle editor(Component anchor, String title, Component body, List<Drawer.Section> sections,
+                                Save save, Runnable afterSave) {
+        String saved = "Saved \"" + title.replaceFirst("^(Add|Edit) ", "") + "\"";
+        return action(anchor, title, body, sections, "Save", () -> {
+            save.run();
+            return saved;
+        }, afterSave);
+    }
+
+    /**
+     * Opens a drawer whose orange {@code buttonLabel} button runs {@code run} (which returns the toast text, or
+     * throws with a readable message), then closes it and calls {@code after}.
+     */
+    static Drawer.Handle action(Component anchor, String title, Component body, List<Drawer.Section> sections,
+                                String buttonLabel, java.util.function.Supplier<String> run, Runnable after) {
+        JLabel error = errorLabel();
+        JButton saveButton = StyledButton.primary(buttonLabel);
+        AtomicBoolean dirty = new AtomicBoolean();
+        AtomicReference<Drawer.Handle> handle = new AtomicReference<>();
+        Component watched = sections.isEmpty() ? body : null;
+        Drawer.Spec spec = new Drawer.Spec(title)
+                .footerText("Save".equals(buttonLabel) ? "Nothing is stored until Save · Esc to close" : "Esc to close")
+                .footerButtons(error, saveButton)
+                .onCloseRequest(() -> !(dirty.get() || body instanceof DirtySource source && source.dirty()) || MessageDialogs.showConfirmDialog(anchor,
+                        "Discard unsaved changes to \"" + title + "\"?", "Unsaved changes",
+                        JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION);
+        spec = sections.isEmpty() ? spec.body(body) : spec.sections(sections);
+        saveButton.addActionListener(event -> {
+            String toast;
+            try {
+                toast = run.get();
+            } catch (RuntimeException exception) {
+                error.setText(clip(rootMessage(exception)));
+                error.setToolTipText(rootMessage(exception));
+                return;
+            }
+            Drawer.Handle opened = handle.get();
+            if (opened != null) opened.dispose();
+            if (after != null) after.run();
+            if (toast != null && !toast.isBlank()) Toast.success(anchor, toast);
+        });
+        Runnable markDirty = () -> {
+            dirty.set(true);
+            error.setText("");
+        };
+        if (watched != null) watchChanges(watched, markDirty);
+        for (Drawer.Section section : sections) watchChanges(section.component(), markDirty);
+        handle.set(Drawer.open(anchor, spec));
+        return handle.get();
+    }
+
+    /** A red one-line message for drawer footers/headers. */
+    static JLabel errorLabel() {
+        return new JLabel("") {
+            @Override
+            public Color getForeground() {
+                return UiPalette.Tone.BAD.foreground();
+            }
+        };
+    }
+
+    static String rootMessage(Throwable exception) {
+        Throwable current = exception;
+        // the top-level message is the readable one; unwrap only wrappers (SwingWorker's ExecutionException)
+        while ((current.getMessage() == null || current instanceof java.util.concurrent.ExecutionException)
+                && current.getCause() != null && current.getCause() != current) {
+            current = current.getCause();
+        }
+        return current.getMessage() == null ? current.toString() : current.getMessage();
+    }
+
+    private static String clip(String text) {
+        String line = text.replace('\n', ' ');
+        return line.length() > 90 ? line.substring(0, 89) + "…" : line;
+    }
+
+    /** Calls {@code changed} on the first user edit anywhere inside {@code root} (text, toggles, combos, tables, spinners). */
+    static void watchChanges(Component root, Runnable changed) {
+        if (root instanceof JTextComponent text && text.isEditable()) {
+            text.getDocument().addDocumentListener(new DocumentListener() {
+                @Override public void insertUpdate(DocumentEvent e) { changed.run(); }
+                @Override public void removeUpdate(DocumentEvent e) { changed.run(); }
+                @Override public void changedUpdate(DocumentEvent e) { }
+            });
+        } else if (root instanceof AbstractButton button && !(root instanceof JButton)) {
+            button.addItemListener(event -> changed.run());
+        } else if (root instanceof JComboBox<?> combo) {
+            combo.addActionListener(event -> changed.run());
+        } else if (root instanceof JTable table) {
+            table.getModel().addTableModelListener(event -> changed.run());
+        } else if (root instanceof JSpinner spinner) {
+            spinner.addChangeListener(event -> changed.run());
+        }
+        if (root instanceof Container container && !(root instanceof JComboBox<?>) && !(root instanceof JSpinner)) {
+            for (Component child : container.getComponents()) watchChanges(child, changed);
+        }
+    }
+}

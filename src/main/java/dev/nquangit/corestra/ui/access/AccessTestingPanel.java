@@ -1,37 +1,76 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.ui.component.MessageDialogs;
-import dev.nquangit.corestra.ui.component.EmptyHint;
-
+import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.access.validation.AccessValidationIssue;
 import dev.nquangit.corestra.access.validation.AccessValidationReport;
 import dev.nquangit.corestra.access.validation.AccessValidationSeverity;
+import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.UiPalette;
 
+import javax.swing.BorderFactory;
+import javax.swing.DefaultListModel;
+import javax.swing.DefaultListSelectionModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JTabbedPane;
+import javax.swing.JScrollPane;
 import javax.swing.JTable;
-import javax.swing.Timer;
+import javax.swing.ListCellRenderer;
+import javax.swing.ListSelectionModel;
 import javax.swing.RowFilter;
+import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableRowSorter;
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridLayout;
+import java.awt.RenderingHints;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * Root panel for the Access Testing workspace.
+ * Root panel for the Access Testing workspace: a vertical stepper (Data Profiles → … → Results → Guide) with a
+ * badge and a one-line status per step, the selected step on the right. Configuration steps are locked while a
+ * plan runs.
  */
 public final class AccessTestingPanel extends JPanel {
-    private final JTabbedPane tabs;
+    private static final int META_EVERY_TICKS = 4;
+
     private final AccessUiController controller;
+    private final DefaultListModel<AccessSteps.Step> stepModel = new DefaultListModel<>();
+    private final JList<AccessSteps.Step> steps = new JList<>(stepModel);
+    private final Map<AccessSteps.Step, JPanel> pages = new EnumMap<>(AccessSteps.Step.class);
+    private final Map<AccessSteps.Step, AccessSteps.Meta> metas = new EnumMap<>(AccessSteps.Step.class);
+    private final CardLayout cards = new CardLayout();
+    private final JPanel content = new JPanel(cards);
+    private final JLabel title = new JLabel("") {
+        @Override
+        public Font getFont() {
+            Font font = super.getFont();
+            return font == null ? null : font.deriveFont(Font.BOLD, font.getSize2D() + 1f);
+        }
+    };
     private final Timer lockTimer;
+    private boolean running;
+    private int ticks;
     private Runnable authenticationNavigator = () -> { };
 
     /**
@@ -40,48 +79,66 @@ public final class AccessTestingPanel extends JPanel {
      * @param controller access UI controller
      */
     public AccessTestingPanel(AccessUiController controller) {
+        this(controller, null);
+    }
+
+    /**
+     * Creates the Access Testing panel.
+     *
+     * @param controller access UI controller
+     * @param api Burp API for the HTTP message editors, or {@code null} (plain text views)
+     */
+    public AccessTestingPanel(AccessUiController controller, MontoyaApi api) {
         super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller, "controller");
+        addStep(AccessSteps.Step.DATA, new DataProfilesPanel(controller),
+                "Object-owner data values used by templates and matrix rows.");
+        addStep(AccessSteps.Step.TEMPLATES, new TemplatesPanel(controller, api),
+                "Reusable target requests and scoped-variable preview.");
+        addStep(AccessSteps.Step.FLOW_TARGETS, new FlowTargetsPanel(controller),
+                "Saved Flowise flow snapshots for Matrix rows.");
+        addStep(AccessSteps.Step.EVALUATION, new EvaluationProfilesPanel(controller),
+                "Response indicators, masking checks and sensitive-field rules.");
+        addStep(AccessSteps.Step.MATRIX, new MatrixPanel(controller, () -> select(AccessSteps.Step.RESULTS)),
+                "Rows, setup, post-checks, teardown; dry runs and live plans.");
+        addStep(AccessSteps.Step.RESULTS, new ResultsPanel(controller, api),
+                "Verdicts, raw request/response evidence, post-checks and finding drafts.");
+        addStep(AccessSteps.Step.GUIDE, new AccessGuidePanel(),
+                "Setup checklist, auth model and injection recipes.");
 
-        this.tabs = new JTabbedPane(JTabbedPane.TOP);
-        addAccessTab("Data Profiles", new DataProfilesPanel(controller),
-                "Manage object-owner data values used by templates and matrix rows.");
-        addAccessTab("Templates", new TemplatesPanel(controller),
-                "Manage reusable target requests and preview scoped-variable rendering.");
-        addAccessTab("Flow Targets", new FlowTargetsPanel(controller),
-                "Manage saved Flowise flow snapshots for Access Testing Matrix rows.");
-        addAccessTab("Evaluation Profiles", new EvaluationProfilesPanel(controller),
-                "Configure response indicators, masking checks, and sensitive-field rules.");
-        addAccessTab("Matrix", new MatrixPanel(controller),
-                "Prepare disabled-by-default rows, setup, post-checks, teardown, and dry-run settings.");
-        addAccessTab("Results", new ResultsPanel(controller),
-                "Review run outcomes, raw target request/response evidence, post-check summaries, and finding drafts.");
-        addAccessTab("Guide", new AccessGuidePanel(),
-                "Step-by-step setup checklist, auth flow model, and common injection recipes.");
-        tabs.addChangeListener(event -> {
-            if (tabs.getSelectedComponent() instanceof AccessTabPanel accessTabPanel) {
-                accessTabPanel.refreshUi();
-            }
-            updateLockState();
+        steps.setSelectionModel(new LockingSelectionModel());
+        steps.setCellRenderer(new StepRenderer());
+        steps.setFixedCellHeight(46);
+        steps.setBorder(BorderFactory.createEmptyBorder(6, 0, 6, 0));
+        steps.addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting()) showSelected();
         });
-        lockTimer = new Timer(500, event -> updateLockState());
+        JScrollPane stepScroll = new JScrollPane(steps);
+        stepScroll.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, UiPalette.hairline()));
+        stepScroll.setPreferredSize(new Dimension(196, 10));
+
+        lockTimer = new Timer(500, event -> tick());
         lockTimer.start();
         // Stopped in removeNotify: a running Swing timer keeps an unloaded extension (and its credentials) in memory.
-        add(toolbar(), BorderLayout.NORTH);
-        add(tabs, BorderLayout.CENTER);
+        add(header(), BorderLayout.NORTH);
+        add(stepScroll, BorderLayout.WEST);
+        add(content, BorderLayout.CENTER);
+        refreshMeta();
+        steps.setSelectedIndex(0);
         updateLockState();
     }
 
     /**
-     * Refreshes all access workspace tabs from the controller.
+     * Refreshes all access workspace steps from the controller.
      */
     public void refreshUi() {
         updateLockState();
-        for (int index = 0; index < tabs.getTabCount(); index++) {
-            if (tabs.getComponentAt(index) instanceof AccessTabPanel accessTabPanel) {
+        for (JPanel page : pages.values()) {
+            if (page instanceof AccessTabPanel accessTabPanel) {
                 accessTabPanel.refreshUi();
             }
         }
+        refreshMeta();
     }
 
     /** Sets the root-tab navigation action used by the Manage Authentication button. */
@@ -89,29 +146,19 @@ public final class AccessTestingPanel extends JPanel {
         this.authenticationNavigator = Objects.requireNonNullElse(authenticationNavigator, () -> { });
     }
 
-    private void updateLockState() {
-        boolean running = controller.isPlanRunning();
-        for (int index = 0; index < tabs.getTabCount(); index++) {
-            String title = tabs.getTitleAt(index);
-            boolean editableConfigTab = switch (title) {
-                case "Data Profiles", "Templates",
-                        "Flow Targets", "Evaluation Profiles" -> true;
-                default -> false;
-            };
-            tabs.setEnabledAt(index, !running || !editableConfigTab);
-        }
-        if (running && !tabs.isEnabledAt(tabs.getSelectedIndex())) {
-            selectTab("Matrix");
-        }
+    /** Step titles in order (tests, docs). */
+    List<String> stepTitles() {
+        return java.util.Collections.list(stepModel.elements()).stream().map(step -> step.title).toList();
     }
 
-    private void addAccessTab(String title, JPanel panel, String tooltip) {
-        tabs.addTab(title, panel);
-        tabs.setToolTipTextAt(tabs.getTabCount() - 1, tooltip);
+    private void addStep(AccessSteps.Step step, JPanel panel, String tooltip) {
+        stepModel.addElement(step);
+        pages.put(step, panel);
+        panel.putClientProperty("corestra.stepTooltip", tooltip);
+        content.add(panel, step.name());
     }
 
-    private JPanel toolbar() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
+    private JPanel header() {
         JButton validate = StyledButton.neutral("Validate Project");
         validate.setToolTipText("Check references, placeholders, setup, post-checks, teardown and export safety"
                 + " before dry-runs or live plans. Read-only; never sends HTTP.");
@@ -119,9 +166,69 @@ public final class AccessTestingPanel extends JPanel {
         JButton authentication = StyledButton.neutral("Authentication…");
         authentication.setToolTipText("Open the shared Auth Providers and Auth Profiles workspace.");
         authentication.addActionListener(event -> authenticationNavigator.run());
-        panel.add(validate);
-        panel.add(authentication);
-        return panel;
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        buttons.add(validate);
+        buttons.add(authentication);
+        JPanel bar = new JPanel(new BorderLayout(8, 0));
+        bar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
+                BorderFactory.createEmptyBorder(4, 10, 4, 4)));
+        bar.add(title, BorderLayout.WEST);
+        bar.add(buttons, BorderLayout.EAST);
+        return bar;
+    }
+
+    private void tick() {
+        updateLockState();
+        if (++ticks % META_EVERY_TICKS == 0) refreshMeta();
+    }
+
+    private void showSelected() {
+        AccessSteps.Step step = steps.getSelectedValue();
+        if (step == null) return;
+        cards.show(content, step.name());
+        title.setText(step.title);
+        title.setToolTipText((String) pages.get(step).getClientProperty("corestra.stepTooltip"));
+        if (pages.get(step) instanceof AccessTabPanel accessTabPanel) accessTabPanel.refreshUi();
+        refreshMeta();
+    }
+
+    private void select(AccessSteps.Step step) {
+        steps.setSelectedValue(step, true);
+    }
+
+    private void refreshMeta() {
+        AccessSteps.Counts counts;
+        try {
+            counts = AccessSteps.counts(controller.dataProfiles(), controller.templates(),
+                    controller.flowTargets().size(), controller.evaluationProfiles().size(), controller.testCases(),
+                    controller.results());
+        } catch (RuntimeException exception) {
+            return; // the next tick tries again; a status line must never break the workspace
+        }
+        boolean changed = false;
+        for (AccessSteps.Step step : AccessSteps.Step.values()) {
+            AccessSteps.Meta meta = AccessSteps.meta(step, counts);
+            if (!meta.equals(metas.put(step, meta))) changed = true;
+        }
+        if (changed) steps.repaint();
+    }
+
+    private void updateLockState() {
+        boolean nowRunning = controller.isPlanRunning();
+        if (nowRunning != running) {
+            running = nowRunning;
+            steps.repaint();
+            if (!running) refreshMeta();
+        }
+        AccessSteps.Step selected = steps.getSelectedValue();
+        if (running && selected != null && selected.config) {
+            select(AccessSteps.Step.MATRIX);
+        }
+    }
+
+    private boolean locked(AccessSteps.Step step) {
+        return running && step.config;
     }
 
     private void showValidationReport() {
@@ -131,11 +238,85 @@ public final class AccessTestingPanel extends JPanel {
         MessageDialogs.showMessageDialog(this, panel, "Access Project Validation", messageType);
     }
 
-    private void selectTab(String title) {
-        for (int index = 0; index < tabs.getTabCount(); index++) {
-            if (title.equals(tabs.getTitleAt(index))) {
-                tabs.setSelectedIndex(index);
-                return;
+    /** Refuses selecting a step that is locked while a plan runs. */
+    private final class LockingSelectionModel extends DefaultListSelectionModel {
+        LockingSelectionModel() {
+            setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        }
+
+        @Override
+        public void setSelectionInterval(int index0, int index1) {
+            if (index1 >= 0 && index1 < stepModel.size() && locked(stepModel.get(index1))) return;
+            super.setSelectionInterval(index0, index1);
+        }
+    }
+
+    /** Stepper row: round badge (number, ✓ or ?), title, muted meta line; selection bar on the left. */
+    private final class StepRenderer extends JPanel implements ListCellRenderer<AccessSteps.Step> {
+        private final JLabel name = new JLabel();
+        private final JLabel meta = new JLabel();
+        private String badge = "";
+        private boolean done;
+        private boolean selected;
+        private boolean disabled;
+
+        StepRenderer() {
+            super(new BorderLayout());
+            setBorder(BorderFactory.createEmptyBorder(4, 40, 4, 8));
+            JPanel lines = new JPanel(new GridLayout(2, 1));
+            lines.setOpaque(false);
+            lines.add(name);
+            lines.add(meta);
+            add(lines, BorderLayout.CENTER);
+        }
+
+        @Override
+        public Component getListCellRendererComponent(JList<? extends AccessSteps.Step> list, AccessSteps.Step step,
+                                                      int index, boolean isSelected, boolean cellHasFocus) {
+            AccessSteps.Meta value = metas.getOrDefault(step, new AccessSteps.Meta(String.valueOf(index + 1), "", false));
+            selected = isSelected;
+            disabled = locked(step);
+            badge = value.badge();
+            done = "✓".equals(badge);
+            Font base = list.getFont();
+            name.setFont(base.deriveFont(isSelected ? Font.BOLD : Font.PLAIN));
+            name.setText(step.title);
+            name.setForeground(disabled ? UiPalette.muted() : UiPalette.text());
+            meta.setFont(base.deriveFont(Math.max(9f, base.getSize2D() - 1f)));
+            meta.setText(disabled ? "locked while the plan runs" : value.text());
+            meta.setForeground(value.bad() && !disabled ? UiPalette.Tone.BAD.foreground() : UiPalette.muted());
+            setToolTipText((String) pages.get(step).getClientProperty("corestra.stepTooltip"));
+            return this;
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                if (selected) {
+                    g.setColor(UiPalette.selectionBackground());
+                    g.fillRect(0, 0, getWidth(), getHeight());
+                    g.setColor(UiPalette.selectionBar());
+                    g.fillRect(0, 0, 3, getHeight());
+                }
+                int size = 20;
+                int x = 12;
+                int y = (getHeight() - size) / 2;
+                Color fill = done ? UiPalette.Tone.OK.background() : UiPalette.surface();
+                Color ink = disabled ? UiPalette.muted() : done ? UiPalette.Tone.OK.foreground() : UiPalette.text();
+                g.setColor(fill);
+                g.fillOval(x, y, size, size);
+                g.setColor(done ? UiPalette.Tone.OK.foreground() : UiPalette.line());
+                g.setStroke(new BasicStroke(1f));
+                g.drawOval(x, y, size - 1, size - 1);
+                g.setColor(ink);
+                g.setFont(getFont().deriveFont(Font.BOLD, Math.max(10f, getFont().getSize2D() - 1f)));
+                FontMetrics metrics = g.getFontMetrics();
+                g.drawString(badge, x + (size - metrics.stringWidth(badge)) / 2,
+                        y + (size - metrics.getHeight()) / 2 + metrics.getAscent());
+            } finally {
+                g.dispose();
             }
         }
     }
@@ -156,7 +337,7 @@ public final class AccessTestingPanel extends JPanel {
             for (AccessValidationIssue issue : report.issues()) {
                 model.addRow(new Object[]{
                         issue.severity().name(),
-                        issue.category().name(),
+                        EnumLabels.label(issue.category()),
                         AccessUi.humanize(issue.title(), names),
                         relatedObject(issue, names),
                         AccessUi.humanize(issue.message(), names),
@@ -167,6 +348,11 @@ public final class AccessTestingPanel extends JPanel {
             JTable table = new JTable(model);
             TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
             table.setRowSorter(sorter);
+            table.getColumnModel().getColumn(0).setCellRenderer(dev.nquangit.corestra.ui.component.StatusPill.renderer(
+                    value -> AccessValidationSeverity.ERROR.name().equals(value) ? UiPalette.Tone.BAD
+                            : AccessValidationSeverity.WARNING.name().equals(value) ? UiPalette.Tone.WARN
+                            : UiPalette.Tone.INFO,
+                    value -> value == null ? "" : EnumLabels.label(AccessValidationSeverity.valueOf(value.toString()))));
 
             JComboBox<String> severityFilter = new JComboBox<>(new String[]{"All", "Errors", "Warnings", "Info"});
             severityFilter.setToolTipText("Filter validation issues by severity.");
@@ -182,7 +368,8 @@ public final class AccessTestingPanel extends JPanel {
             header.add(severityFilter);
             add(header, BorderLayout.NORTH);
 
-            add(EmptyHint.wrap(table, "No validation issues found."), BorderLayout.CENTER);
+            JComponent view = EmptyHint.wrap(table, "No validation issues found.");
+            add(view, BorderLayout.CENTER);
         }
 
         private static String relatedObject(AccessValidationIssue issue, Map<String, String> names) {

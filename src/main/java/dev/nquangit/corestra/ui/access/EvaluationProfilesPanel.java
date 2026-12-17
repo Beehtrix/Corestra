@@ -1,35 +1,48 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
-import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.access.evaluate.IndicatorType;
 import dev.nquangit.corestra.ui.component.BulkDelete;
+import dev.nquangit.corestra.ui.component.Drawer;
+import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.Section;
 
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
-import javax.swing.JLabel;
+import javax.swing.JComponent;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTable;
-import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.GridLayout;
+import java.util.List;
 
 final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
+    static final PipeRows.Format INDICATORS = PipeRows.Format.lines(
+            PipeRows.Column.choice("Type", IndicatorType.class, "what the indicator checks"),
+            PipeRows.Column.text("Selector", "JSON path or header name; blank for body/status checks"),
+            PipeRows.Column.text("Expected", "expected value (status codes: comma list)"),
+            PipeRows.Column.text("Name", "blank = the type"));
+    static final PipeRows.Format SENSITIVE = PipeRows.Format.lines(
+            PipeRows.Column.text("JSON path", "field that must not be returned to the wrong actor"),
+            PipeRows.Column.text("Name", "blank = the path"));
+    static final PipeRows.Format MASKING = PipeRows.Format.lines(
+            PipeRows.Column.text("JSON path", "field that must be masked"),
+            PipeRows.Column.text("Masked pattern", "regex a masked value matches; blank = \\*+"),
+            PipeRows.Column.text("Name", "blank = the path"));
+
     private final AccessUiController controller;
     private final DefaultTableModel tableModel;
     private final JTable table;
 
     EvaluationProfilesPanel(AccessUiController controller) {
-        super(new BorderLayout(8, 8));
+        super(new BorderLayout(8, 4));
         this.controller = controller;
+        setBorder(BorderFactory.createEmptyBorder(6, 8, 8, 8));
         this.tableModel = new DefaultTableModel(
                 new Object[]{"Name", "Allow", "Deny", "Sensitive", "Masked", "Enabled", "Id"}, 0) {
             @Override
@@ -42,10 +55,10 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
                 return column == 5 ? Boolean.class : column >= 1 && column <= 4 ? Integer.class : Object.class;
             }
         };
-        this.table = AccessTables.table(tableModel, "Right-click to add an evaluation profile");
+        this.table = AccessTables.table(tableModel, null);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(6));
-        RowActions.on(table)
+        var actions = RowActions.on(table)
                 .add("Add evaluation profile", () -> showEditor(null))
                 .edit(() -> selectedProfile().ifPresent(this::showEditor))
                 .item("Duplicate", () -> selectedProfile().ifPresent(profile -> AccessTables.duplicate(
@@ -55,24 +68,21 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
                 .clearAll("evaluation profiles", this::deleteAllProfiles)
                 .install();
 
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        add(actions.headerBar("Evaluation profiles"), BorderLayout.NORTH);
+        add(EmptyHint.wrap(table, "No evaluation profiles. They add allow/deny indicators and sensitive-field checks"
+                        + " to verdicts.", EmptyHint.action("+ Add evaluation profile", () -> showEditor(null))),
+                BorderLayout.CENTER);
         refresh();
     }
 
     private void showEditor(EvaluationProfile existing) {
-        EvaluationProfileFormPanel form = new EvaluationProfileFormPanel(existing == null
+        EvaluationProfileForm form = new EvaluationProfileForm(existing == null
                 ? null
                 : EvaluationProfileFormModel.from(existing));
-        while (FormDialogs.showForm(this, form, existing == null ? "Add Evaluation Profile" : "Edit Evaluation Profile")) {
-            try {
-                controller.saveEvaluationProfile(existing == null ? "" : existing.id(), form.toModel());
-                refresh();
-                return;
-            } catch (IllegalArgumentException exception) {
-                MessageDialogs.showMessageDialog(this, exception.getMessage(),
-                        "Invalid Evaluation Profile", JOptionPane.ERROR_MESSAGE);
-            }
-        }
+        AccessDrawers.editor(this, existing == null ? "Add Evaluation Profile" : "Edit " + existing.name(),
+                null, form.sections(),
+                () -> controller.saveEvaluationProfile(existing == null ? "" : existing.id(), form.toModel()),
+                this::refresh);
     }
 
     private void deleteProfile(EvaluationProfile profile) {
@@ -124,19 +134,19 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
         }
     }
 
-    private static final class EvaluationProfileFormPanel extends JPanel {
-        private final JTextField name = new JTextField();
+    /** The drawer form: General plus one structured rule table per list. */
+    static final class EvaluationProfileForm {
+        private final JTextField name = new JTextField(24);
         private final JCheckBox enabled = new JCheckBox("Enabled", true);
-        private final JTextArea allowIndicators = textArea();
-        private final JTextArea denyIndicators = textArea();
-        private final JTextArea sensitiveRules = textArea();
-        private final JTextArea maskingRules = textArea();
+        private final PipeRowsEditor allowIndicators = new PipeRowsEditor(INDICATORS, "No allow indicators.");
+        private final PipeRowsEditor denyIndicators = new PipeRowsEditor(INDICATORS, "No deny indicators.");
+        private final PipeRowsEditor sensitiveRules = new PipeRowsEditor(SENSITIVE, "No sensitive fields.");
+        private final PipeRowsEditor maskingRules = new PipeRowsEditor(MASKING, "No masking rules.");
 
-        EvaluationProfileFormPanel(EvaluationProfileFormModel model) {
-            super(new BorderLayout(8, 8));
+        EvaluationProfileForm(EvaluationProfileFormModel model) {
             EvaluationProfileFormModel initial = model == null
                     ? new EvaluationProfileFormModel("New Evaluation Profile", true,
-                    java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of())
+                    List.of(), List.of(), List.of(), List.of())
                     : model;
             name.setText(initial.name());
             enabled.setSelected(initial.enabled());
@@ -144,48 +154,52 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
             denyIndicators.setText(EvaluationProfileFormModel.indicatorsText(initial.denyIndicators()));
             sensitiveRules.setText(EvaluationProfileFormModel.sensitiveRulesText(initial.sensitiveFieldRules()));
             maskingRules.setText(EvaluationProfileFormModel.maskingRulesText(initial.maskedFieldRules()));
+        }
 
-            JPanel fields = new JPanel(new BorderLayout(6, 0));
-            fields.add(new JLabel("Name"), BorderLayout.WEST);
-            fields.add(name, BorderLayout.CENTER);
-            fields.add(enabled, BorderLayout.EAST);
-
-            allowIndicators.setToolTipText("One per line: TYPE|selector|expected value|name");
-            denyIndicators.setToolTipText(allowIndicators.getToolTipText());
-            sensitiveRules.setToolTipText("One per line: $.json.path|name");
-            maskingRules.setToolTipText("One per line: $.json.path|masked value pattern|name");
-            JPanel rules = new JPanel(new GridLayout(2, 2, 6, 6));
-            rules.add(labelled("Allow Indicators", allowIndicators));
-            rules.add(labelled("Deny Indicators", denyIndicators));
-            rules.add(labelled("Sensitive Fields", sensitiveRules));
-            rules.add(labelled("Masking Rules", maskingRules));
-
-            add(fields, BorderLayout.NORTH);
-            add(rules, BorderLayout.CENTER);
-            setPreferredSize(new Dimension(820, 460));
+        List<Drawer.Section> sections() {
+            JPanel enabledBox = new JPanel(new BorderLayout());
+            enabledBox.add(enabled, BorderLayout.WEST);
+            return List.of(
+                    new Drawer.Section("General", null, page(Section.of("General", null,
+                            AccessUi.grid(1, "Name", name, "", enabledBox)))),
+                    new Drawer.Section("Indicators", "Allow", () -> count(allowIndicators), page(Section.of(
+                            "Allow indicators", "A response matching these looks like access was granted.", allowIndicators))),
+                    new Drawer.Section("Indicators", "Deny", () -> count(denyIndicators), page(Section.of(
+                            "Deny indicators", "A response matching these looks like access was refused.", denyIndicators))),
+                    new Drawer.Section("Data exposure", "Sensitive fields", () -> count(sensitiveRules), page(Section.of(
+                            "Sensitive fields", "Fields that must not reach another actor.", sensitiveRules))),
+                    new Drawer.Section("Data exposure", "Masking", () -> count(maskingRules), page(Section.of(
+                            "Masking rules", "Fields that may appear only masked.", maskingRules))));
         }
 
         EvaluationProfileFormModel toModel() {
             return new EvaluationProfileFormModel(
                     name.getText(),
                     enabled.isSelected(),
-                    EvaluationProfileFormModel.parseIndicators(allowIndicators.getText(), "allow"),
-                    EvaluationProfileFormModel.parseIndicators(denyIndicators.getText(), "deny"),
-                    EvaluationProfileFormModel.parseSensitiveRules(sensitiveRules.getText()),
-                    EvaluationProfileFormModel.parseMaskingRules(maskingRules.getText()));
+                    EvaluationProfileFormModel.parseIndicators(rules("Allow indicators", allowIndicators), "allow"),
+                    EvaluationProfileFormModel.parseIndicators(rules("Deny indicators", denyIndicators), "deny"),
+                    EvaluationProfileFormModel.parseSensitiveRules(rules("Sensitive fields", sensitiveRules)),
+                    EvaluationProfileFormModel.parseMaskingRules(rules("Masking rules", maskingRules)));
         }
 
-        private static JTextArea textArea() {
-            JTextArea area = new JTextArea(6, 30);
-            area.setLineWrap(false);
-            return area;
+        private static String rules(String what, PipeRowsEditor editor) {
+            try {
+                return editor.text();
+            } catch (IllegalArgumentException exception) {
+                throw new IllegalArgumentException(what + ": " + exception.getMessage(), exception);
+            }
         }
 
-        private static JPanel labelled(String title, JTextArea area) {
-            JPanel panel = new JPanel(new BorderLayout());
-            panel.setBorder(BorderFactory.createTitledBorder(title));
-            panel.add(new JScrollPane(area), BorderLayout.CENTER);
-            return panel;
+        private static String count(PipeRowsEditor editor) {
+            int count = editor.ruleCount();
+            return count == 0 ? null : String.valueOf(count);
+        }
+
+        private static JComponent page(JComponent content) {
+            JPanel page = new JPanel(new BorderLayout());
+            page.setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
+            page.add(content, BorderLayout.CENTER);
+            return page;
         }
     }
 }
