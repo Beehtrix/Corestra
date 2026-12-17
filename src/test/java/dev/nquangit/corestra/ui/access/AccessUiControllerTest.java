@@ -158,11 +158,10 @@ class AccessUiControllerTest {
         JTabbedPane authenticationTabs = findTabbedPane(authentication);
         assertEquals(List.of("Auth Providers", "Auth Profiles"), tabTitles(authenticationTabs));
 
-        JTabbedPane accessTabs = findTabbedPane(accessTesting);
         assertEquals(List.of(
-                        "Data Profiles", "Templates", "Flow Targets", "Evaluation Profiles",
+                        "Data Profiles", "Templates", "Flow Targets", "Evaluation",
                         "Matrix", "Results", "Guide"),
-                tabTitles(accessTabs));
+                accessTesting.stepTitles());
 
         AtomicBoolean navigated = new AtomicBoolean();
         accessTesting.setAuthenticationNavigator(() -> navigated.set(true));
@@ -216,12 +215,14 @@ class AccessUiControllerTest {
         assertTrue(form.getPreferredSize().width <= 1100, "form must fit a 1280x720 Burp window");
         assertTrue(form.getPreferredSize().height <= 560, "form must fit a 1280x720 Burp window");
 
-        JTabbedPane tabs = findTabbedPane(form);
-        assertEquals(4, tabs.getTabCount());
-        assertEquals("Target", tabs.getTitleAt(0));
-        assertEquals("Setup", tabs.getTitleAt(1));
-        assertEquals("Post-checks", tabs.getTitleAt(2));
-        assertEquals("Teardown", tabs.getTitleAt(3));
+        Method sections = formClass.getDeclaredMethod("sections");
+        sections.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        List<dev.nquangit.corestra.ui.component.Drawer.Section> pages =
+                (List<dev.nquangit.corestra.ui.component.Drawer.Section>) sections.invoke(form);
+        assertEquals(List.of("Target", "Setup", "Post-checks", "Teardown"),
+                pages.stream().map(dev.nquangit.corestra.ui.component.Drawer.Section::name).toList());
+        assertEquals(form, pages.getFirst().component(), "the form itself is the Target page");
 
         Method toModel = formClass.getDeclaredMethod("toModel");
         toModel.setAccessible(true);

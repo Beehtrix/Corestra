@@ -45,8 +45,17 @@ import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.Drawer;
+import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.SegmentedControl;
+import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.ui.component.UiPalette.Tone;
+import dev.nquangit.corestra.access.matrix.RunStatus;
 
 import javax.swing.JButton;
+import javax.swing.Box;
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -58,7 +67,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
-import javax.swing.JTabbedPane;
+import javax.swing.JSplitPane;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.JTable;
@@ -68,6 +77,7 @@ import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
@@ -81,15 +91,25 @@ import java.util.Objects;
 import java.util.Set;
 
 final class MatrixPanel extends JPanel implements AccessTabPanel {
+    static final PipeRows.Format ASSERTIONS = PipeRows.Format.semicolons(
+            PipeRows.Column.choice("Type", PostCheckAssertionType.class, "what the assertion checks"),
+            PipeRows.Column.text("Expression", "JSON path, header name, or blank for status/body checks"),
+            PipeRows.Column.text("Expected", "expected value"),
+            PipeRows.Column.bool("Negate", "pass when the check does NOT hold"));
+
     private final AccessUiController controller;
+    private final Runnable openResults;
     private final DefaultTableModel tableModel;
     private final JTable table;
-    private final JButton generateButton;
-    private final JButton runSelectedButton;
-    private final JButton startPlanButton;
-    private final JButton stopButton;
-    private final JButton copySummaryButton;
-    private final JCheckBox dryRunCheckBox;
+    private final RowActions rowActions;
+    private final JButton generateButton = StyledButton.neutral("Generate Matrix…");
+    private final JButton runSelectedButton = StyledButton.success("Run selected");
+    private final JButton startPlanButton = StyledButton.primary("▶ Start plan");
+    private final JButton stopButton = StyledButton.danger("Stop");
+    private final JButton copySummaryButton = StyledButton.neutral("Copy summary");
+    private final SegmentedControl<Boolean> mode = new SegmentedControl<Boolean>()
+            .addSegment(Boolean.TRUE, "Dry run", "Render target, setup and post-check requests without sending HTTP")
+            .addSegment(Boolean.FALSE, "Live", "Send the requests");
     private final JLabel progressLabel = new JLabel("Idle");
     private String lastSummaryText = "";
     private boolean running;
@@ -97,14 +117,16 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     private SwingWorker<AccessTestResult, Void> selectedRunWorker;
 
     MatrixPanel(AccessUiController controller) {
-        super(new BorderLayout(8, 8));
+        this(controller, () -> { });
+    }
+
+    /** @param openResults shows the Results step (used by the "Open Results" action of run toasts) */
+    MatrixPanel(AccessUiController controller, Runnable openResults) {
+        super(new BorderLayout(8, 4));
         this.controller = controller;
-        generateButton = StyledButton.primary("Generate Matrix…");
-        runSelectedButton = StyledButton.success("Run Selected");
-        startPlanButton = StyledButton.success("Start Plan");
-        stopButton = StyledButton.danger("Stop");
-        copySummaryButton = StyledButton.neutral("Copy Summary");
-        dryRunCheckBox = new JCheckBox("Dry run");
+        this.openResults = Objects.requireNonNull(openResults, "openResults");
+        setBorder(BorderFactory.createEmptyBorder(6, 8, 8, 8));
+        mode.setSelected(Boolean.FALSE);
 
         tableModel = new DefaultTableModel(
                 new Object[]{"Name", "Target", "Target Auth", "Data Profile", "Expected", "Enabled", "Status", "Id"},
@@ -121,8 +143,11 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         };
         table = EnumLabels.install(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.getColumnModel().getColumn(4).setCellRenderer(StatusPill.renderer(MatrixPanel::expectedTone, EnumLabels::label));
+        table.getColumnModel().getColumn(6).setCellRenderer(StatusPill.renderer(MatrixPanel::statusTone, EnumLabels::label));
+        table.getColumnModel().getColumn(5).setMaxWidth(70);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(7));
-        RowActions.on(table)
+        rowActions = RowActions.on(table)
                 .add("Add row…", whenIdle(() -> showEditor(null)))
                 .edit("Edit…", whenIdle(() -> selectedTestCase().ifPresent(this::showEditor)))
                 .item("Duplicate", whenIdle(() -> selectedTestCase().ifPresent(testCase -> AccessTables.duplicate(
@@ -134,9 +159,13 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 .clearAll("Matrix rows", whenIdle(this::deleteAllTestCases))
                 .install();
 
+        JPanel center = new JPanel(new BorderLayout(0, 2));
+        center.add(rowActions.headerBar("Matrix rows"), BorderLayout.NORTH);
+        center.add(EmptyHint.wrap(table, "No Matrix rows. Each row runs one target as one actor.",
+                EmptyHint.action("Generate Matrix…", whenIdle(this::showGenerateDialog)),
+                EmptyHint.action("+ Add row", whenIdle(() -> showEditor(null)))), BorderLayout.CENTER);
         add(toolbar(), BorderLayout.NORTH);
-        add(EmptyHint.wrap(table, "No Matrix rows. Use Generate Matrix…, or right-click to add a row."),
-                BorderLayout.CENTER);
+        add(center, BorderLayout.CENTER);
         controller.latestPlanSummary().ifPresent(summary -> {
             lastSummaryText = summaryText(summary);
             copySummaryButton.setEnabled(true);
@@ -147,20 +176,38 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         refresh();
     }
 
+    static Tone expectedTone(Object value) {
+        if (!(value instanceof ExpectedResult expected)) return Tone.MUTED;
+        return switch (expected) {
+            case ALLOW -> Tone.OK;
+            case DENY -> Tone.BAD;
+            case MASKED, READ_ONLY -> Tone.WARN;
+            case CUSTOM, REVIEW -> Tone.MUTED;
+        };
+    }
+
+    static Tone statusTone(Object value) {
+        if (!(value instanceof RunStatus status)) return Tone.MUTED;
+        return switch (status) {
+            case COMPLETED -> Tone.OK;
+            case RUNNING -> Tone.INFO;
+            case FAILED, INVALID -> Tone.BAD;
+            case SKIPPED -> Tone.WARN;
+            case PENDING -> Tone.MUTED;
+        };
+    }
+
     private JPanel toolbar() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
         generateButton.setToolTipText("Generate disabled rows from templates, data profiles and actors; previewed first.");
         runSelectedButton.setToolTipText("Run the selected row (right-click a row for race runs and more).");
-        startPlanButton.setToolTipText("Run all enabled rows sequentially.");
+        startPlanButton.setToolTipText("Run all enabled rows sequentially; a summary is confirmed first.");
         stopButton.setToolTipText("Stop before the next row starts.");
-        dryRunCheckBox.setToolTipText("Render target, setup and post-check requests without sending HTTP.");
         copySummaryButton.setToolTipText("Copy the most recent plan summary.");
         stopButton.setEnabled(false);
         copySummaryButton.setEnabled(false);
         generateButton.addActionListener(event -> showGenerateDialog());
         runSelectedButton.addActionListener(event -> selectedTestCase().ifPresentOrElse(this::runSelected,
-                () -> MessageDialogs.showMessageDialog(this, "Select a Matrix row first.", "Run Selected",
-                        JOptionPane.INFORMATION_MESSAGE)));
+                () -> Toast.info(this, "Select a Matrix row first.")));
         startPlanButton.addActionListener(event -> startPlan());
         copySummaryButton.addActionListener(event -> copySummary());
         stopButton.addActionListener(event -> {
@@ -168,9 +215,12 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             progressLabel.setText("Stopping after current row...");
             stopButton.setEnabled(false);
         });
+        progressLabel.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         panel.add(generateButton);
         panel.add(runSelectedButton);
-        panel.add(dryRunCheckBox);
+        panel.add(Box.createHorizontalStrut(10));
+        panel.add(mode);
         panel.add(startPlanButton);
         panel.add(stopButton);
         panel.add(copySummaryButton);
@@ -178,12 +228,16 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         return panel;
     }
 
+    private boolean dryRun() {
+        return Boolean.TRUE.equals(mode.getSelected());
+    }
+
     private void runSelected(AccessTestCase testCase) {
         if (selectedRunWorker != null && !selectedRunWorker.isDone()) {
             return;
         }
         String testCaseId = testCase.id();
-        boolean dryRun = dryRunCheckBox.isSelected();
+        boolean dryRun = dryRun();
         setRunningState(true);
         progressLabel.setText(dryRun ? "Rendering selected row..." : "Running selected row...");
         selectedRunWorker = new SwingWorker<>() {
@@ -204,19 +258,13 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     AccessTestResult result = get();
                     progressLabel.setText(dryRun ? "Selected row rendered" : "Selected row finished");
                     refresh();
-                    MessageDialogs.showMessageDialog(
-                            MatrixPanel.this,
-                            result.runStatus() + " / " + result.verdict() + "\n" + result.reason(),
-                            dryRun ? "Access Test Dry Run" : "Access Test Result",
-                            JOptionPane.INFORMATION_MESSAGE);
+                    Toast.show(MatrixPanel.this, ResultsPanel.tone(result.verdict()),
+                            testCase.name() + ": " + EnumLabels.label(result.verdict())
+                                    + (result.reason().isBlank() ? "" : " · " + clip(result.reason())),
+                            "Open Results", openResults);
                 } catch (Exception exception) {
                     progressLabel.setText(dryRun ? "Selected dry run failed" : "Selected row failed");
-                    MessageDialogs.showMessageDialog(
-                            MatrixPanel.this,
-                            rootMessage(exception),
-                            "Run Failed",
-                            JOptionPane.ERROR_MESSAGE);
-                    refresh();
+                    Toast.error(MatrixPanel.this, "Run failed: " + rootMessage(exception));
                 } finally {
                     selectedRunWorker = null;
                     setRunningState(false);
@@ -225,6 +273,11 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             }
         };
         selectedRunWorker.execute();
+    }
+
+    private static String clip(String text) {
+        String line = text.replace('\n', ' ').strip();
+        return line.length() > 80 ? line.substring(0, 79) + "…" : line;
     }
 
     private static String rootMessage(Exception exception) {
@@ -246,12 +299,12 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 Map.of(),
                 false,
                 false,
-                dryRunCheckBox.isSelected());
+                dryRun());
         AccessPlanPreview preview;
         try {
             preview = controller.previewPlan(config);
         } catch (RuntimeException exception) {
-            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Plan Preview Failed", JOptionPane.ERROR_MESSAGE);
+            Toast.error(this, "Plan preview failed: " + exception.getMessage());
             return;
         }
         if (!confirmPlanStart(config, preview)) {
@@ -274,17 +327,13 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     progressLabel.setText(summary.stopped()
                             ? "Stopped " + summary.attempted() + " / " + summary.total()
                             : "Finished " + summary.attempted() + " / " + summary.total());
-                    MessageDialogs.showMessageDialog(
-                            MatrixPanel.this,
-                            lastSummaryText,
-                            "Plan Summary",
-                            JOptionPane.INFORMATION_MESSAGE);
+                    Toast.show(MatrixPanel.this, summary.suspicious() > 0 ? Tone.BAD
+                                    : summary.error() + summary.failed() > 0 ? Tone.WARN : Tone.OK,
+                            (summary.stopped() ? "Plan stopped: " : "Plan finished: ") + shortSummary(summary),
+                            "Open Results", openResults);
                 } catch (Exception exception) {
                     progressLabel.setText("Plan failed");
-                    MessageDialogs.showMessageDialog(MatrixPanel.this,
-                            exception.getMessage(),
-                            "Plan Failed",
-                            JOptionPane.ERROR_MESSAGE);
+                    Toast.error(MatrixPanel.this, "Plan failed: " + rootMessage(exception));
                 } finally {
                     setRunningState(false);
                     refresh();
@@ -292,6 +341,16 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             }
         };
         planWorker.execute();
+    }
+
+    static String shortSummary(AccessPlanSummary summary) {
+        StringBuilder text = new StringBuilder().append(summary.attempted()).append(" / ").append(summary.total())
+                .append(" rows");
+        if (summary.suspicious() > 0) text.append(" · ").append(summary.suspicious()).append(" suspicious");
+        if (summary.review() > 0) text.append(" · ").append(summary.review()).append(" review");
+        if (summary.error() + summary.failed() > 0) text.append(" · ").append(summary.error() + summary.failed()).append(" error");
+        if (summary.ok() > 0) text.append(" · ").append(summary.ok()).append(" OK");
+        return text.toString();
     }
 
     private boolean confirmPlanStart(AccessPlanRunConfig config, AccessPlanPreview preview) {
@@ -311,6 +370,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             return;
         }
         Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(lastSummaryText), null);
+        Toast.success(this, "Plan summary copied");
     }
 
     private static String summaryText(AccessPlanSummary summary) {
@@ -376,7 +436,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         generateButton.setEnabled(!running);
         runSelectedButton.setEnabled(!running);
         startPlanButton.setEnabled(!running);
-        dryRunCheckBox.setEnabled(!running);
+        mode.setEnabled(!running);
         copySummaryButton.setEnabled(!running && !lastSummaryText.isBlank());
         stopButton.setEnabled(running);
     }
@@ -385,114 +445,194 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         MatrixRowFormPanel form = new MatrixRowFormPanel(controller, existing == null
                 ? null
                 : MatrixRowFormModel.from(existing));
-        if (!FormDialogs.showForm(this, form, existing == null ? "Add Matrix Row" : "Edit Matrix Row", "access.matrixRow")) {
-            return;
-        }
-        try {
-            controller.saveTestCase(existing == null ? "" : existing.id(), form.toModel());
-            refresh();
-        } catch (RuntimeException exception) {
-            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid Matrix Row", JOptionPane.ERROR_MESSAGE);
-        }
+        AccessDrawers.editor(this, existing == null ? "Add Matrix Row" : "Edit " + existing.name(), null,
+                form.sections(), () -> controller.saveTestCase(existing == null ? "" : existing.id(), form.toModel()),
+                this::refresh);
     }
 
+    /** Generate Matrix as one drawer: Options → Preview → Done. Nothing is stored before "Add selected rows". */
     private void showGenerateDialog() {
         MatrixGenerationOptionsPanel options = new MatrixGenerationOptionsPanel(controller);
-        if (!FormDialogs.showForm(this, options, "Generate Matrix")) {
-            return;
-        }
-
-        MatrixGenerationResult generated = controller.generateMatrix(options.toRequest());
-        if (generated.empty()) {
-            MessageDialogs.showMessageDialog(
-                    this,
-                    generationSummary(generated),
-                    "Generate Matrix",
-                    JOptionPane.INFORMATION_MESSAGE);
-            return;
-        }
-
-        MatrixGenerationPreviewPanel preview = new MatrixGenerationPreviewPanel(controller, generated.generatedRows());
-        if (!FormDialogs.showForm(this, preview, "Preview Generated Rows")) {
-            return;
-        }
-
-        MatrixGenerationResult saved = controller.saveGeneratedMatrixRows(preview.selectedRows());
-        refresh();
-        MessageDialogs.showMessageDialog(
-                this,
-                generationSummary(saved),
-                "Generated Matrix Rows",
-                JOptionPane.INFORMATION_MESSAGE);
+        CardLayout cards = new CardLayout();
+        JPanel body = new JPanel(cards);
+        WrappedText info = new WrappedText(" ", 520);
+        JPanel optionsPage = new JPanel(new BorderLayout(0, 8));
+        optionsPage.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        optionsPage.add(options, BorderLayout.CENTER);
+        optionsPage.add(info, BorderLayout.SOUTH);
+        WrappedText done = new WrappedText(" ", 520);
+        JPanel donePage = new JPanel(new BorderLayout());
+        donePage.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        donePage.add(done, BorderLayout.NORTH);
+        body.add(optionsPage, "options");
+        body.add(donePage, "done");
+        JLabel step = new JLabel("Step 1 of 3 · Options");
+        step.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
+        JLabel error = AccessDrawers.errorLabel();
+        JButton back = StyledButton.neutral("‹ Back");
+        JButton next = StyledButton.primary("Preview ›");
+        back.setVisible(false);
+        MatrixGenerationPreviewPanel[] preview = new MatrixGenerationPreviewPanel[1];
+        int[] page = {0};
+        Drawer.Handle[] handle = new Drawer.Handle[1];
+        back.addActionListener(event -> {
+            page[0] = 0;
+            cards.show(body, "options");
+            step.setText("Step 1 of 3 · Options");
+            next.setText("Preview ›");
+            back.setVisible(false);
+            error.setText("");
+        });
+        next.addActionListener(event -> {
+            error.setText("");
+            try {
+                if (page[0] == 0) {
+                    MatrixGenerationResult generated = controller.generateMatrix(options.toRequest());
+                    if (generated.empty()) {
+                        info.setText("Nothing to generate.\n" + generationSummary(generated));
+                        info.revalidate();
+                        return;
+                    }
+                    if (preview[0] != null) body.remove(preview[0]);
+                    preview[0] = new MatrixGenerationPreviewPanel(controller, generated.generatedRows());
+                    preview[0].setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+                    body.add(preview[0], "preview");
+                    cards.show(body, "preview");
+                    page[0] = 1;
+                    step.setText("Step 2 of 3 · Preview " + generated.generatedRows().size() + " row(s)");
+                    next.setText("Add selected rows");
+                    back.setVisible(true);
+                } else if (page[0] == 1) {
+                    MatrixGenerationResult saved = controller.saveGeneratedMatrixRows(preview[0].selectedRows());
+                    refresh();
+                    done.setText(generationSummary(saved));
+                    cards.show(body, "done");
+                    page[0] = 2;
+                    step.setText("Step 3 of 3 · Done");
+                    next.setText("Done");
+                    back.setVisible(false);
+                    Toast.success(this, "Added " + saved.rows().size() + " disabled Matrix row(s)");
+                } else if (handle[0] != null) {
+                    handle[0].dispose();
+                }
+            } catch (RuntimeException exception) {
+                error.setText(clip(AccessDrawers.rootMessage(exception)));
+                error.setToolTipText(AccessDrawers.rootMessage(exception));
+            }
+        });
+        handle[0] = Drawer.open(this, new Drawer.Spec("Generate Matrix")
+                .header(step)
+                .body(body)
+                .footerText("Rows are created disabled; no HTTP is sent")
+                .footerButtons(error, back, next));
     }
 
+    /** Race run in a drawer: options → (live) confirmation → result. Results also appear in the Results step. */
     private void showRaceDialog(AccessTestCase testCase) {
         if (testCase.targetType() == AccessTargetType.FLOW_TARGET) {
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Race runs currently support request-template targets only.",
-                    "Run Race",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.info(this, "Race runs currently support request-template targets only.");
             return;
         }
         RaceOptionsPanel options = new RaceOptionsPanel(testCase);
-        if (!FormDialogs.showForm(this, options, "Configure Race Run")) {
-            return;
-        }
-
-        RaceRunConfig config;
-        try {
-            config = options.toConfig(testCase.id());
-        } catch (RuntimeException exception) {
-            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid Race Config", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        if (!config.dryRun() && !confirmRaceRun(testCase, config)) {
-            return;
-        }
-        setRunningState(true);
-        stopButton.setEnabled(false); // race runs cannot be stopped midway
-        progressLabel.setText(config.dryRun() ? "Rendering race..." : "Running race...");
-        new SwingWorker<RaceRunResult, Void>() {
-            @Override
-            protected RaceRunResult doInBackground() {
-                return controller.runRace(config);
-            }
-
-            @Override
-            protected void done() {
-                setRunningState(false);
-                try {
-                    RaceRunResult result = get();
-                    progressLabel.setText("Race finished");
-                    refresh();
-                    MessageDialogs.showMessageDialog(
-                            MatrixPanel.this,
-                            new RaceResultPanel(result),
-                            "Race Result",
-                            JOptionPane.INFORMATION_MESSAGE);
-                } catch (Exception exception) {
-                    progressLabel.setText("Race failed");
-                    refresh();
-                    MessageDialogs.showMessageDialog(MatrixPanel.this, rootMessage(exception), "Race Run Failed",
-                            JOptionPane.ERROR_MESSAGE);
-                }
-            }
-        }.execute();
-    }
-
-    private boolean confirmRaceRun(AccessTestCase testCase, RaceRunConfig config) {
-        JTextArea warning = new JTextArea(raceConfirmationText(testCase, config), 10, 72);
+        CardLayout cards = new CardLayout();
+        JPanel body = new JPanel(cards);
+        JPanel optionsPage = new JPanel(new BorderLayout());
+        optionsPage.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        optionsPage.add(Section.of("Race options", "Race runs are never automatic. Live runs are confirmed"
+                + " first and use conservative caps.", options), BorderLayout.NORTH);
+        JTextArea warning = new JTextArea(10, 60);
         warning.setEditable(false);
         warning.setLineWrap(true);
         warning.setWrapStyleWord(true);
-        int result = MessageDialogs.showConfirmDialog(
-                this,
-                new JScrollPane(warning),
-                "Confirm Race Run",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        return result == JOptionPane.OK_OPTION;
+        JPanel confirmPage = new JPanel(new BorderLayout());
+        confirmPage.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        confirmPage.add(Section.of("Confirm live race", "Use only in authorized testing environments.",
+                new JScrollPane(warning)), BorderLayout.CENTER);
+        body.add(optionsPage, "options");
+        body.add(confirmPage, "confirm");
+        JLabel error = AccessDrawers.errorLabel();
+        JButton back = StyledButton.neutral("‹ Back");
+        JButton run = StyledButton.primary("Run race");
+        back.setVisible(false);
+        RaceRunConfig[] confirmed = new RaceRunConfig[1];
+        Drawer.Handle[] handle = new Drawer.Handle[1];
+        boolean[] finished = {false};
+        back.addActionListener(event -> {
+            confirmed[0] = null;
+            cards.show(body, "options");
+            run.setText("Run race");
+            back.setVisible(false);
+        });
+        run.addActionListener(event -> {
+            error.setText("");
+            if (finished[0]) {
+                if (handle[0] != null) handle[0].dispose();
+                return;
+            }
+            RaceRunConfig config = confirmed[0];
+            if (config == null) {
+                try {
+                    config = options.toConfig(testCase.id());
+                } catch (RuntimeException exception) {
+                    error.setText(clip(AccessDrawers.rootMessage(exception)));
+                    return;
+                }
+                if (!config.dryRun()) {
+                    confirmed[0] = config;
+                    warning.setText(raceConfirmationText(testCase, config));
+                    warning.setCaretPosition(0);
+                    cards.show(body, "confirm");
+                    run.setText("Send " + config.totalTargetRequests() + " requests");
+                    back.setVisible(true);
+                    return;
+                }
+            }
+            RaceRunConfig toRun = config;
+            run.setEnabled(false);
+            back.setVisible(false);
+            run.setText(toRun.dryRun() ? "Rendering…" : "Running…");
+            setRunningState(true);
+            stopButton.setEnabled(false); // race runs cannot be stopped midway
+            progressLabel.setText(toRun.dryRun() ? "Rendering race..." : "Running race...");
+            new SwingWorker<RaceRunResult, Void>() {
+                @Override
+                protected RaceRunResult doInBackground() {
+                    return controller.runRace(toRun);
+                }
+
+                @Override
+                protected void done() {
+                    setRunningState(false);
+                    run.setEnabled(true);
+                    try {
+                        RaceRunResult result = get();
+                        progressLabel.setText("Race finished");
+                        refresh();
+                        RaceResultPanel resultPanel = new RaceResultPanel(result);
+                        resultPanel.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+                        body.add(resultPanel, "result");
+                        cards.show(body, "result");
+                        finished[0] = true;
+                        run.setText("Done");
+                        Toast.show(MatrixPanel.this, Tone.INFO, "Race finished: " + EnumLabels.label(result.status()),
+                                "Open Results", openResults);
+                    } catch (Exception exception) {
+                        progressLabel.setText("Race failed");
+                        refresh();
+                        run.setText("Run race");
+                        confirmed[0] = null;
+                        cards.show(body, "options");
+                        error.setText(clip(rootMessage(exception)));
+                        error.setToolTipText(rootMessage(exception));
+                    }
+                }
+            }.execute();
+        });
+        handle[0] = Drawer.open(this, new Drawer.Spec("Run race · " + testCase.name())
+                .body(body)
+                .width(0.6, 420, 1000)
+                .footerText("Dry runs send no HTTP")
+                .footerButtons(error, back, run));
     }
 
     private String raceConfirmationText(AccessTestCase testCase, RaceRunConfig config) {
@@ -526,30 +666,32 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
     private void showSuggestSetupDialog(AccessTestCase testCase) {
         if (controller.flows().isEmpty()) {
-            MessageDialogs.showMessageDialog(this, "No flows are available.", "Setup Suggestion", JOptionPane.INFORMATION_MESSAGE);
+            Toast.info(this, "No flows are available.");
             return;
         }
         SetupSuggestionOptionsPanel options = new SetupSuggestionOptionsPanel(controller, testCase);
-        if (!FormDialogs.showForm(this, options, "Suggest Setup from Flow")) {
-            return;
-        }
-
-        SetupSuggestionResult suggestion = controller.suggestSetupFromFlow(
-                options.flowId(),
-                options.stepId(),
-                RenderMode.STRICT);
-        SetupSuggestionDetailsPanel details = new SetupSuggestionDetailsPanel(suggestion,
-                AccessUi.namesById(controller));
-        int detailsResult = MessageDialogs.showConfirmDialog(
-                this,
-                details,
-                suggestion.success() ? "Apply Setup Suggestion" : "Setup Suggestion",
-                suggestion.success() ? JOptionPane.OK_CANCEL_OPTION : JOptionPane.DEFAULT_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (suggestion.success() && detailsResult == JOptionPane.OK_OPTION) {
-            controller.applySetupSuggestion(testCase.id(), suggestion);
-            refresh();
-        }
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        page.add(options, BorderLayout.NORTH);
+        AccessDrawers.action(this, "Suggest Setup · " + testCase.name(), page, List.of(), "Suggest…", () -> {
+            SetupSuggestionResult suggestion = controller.suggestSetupFromFlow(
+                    options.flowId(),
+                    options.stepId(),
+                    RenderMode.STRICT);
+            SetupSuggestionDetailsPanel details = new SetupSuggestionDetailsPanel(suggestion,
+                    AccessUi.namesById(controller));
+            int detailsResult = MessageDialogs.showConfirmDialog(
+                    this,
+                    details,
+                    suggestion.success() ? "Apply Setup Suggestion" : "Setup Suggestion",
+                    suggestion.success() ? JOptionPane.OK_CANCEL_OPTION : JOptionPane.DEFAULT_OPTION,
+                    JOptionPane.PLAIN_MESSAGE);
+            if (suggestion.success() && detailsResult == JOptionPane.OK_OPTION) {
+                controller.applySetupSuggestion(testCase.id(), suggestion);
+                return "Setup applied to \"" + testCase.name() + "\"";
+            }
+            return null;
+        }, this::refresh);
     }
 
     private String generationSummary(MatrixGenerationResult result) {
@@ -923,23 +1065,16 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     "Cross tenant", crossTenantExpected, "Cross branch", crossBranchExpected,
                     "Maker self", makerSelfExpected, "Checker approval", checkerApprovalExpected,
                     "Default review", defaultReviewExpected);
-            expected.setBorder(BorderFactory.createTitledBorder("Expected result"));
             JPanel keys = AccessUi.grid(4,
                     "Tenant key", tenantKey, "Branch key", branchKey,
                     "Maker role", makerRole, "Checker role", checkerRole,
                     "Admin role", adminRole);
-            keys.setBorder(BorderFactory.createTitledBorder("Keys and roles"));
             JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             filters.add(sameRoleOnly);
             filters.add(sameTenantOnly);
             filters.add(sameBranchOnly);
             filters.add(includeCrossTenant);
             filters.add(includeCrossBranch);
-
-            JPanel north = new JPanel(new BorderLayout(4, 4));
-            north.add(AccessUi.grid(1, "Strategy", strategy), BorderLayout.NORTH);
-            north.add(expected, BorderLayout.CENTER);
-            north.add(keys, BorderLayout.SOUTH);
 
             JPanel lists = new JPanel(new GridLayout(1, 3, 6, 6));
             lists.add(labeledList("Templates", templates));
@@ -949,9 +1084,12 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             strategy.addActionListener(event -> updateStrategyDefaults());
             updateStrategyDefaults();
 
-            add(north, BorderLayout.NORTH);
-            add(lists, BorderLayout.CENTER);
-            add(filters, BorderLayout.SOUTH);
+            add(Section.stack(
+                    Section.of("Strategy", null, AccessUi.grid(1, "Strategy", strategy)),
+                    Section.of("Inputs", "Rows are generated for the selected templates, data profiles and actors.", lists),
+                    Section.of("Expected result", null, expected),
+                    Section.of("Keys and roles", null, keys),
+                    Section.of("Pairs", null, filters)), BorderLayout.CENTER);
         }
 
         MatrixGenerationRequest toRequest() {
@@ -1150,6 +1288,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         private final JCheckBox teardownRunOnFailure = new JCheckBox("Run on failure");
         private final JCheckBox teardownRunOnSkipped = new JCheckBox("Run on skipped");
         private final PostChecksTablePanel postChecks;
+        private final JComponent setupPage;
+        private final JComponent teardownPage;
 
         MatrixRowFormPanel(AccessUiController controller, MatrixRowFormModel model) {
             super(new BorderLayout(8, 8));
@@ -1195,29 +1335,40 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
             JPanel enabledBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
             enabledBox.add(enabled);
-            add(AccessUi.grid(3, "Name", name, "Target type", targetType, "", enabledBox), BorderLayout.NORTH);
-            JTabbedPane tabs = new JTabbedPane();
-            tabs.addTab("Target", top(AccessUi.grid(2,
-                    "Template", template, "Flow target", flowTarget,
-                    "Target auth", auth, "Data profile", data,
-                    "Expected", expected, "Evaluation", evaluationProfile,
-                    "Environment", environment)));
-            tabs.addTab("Setup", top(AccessUi.grid(2,
+            add(top(Section.stack(
+                    Section.of("Row", null, AccessUi.grid(3, "Name", name, "Target type", targetType, "", enabledBox)),
+                    Section.of("Target", "Which request runs, as which actor, and what the response should show.",
+                            AccessUi.grid(2,
+                                    "Template", template, "Flow target", flowTarget,
+                                    "Target auth", auth, "Data profile", data,
+                                    "Expected", expected, "Evaluation", evaluationProfile,
+                                    "Environment", environment)))), BorderLayout.CENTER);
+            setupPage = top(Section.of("Setup", "Runs a flow before the target, for example to create the object"
+                    + " under test.", AccessUi.grid(2,
                     "Mode", setupMode, "Scenario policy", scenarioPolicy,
                     "Setup flow", setupFlow, "Until before step", untilBeforeStep,
                     "Auth binding", setupAuthBinding, "Auth profile", setupAuthProfile,
                     "Scenario", scenarioInstance)));
-            tabs.addTab("Post-checks", postChecks);
             JPanel runOn = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             runOn.add(teardownRunOnSuccess);
             runOn.add(teardownRunOnFailure);
             runOn.add(teardownRunOnSkipped);
-            tabs.addTab("Teardown", top(AccessUi.grid(2,
+            teardownPage = top(Section.of("Teardown", "Runs a flow after the target to clean up.", AccessUi.grid(2,
                     "Mode", teardownMode, "Auth binding", teardownAuthBinding,
                     "Teardown flow", teardownFlow, "Auth profile", teardownAuthProfile,
                     null, runOn)));
-            add(tabs, BorderLayout.CENTER);
             updateTargetControls();
+        }
+
+        /** Drawer pages: this panel is the Target page. */
+        List<Drawer.Section> sections() {
+            return List.of(
+                    new Drawer.Section("Target", null, this),
+                    new Drawer.Section("Setup", () -> setupMode.getSelectedItem() == SetupMode.NONE ? null : "on", setupPage),
+                    new Drawer.Section("Post-checks", () -> postChecks.count() == 0 ? null
+                            : String.valueOf(postChecks.count()), postChecks),
+                    new Drawer.Section("Teardown", () -> teardownMode.getSelectedItem() == TeardownMode.NONE ? null : "on",
+                            teardownPage));
         }
 
         MatrixRowFormModel toModel() {
@@ -1267,7 +1418,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
         private static JPanel top(JComponent content) {
             JPanel panel = new JPanel(new BorderLayout());
-            panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+            panel.setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
             panel.add(content, BorderLayout.NORTH);
             return panel;
         }
@@ -1283,11 +1434,58 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         }
     }
 
+    static List<PostCheckAssertion> parseAssertions(String text, int postCheckIndex) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        ArrayList<PostCheckAssertion> assertions = new ArrayList<>();
+        for (String raw : text.split(";")) {
+            String line = raw.strip();
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] parts = line.split("\\|", -1);
+            PostCheckAssertionType type = PostCheckAssertionType.valueOf(parts[0].strip());
+            String expression = part(parts, 1);
+            String expected = part(parts, 2);
+            boolean negate = Boolean.parseBoolean(part(parts, 3));
+            assertions.add(new PostCheckAssertion(
+                    "post-check-" + postCheckIndex + "-assert-" + (assertions.size() + 1),
+                    type.name(),
+                    true,
+                    type,
+                    expression,
+                    expected,
+                    negate));
+        }
+        return List.copyOf(assertions);
+    }
+
+    static String assertionsText(List<PostCheckAssertion> assertions) {
+        if (assertions == null || assertions.isEmpty()) {
+            return "";
+        }
+        ArrayList<String> parts = new ArrayList<>();
+        for (PostCheckAssertion assertion : assertions) {
+            if (assertion.enabled()) {
+                parts.add(assertion.type().name() + "|" + assertion.expression()
+                        + "|" + assertion.expectedValue() + "|" + assertion.negate());
+            }
+        }
+        return String.join("; ", parts);
+    }
+
+    private static String part(String[] parts, int index) {
+        return index < parts.length ? parts[index].strip() : "";
+    }
+
+    /** Post-check requests; the selected one's assertions are edited in a structured table below. */
     private static final class PostChecksTablePanel extends JPanel {
         private static final int TEMPLATE = 2;
         private static final int AUTH_PROFILE = 4;
         private static final int DATA_PROFILE = 5;
         private static final int SCENARIO = 6;
+        private static final int ASSERTIONS_COLUMN = 7;
 
         private final DefaultTableModel model;
         private final JTable table;
@@ -1295,10 +1493,15 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         private final List<AccessUi.Option> authProfiles;
         private final List<AccessUi.Option> dataProfiles;
         private final List<AccessUi.Option> scenarios;
+        private final PipeRowsEditor assertions = new PipeRowsEditor(ASSERTIONS, "No assertions: the post-check only"
+                + " records the response.");
+        private final JComponent assertionsSection;
+        private int boundRow = -1;
+        private boolean binding;
 
         PostChecksTablePanel(AccessUiController controller, List<PostCheckRequest> initial) {
             super(new BorderLayout(6, 6));
-            setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+            setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
             templates = AccessUi.templateOptions(controller);
             authProfiles = withBlank(AccessUi.authProfileOptions(controller));
             dataProfiles = withBlank(AccessUi.dataProfileOptions(controller));
@@ -1307,7 +1510,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     "Name", "Enabled", "Template", "Auth Binding", "Auth Profile", "Data Profile", "Scenario", "Assertions"}, 0) {
                 @Override
                 public boolean isCellEditable(int row, int column) {
-                    return column != AUTH_PROFILE || fixedProfile(row);
+                    return column != ASSERTIONS_COLUMN && (column != AUTH_PROFILE || fixedProfile(row));
                 }
 
                 @Override
@@ -1323,41 +1526,78 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 }
             };
             table = EnumLabels.install(new JTable(model));
+            table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             table.getColumnModel().getColumn(3)
                     .setCellEditor(new DefaultCellEditor(EnumLabels.combo(PostCheckAuthBinding.values())));
             table.getColumnModel().getColumn(TEMPLATE).setCellEditor(optionEditor(templates));
             table.getColumnModel().getColumn(AUTH_PROFILE).setCellEditor(optionEditor(authProfiles));
             table.getColumnModel().getColumn(DATA_PROFILE).setCellEditor(optionEditor(dataProfiles));
             table.getColumnModel().getColumn(SCENARIO).setCellEditor(optionEditor(scenarios));
+            table.getColumnModel().getColumn(1).setMaxWidth(70);
             ConditionalCells.install(table, AUTH_PROFILE, this::fixedProfile, null,
                     row -> "Auth profile used by FIXED_PROFILE");
-            table.getColumnModel().getColumn(7).setPreferredWidth(220);
-            table.getColumnModel().getColumn(7).setHeaderValue("Assertions (TYPE|expr|expected|negate; …)");
-            RowActions.on(table)
-                    .add("Add post-check", () -> model.addRow(new Object[]{
-                            "Post-check", true, templates.isEmpty() ? AccessUi.optionFor(templates, "") : templates.getFirst(),
-                            PostCheckAuthBinding.TARGET_ACTOR, authProfiles.getFirst(), dataProfiles.getFirst(),
-                            scenarios.getFirst(), ""}))
+            table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ASSERTIONS_COLUMN));
+            table.getSelectionModel().addListSelectionListener(event -> {
+                if (!event.getValueIsAdjusting()) bindAssertions();
+            });
+            RowActions actions = RowActions.on(table)
+                    .add("Add post-check", this::addPostCheck)
                     .remove(() -> {
                         FormDialogs.commitEdits(table);
                         int row = table.getSelectedRow();
                         if (row >= 0) {
+                            boundRow = -1;
                             model.removeRow(table.convertRowIndexToModel(row));
+                            bindAssertions();
                         }
                     })
                     .clearAll("post-checks", () -> {
                         FormDialogs.commitEdits(table);
+                        boundRow = -1;
                         model.setRowCount(0);
+                        bindAssertions();
                     })
                     .install();
-            JComponent view = EmptyHint.wrap(table, "No post-checks. Right-click to add one.");
-            view.setPreferredSize(new Dimension(640, 180));
-            add(view, BorderLayout.CENTER);
+            assertions.addChangeListener(this::storeAssertions);
+            assertions.putClientProperty(AccessDrawers.NO_WATCH, Boolean.TRUE); // edits are written to the row above
+            JComponent view = EmptyHint.wrap(table, "No post-checks. A post-check sends another request after the"
+                    + " target, e.g. to confirm a change really happened.",
+                    EmptyHint.action("+ Add post-check", this::addPostCheck));
+            view.setPreferredSize(new Dimension(640, 150));
+            JPanel top = new JPanel(new BorderLayout());
+            top.add(actions.headerBar("Post-check requests"), BorderLayout.NORTH);
+            top.add(view, BorderLayout.CENTER);
+            assertionsSection = Section.of("Assertions of the selected post-check",
+                    "All assertions must pass; Negate inverts one.", assertions);
+            JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, assertionsSection);
+            split.setResizeWeight(0.5);
+            split.setBorder(BorderFactory.createEmptyBorder());
+            add(split, BorderLayout.CENTER);
             setPostChecks(initial);
+            if (model.getRowCount() > 0) table.setRowSelectionInterval(0, 0);
+            bindAssertions();
+        }
+
+        int count() {
+            return model.getRowCount();
+        }
+
+        private void addPostCheck() {
+            FormDialogs.commitEdits(table);
+            model.addRow(new Object[]{
+                    "Post-check", true, templates.isEmpty() ? AccessUi.optionFor(templates, "") : templates.getFirst(),
+                    PostCheckAuthBinding.TARGET_ACTOR, authProfiles.getFirst(), dataProfiles.getFirst(),
+                    scenarios.getFirst(), ""});
+            int row = model.getRowCount() - 1;
+            table.setRowSelectionInterval(row, row);
         }
 
         List<PostCheckRequest> postChecks() {
             FormDialogs.commitEdits(table);
+            if (boundRow >= 0 && assertions.error() != null) {
+                throw new IllegalArgumentException("Post-check \"" + valueAt(boundRow, 0) + "\" assertions: "
+                        + assertions.error());
+            }
             ArrayList<PostCheckRequest> postChecks = new ArrayList<>();
             for (int row = 0; row < model.getRowCount(); row++) {
                 String name = valueAt(row, 0);
@@ -1374,9 +1614,36 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                         authBindingAt(row, 3),
                         AccessUi.cellId(model.getValueAt(row, DATA_PROFILE)),
                         AccessUi.cellId(model.getValueAt(row, SCENARIO)),
-                        parseAssertions(valueAt(row, 7), postChecks.size() + 1)));
+                        parseAssertions(valueAt(row, ASSERTIONS_COLUMN), postChecks.size() + 1)));
             }
             return List.copyOf(postChecks);
+        }
+
+        /** Shows the selected post-check's assertions (or disables the editor without a selection). */
+        private void bindAssertions() {
+            int view = table.getSelectedRow();
+            boundRow = view < 0 ? -1 : table.convertRowIndexToModel(view);
+            binding = true;
+            try {
+                assertions.setText(boundRow < 0 ? "" : valueAt(boundRow, ASSERTIONS_COLUMN));
+            } finally {
+                binding = false;
+            }
+            setEnabledDeep(assertionsSection, boundRow >= 0);
+        }
+
+        /** Writes valid assertion edits back to the post-check row (invalid ones stay listed under the editor). */
+        private void storeAssertions() {
+            if (binding || boundRow < 0 || boundRow >= model.getRowCount() || assertions.error() != null) return;
+            String text = assertions.text();
+            if (!text.equals(valueAt(boundRow, ASSERTIONS_COLUMN))) model.setValueAt(text, boundRow, ASSERTIONS_COLUMN);
+        }
+
+        private static void setEnabledDeep(java.awt.Container container, boolean enabled) {
+            for (java.awt.Component child : container.getComponents()) {
+                child.setEnabled(enabled);
+                if (child instanceof java.awt.Container nested) setEnabledDeep(nested, enabled);
+            }
         }
 
         private static List<AccessUi.Option> withBlank(List<AccessUi.Option> options) {
@@ -1406,51 +1673,6 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                         AccessUi.optionFor(scenarios, postCheck.scenarioInstanceId()),
                         assertionsText(postCheck.assertions())});
             }
-        }
-
-        private static List<PostCheckAssertion> parseAssertions(String text, int postCheckIndex) {
-            if (text == null || text.isBlank()) {
-                return List.of();
-            }
-            ArrayList<PostCheckAssertion> assertions = new ArrayList<>();
-            for (String raw : text.split(";")) {
-                String line = raw.strip();
-                if (line.isBlank()) {
-                    continue;
-                }
-                String[] parts = line.split("\\|", -1);
-                PostCheckAssertionType type = PostCheckAssertionType.valueOf(parts[0].strip());
-                String expression = part(parts, 1);
-                String expected = part(parts, 2);
-                boolean negate = Boolean.parseBoolean(part(parts, 3));
-                assertions.add(new PostCheckAssertion(
-                        "post-check-" + postCheckIndex + "-assert-" + (assertions.size() + 1),
-                        type.name(),
-                        true,
-                        type,
-                        expression,
-                        expected,
-                        negate));
-            }
-            return List.copyOf(assertions);
-        }
-
-        private static String assertionsText(List<PostCheckAssertion> assertions) {
-            if (assertions == null || assertions.isEmpty()) {
-                return "";
-            }
-            ArrayList<String> parts = new ArrayList<>();
-            for (PostCheckAssertion assertion : assertions) {
-                if (assertion.enabled()) {
-                    parts.add(assertion.type().name() + "|" + assertion.expression()
-                            + "|" + assertion.expectedValue() + "|" + assertion.negate());
-                }
-            }
-            return String.join("; ", parts);
-        }
-
-        private static String part(String[] parts, int index) {
-            return index < parts.length ? parts[index].strip() : "";
         }
 
         private String valueAt(int row, int column) {

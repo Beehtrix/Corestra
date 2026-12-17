@@ -5,24 +5,21 @@ import dev.nquangit.corestra.ui.component.UniqueLabels;
 
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
-import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.BulkDelete;
+import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.Section;
 
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
-import java.awt.Dimension;
-import java.awt.GridLayout;
 import java.util.List;
 
 final class DataProfilesPanel extends JPanel implements AccessTabPanel {
@@ -31,8 +28,9 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
     private final JTable table;
 
     DataProfilesPanel(AccessUiController controller) {
-        super(new BorderLayout(8, 8));
+        super(new BorderLayout(8, 4));
         this.controller = controller;
+        setBorder(BorderFactory.createEmptyBorder(6, 8, 8, 8));
         tableModel = new DefaultTableModel(new Object[]{"Name", "Owner Auth", "Enabled", "Id"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -44,10 +42,10 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
                 return column == 2 ? Boolean.class : Object.class;
             }
         };
-        table = AccessTables.table(tableModel, "Right-click to add a data profile");
+        table = AccessTables.table(tableModel, null);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(3));
-        RowActions.on(table)
+        var actions = RowActions.on(table)
                 .add("Add data profile", () -> showEditor(null))
                 .edit(() -> selectedProfile().ifPresent(this::showEditor))
                 .item("Duplicate", () -> duplicate(false))
@@ -56,7 +54,9 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
                 .clearAll("data profiles", this::deleteAllProfiles)
                 .install();
 
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        add(actions.headerBar("Data profiles"), BorderLayout.NORTH);
+        add(EmptyHint.wrap(table, "No data profiles. Each holds the object ids one actor owns ({{data.*}}).",
+                EmptyHint.action("+ Add data profile", () -> showEditor(null))), BorderLayout.CENTER);
         refresh();
     }
 
@@ -64,15 +64,8 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
         DataProfileFormPanel form = new DataProfileFormPanel(controller, existing == null
                 ? null
                 : DataProfileFormModel.from(existing));
-        while (FormDialogs.showForm(this, form, existing == null ? "Add Data Profile" : "Edit Data Profile", "access.dataProfile")) {
-            try {
-                controller.saveDataProfile(existing == null ? "" : existing.id(), form.toModel());
-                refresh();
-                return;
-            } catch (IllegalArgumentException exception) {
-                MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid Data Profile", JOptionPane.ERROR_MESSAGE);
-            }
-        }
+        AccessDrawers.editor(this, existing == null ? "Add Data Profile" : "Edit " + existing.name(), form,
+                () -> controller.saveDataProfile(existing == null ? "" : existing.id(), form.toModel()), this::refresh);
     }
 
     private void deleteProfile(DataProfile profile) {
@@ -157,21 +150,11 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
             select(owner, ownerId);
             values = new KeyValueTablePanel(initial.values(), "data.");
 
-            JPanel fields = new JPanel(new GridLayout(0, 4, 6, 6));
-            fields.add(new JLabel("Name"));
-            fields.add(name);
-            fields.add(new JLabel(""));
-            fields.add(enabled);
-            fields.add(new JLabel("Owner auth profile"));
-            fields.add(owner);
-
-            JPanel valuesPanel = new JPanel(new BorderLayout());
-            valuesPanel.setBorder(BorderFactory.createTitledBorder("Values"));
-            valuesPanel.add(values, BorderLayout.CENTER);
-
-            add(fields, BorderLayout.NORTH);
-            add(valuesPanel, BorderLayout.CENTER);
-            setPreferredSize(new Dimension(640, 400));
+            owner.setToolTipText("The actor who owns these objects (owner-vs-others rows use it)");
+            setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
+            add(Section.of("General", null, AccessUi.grid(2, "Name", name, "", enabled,
+                    "Owner auth profile", owner)), BorderLayout.NORTH);
+            add(Section.of("Values", "Referenced as {{data.<key>}} in templates and flows.", values), BorderLayout.CENTER);
         }
 
         DataProfileFormModel toModel() {

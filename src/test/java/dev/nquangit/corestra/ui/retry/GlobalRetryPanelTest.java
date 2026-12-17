@@ -69,12 +69,6 @@ class GlobalRetryPanelTest {
         assertEquals(2, repository.load().retry().profiles().get(0).rules().size());
     }
 
-    @Test
-    void splitsCommaOrSpaceSeparatedLists() {
-        assertEquals(List.of("GET", "HEAD"), GlobalRetryPanel.splitList("GET HEAD,"));
-        assertEquals(List.of(), GlobalRetryPanel.splitList("  "));
-    }
-
     /** Burp's look-and-feel renders HTML labels badly; UI text must be plain (see WrappedText). */
     @Test
     void uiSourcesDoNotUseHtmlLabels() throws IOException {
@@ -92,31 +86,41 @@ class GlobalRetryPanelTest {
     }
 
     @Test
-    void conditionCellsFollowSourceAndOperatorAndUnusedValuesAreCleared() {
-        GlobalRetryPanel.ConditionTableModel model = new GlobalRetryPanel.ConditionTableModel();
-        model.add(new GlobalRetryPanel.ConditionRow(1));
-        model.setValueAt(dev.nquangit.corestra.http.retry.RetryConditionSource.RESPONSE_HEADER, 0, GlobalRetryPanel.ConditionTableModel.SOURCE);
-        model.setValueAt("Retry-After", 0, 3);
-        model.setValueAt(dev.nquangit.corestra.flow.control.StepConditionOperator.CONTAINS, 0, GlobalRetryPanel.ConditionTableModel.OPERATOR);
-        model.setValueAt("x", 0, 5);
-        model.setValueAt(true, 0, 6);
-        assertTrue(model.isCellEditable(0, 3));
-        assertTrue(model.isCellEditable(0, 5));
-        assertTrue(model.isCellEditable(0, 6));
+    void conditionDraftsClearFieldsThatNoLongerApply() {
+        ConditionDraft draft = ConditionDraft.blank()
+                .withSource(dev.nquangit.corestra.http.retry.RetryConditionSource.RESPONSE_HEADER)
+                .withSelector("Retry-After")
+                .withOperator(dev.nquangit.corestra.flow.control.StepConditionOperator.CONTAINS)
+                .withValue("x")
+                .withCaseSensitive(true);
+        assertNull(draft.error());
+        assertTrue(draft.toCondition().caseSensitive());
 
-        model.setValueAt(dev.nquangit.corestra.flow.control.StepConditionOperator.EXISTS, 0, GlobalRetryPanel.ConditionTableModel.OPERATOR);
-        assertFalse(model.isCellEditable(0, 5));
-        assertFalse(model.isCellEditable(0, 6));
-        assertEquals("", model.getValueAt(0, 5));
-        assertEquals(false, model.getValueAt(0, 6));
+        draft = draft.withOperator(dev.nquangit.corestra.flow.control.StepConditionOperator.EXISTS);
+        assertEquals("", draft.value());
+        assertFalse(draft.caseSensitive());
 
-        model.setValueAt(dev.nquangit.corestra.http.retry.RetryConditionSource.STATUS, 0, GlobalRetryPanel.ConditionTableModel.SOURCE);
-        assertFalse(model.isCellEditable(0, 3));
-        assertEquals("", model.getValueAt(0, 3));
-        assertEquals(1, model.conditions().size());
+        draft = draft.withSource(dev.nquangit.corestra.http.retry.RetryConditionSource.STATUS);
+        assertEquals("", draft.selector());
+        assertNull(draft.error());
 
-        model.setValueAt(dev.nquangit.corestra.flow.control.StepConditionOperator.NUMERIC_GT, 0, GlobalRetryPanel.ConditionTableModel.OPERATOR);
-        assertTrue(model.isCellEditable(0, 5));
-        assertFalse(model.isCellEditable(0, 6));
+        draft = draft.withOperator(dev.nquangit.corestra.flow.control.StepConditionOperator.NUMERIC_GT);
+        assertNotNull(draft.error(), "numeric comparison needs a number");
+        assertEquals(1, GlobalRetryPanel.conditions(List.of(draft.withValue("499"))).size());
+        ConditionDraft incomplete = draft;
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
+                () -> GlobalRetryPanel.conditions(List.of(incomplete)));
+        assertTrue(missing.getMessage().startsWith("Condition 1 (group 1)"), missing.getMessage());
+    }
+
+    @Test
+    void listOperatorsUseChipsStoredAsACommaList() {
+        ConditionDraft draft = ConditionDraft.blank()
+                .withOperator(dev.nquangit.corestra.flow.control.StepConditionOperator.IN)
+                .withValues(List.of("502", "503", "504"));
+        assertTrue(draft.listValue());
+        assertEquals("502,503,504", draft.value());
+        assertEquals(List.of("502", "503"), draft.withValue(" 502, ,503 ").values());
+        assertEquals(draft, ConditionDraft.of(draft.toCondition()));
     }
 }
