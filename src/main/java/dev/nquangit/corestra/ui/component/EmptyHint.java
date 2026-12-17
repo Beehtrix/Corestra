@@ -102,7 +102,7 @@ public final class EmptyHint {
         table.setFillsViewportHeight(true);
         table.putClientProperty(SUPPRESSED, Boolean.TRUE);
         JLayer<JScrollPane> layer = withActions(new JScrollPane(table), () -> table.getRowCount() == 0, hint, actions,
-                () -> table.getTableHeader() == null || !table.getTableHeader().isShowing() ? 0 : table.getTableHeader().getHeight());
+                () -> table.getTableHeader() == null ? 0 : table.getTableHeader().getPreferredSize().height);
         TableModelListener update = event -> refresh(layer, table.getRowCount() == 0);
         table.getModel().addTableModelListener(update);
         table.addPropertyChangeListener("model", event -> {
