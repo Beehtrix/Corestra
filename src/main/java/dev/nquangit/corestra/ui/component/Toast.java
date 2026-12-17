@@ -1,51 +1,218 @@
 package dev.nquangit.corestra.ui.component;
 
+import dev.nquangit.corestra.ui.CorestraRootPanel;
+import dev.nquangit.corestra.ui.component.UiPalette.Tone;
+
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JWindow;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
-import javax.swing.UIManager;
+import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
-import java.awt.MouseInfo;
+import java.awt.KeyboardFocusManager;
 import java.awt.Point;
-import java.awt.PointerInfo;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.Window;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
+import java.util.List;
 
-/** A short-lived, non-focusable message near the pointer: confirmation without a modal dialog. */
+/**
+ * Short, non-focusable notifications at the bottom-right of the Corestra tab (or of the anchor's window): a rounded
+ * body with a left bar in the severity colour and an optional action such as "Undo". Up to three stack, newest at the
+ * bottom; each hides by itself (later when it has an action) and hovering pauses the timer. Clicking the body closes
+ * it. Safe to call from any thread; does nothing when headless.
+ *
+ * <p>Each toast is its own owned {@link JWindow} rather than a component in Burp's frame: it never touches Burp's
+ * root pane or the layered pane the Corestra overlays use, appears over popped-out windows too, and goes away with
+ * its owner.</p>
+ */
 public final class Toast {
-    private static final int VISIBLE_MILLIS = 2500;
+    private static final ToastStack<Shown> STACK = new ToastStack<>(); // EDT only
 
     private Toast() {
     }
 
-    /** Shows {@code text} for a few seconds; safe to call from any thread. */
+    /** Neutral feedback (info colour). */
     public static void show(Component anchor, String text) {
-        if (GraphicsEnvironment.isHeadless()) {
-            return;
+        show(anchor, Tone.INFO, text, null, null);
+    }
+
+    /** Something worked: "Copied", "Saved". */
+    public static void success(Component anchor, String text) {
+        show(anchor, Tone.OK, text, null, null);
+    }
+
+    public static void info(Component anchor, String text) {
+        show(anchor, Tone.INFO, text, null, null);
+    }
+
+    public static void warn(Component anchor, String text) {
+        show(anchor, Tone.WARN, text, null, null);
+    }
+
+    public static void error(Component anchor, String text) {
+        show(anchor, Tone.BAD, text, null, null);
+    }
+
+    /**
+     * Shows {@code text} in {@code tone}; with {@code actionLabel} and {@code action} it also shows a button (e.g.
+     * "Undo") that runs {@code action} on the EDT and closes the toast.
+     */
+    public static void show(Component anchor, Tone tone, String text, String actionLabel, Runnable action) {
+        if (GraphicsEnvironment.isHeadless()) return;
+        SwingUtilities.invokeLater(() -> open(anchor, tone == null ? Tone.INFO : tone, text == null ? "" : text,
+                actionLabel != null && action != null ? actionLabel : null, action));
+    }
+
+    private static final class Shown {
+        JWindow window;
+        Timer timer;
+        Component host;
+    }
+
+    private static void open(Component anchor, Tone tone, String text, String actionLabel, Runnable action) {
+        Component host = host(anchor);
+        Window owner = host instanceof Window window ? window : host == null ? null : SwingUtilities.getWindowAncestor(host);
+        Shown shown = new Shown();
+        shown.host = host;
+        shown.window = new JWindow(owner);
+        shown.window.setFocusableWindowState(false);
+        shown.window.setAlwaysOnTop(false);
+        boolean translucent = translucencySupported(shown.window);
+        if (translucent) shown.window.setBackground(new Color(0, 0, 0, 0));
+
+        Body body = new Body(tone, translucent);
+        if (tone != Tone.INFO) {
+            JLabel glyph = new JLabel(switch (tone) { case OK -> "✓"; case BAD -> "✕"; case WARN -> "!"; default -> "•"; });
+            glyph.setForeground(tone.foreground());
+            glyph.setFont(glyph.getFont().deriveFont(Font.BOLD));
+            body.add(glyph, BorderLayout.WEST);
         }
-        SwingUtilities.invokeLater(() -> {
-            Window owner = anchor == null ? null : SwingUtilities.getWindowAncestor(anchor);
-            JWindow window = new JWindow(owner);
-            window.setFocusableWindowState(false);
-            JLabel label = new JLabel(ChooserPopup.clip(text, 120)); // a toast never grows past the screen
-            label.setOpaque(true);
-            label.setBackground(UIManager.getColor("ToolTip.background"));
-            label.setForeground(UIManager.getColor("ToolTip.foreground"));
-            label.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(UiTheme.pick(java.awt.Color.GRAY, java.awt.Color.DARK_GRAY)),
-                    BorderFactory.createEmptyBorder(6, 10, 6, 10)));
-            window.add(label);
-            window.pack();
-            PointerInfo pointer = MouseInfo.getPointerInfo();
-            Point at = pointer != null ? pointer.getLocation()
-                    : anchor != null && anchor.isShowing() ? anchor.getLocationOnScreen() : new Point(100, 100);
-            window.setLocation(at.x + 16, at.y + 16);
-            window.setVisible(true);
-            Timer timer = new Timer(VISIBLE_MILLIS, event -> window.dispose());
-            timer.setRepeats(false);
-            timer.start();
-        });
+        JLabel label = new JLabel(ChooserPopup.clip(text, 120)); // a toast never grows past the screen
+        label.setForeground(UiPalette.text());
+        if (text.length() > 120) label.setToolTipText(text);
+        body.add(label, BorderLayout.CENTER);
+        if (actionLabel != null) {
+            StyledButton button = StyledButton.ghost(actionLabel);
+            button.setFocusable(false);
+            button.addActionListener(event -> {
+                dismiss(shown);
+                action.run();
+            });
+            body.add(button, BorderLayout.EAST);
+        }
+        MouseAdapter hover = new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent event) { shown.timer.stop(); }
+            @Override public void mouseExited(MouseEvent event) {
+                if (body.getMousePosition(true) == null) shown.timer.restart();
+            }
+            @Override public void mouseClicked(MouseEvent event) {
+                if (event.getComponent() != null && !(event.getComponent() instanceof StyledButton)) dismiss(shown);
+            }
+        };
+        for (Component part : body.getComponents()) part.addMouseListener(hover);
+        body.addMouseListener(hover);
+        shown.window.setContentPane(body);
+        shown.window.pack();
+
+        shown.timer = new Timer(ToastStack.visibleMillis(tone, actionLabel != null), event -> dismiss(shown));
+        shown.timer.setRepeats(false);
+        STACK.push(shown).ifPresent(Toast::close);
+        relayout();
+        shown.window.setVisible(true);
+        shown.timer.start();
+    }
+
+    private static void dismiss(Shown shown) {
+        if (STACK.remove(shown)) {
+            close(shown);
+            relayout();
+        }
+    }
+
+    private static void close(Shown shown) {
+        shown.timer.stop();
+        shown.window.dispose();
+    }
+
+    private static void relayout() {
+        List<Shown> items = STACK.items();
+        if (items.isEmpty()) return;
+        Rectangle host = bounds(items.getLast().host);
+        List<Dimension> sizes = new ArrayList<>();
+        for (Shown item : items) sizes.add(item.window.getSize());
+        List<Point> points = ToastStack.layout(host, sizes);
+        for (int i = 0; i < items.size(); i++) items.get(i).window.setLocation(points.get(i));
+    }
+
+    /** The Corestra root panel holding {@code anchor}, else its window, else the active window. */
+    private static Component host(Component anchor) {
+        if (anchor != null) {
+            Component root = SwingUtilities.getAncestorOfClass(CorestraRootPanel.class, anchor);
+            if (root != null && root.isShowing()) return root;
+            Window window = anchor instanceof Window w ? w : SwingUtilities.getWindowAncestor(anchor);
+            if (window != null && window.isShowing()) return window;
+        }
+        return KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+    }
+
+    private static Rectangle bounds(Component host) {
+        if (host != null && host.isShowing()) return new Rectangle(host.getLocationOnScreen(), host.getSize());
+        return GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+    }
+
+    private static boolean translucencySupported(Window window) {
+        GraphicsDevice device = window.getGraphicsConfiguration().getDevice();
+        return device.isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT);
+    }
+
+    /** Rounded body with a severity bar on the left. */
+    private static final class Body extends JPanel {
+        private static final int BAR = 4;
+        private final Tone tone;
+        private final boolean rounded;
+
+        Body(Tone tone, boolean rounded) {
+            super(new BorderLayout(8, 0));
+            this.tone = tone;
+            this.rounded = rounded;
+            setOpaque(!rounded);
+            setBackground(UiPalette.surface());
+            setBorder(BorderFactory.createEmptyBorder(6, BAR + 10, 6, 8));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int arc = rounded ? 10 : 0;
+                RoundRectangle2D shape = new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
+                g2.setColor(UiPalette.surface());
+                g2.fill(shape);
+                Graphics2D bar = (Graphics2D) g2.create();
+                bar.clip(shape);
+                bar.setColor(tone.foreground());
+                bar.fillRect(0, 0, BAR, getHeight());
+                bar.dispose();
+                g2.setColor(UiPalette.line());
+                g2.draw(shape);
+            } finally {
+                g2.dispose();
+            }
+        }
     }
 }

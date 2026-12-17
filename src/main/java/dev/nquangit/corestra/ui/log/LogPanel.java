@@ -3,14 +3,16 @@ package dev.nquangit.corestra.ui.log;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.CorestraLog.Level;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.SegmentedControl;
+import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
-import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.UiPalette.Tone;
+import dev.nquangit.corestra.ui.component.WrapLayout;
+import dev.nquangit.corestra.ui.component.WrappedText;
 import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.event.ActionEvent;
@@ -24,11 +26,11 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
-import javax.swing.DefaultListCellRenderer;
+import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JPopupMenu;
 import javax.swing.JLabel;
-import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
@@ -36,12 +38,10 @@ import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
-import javax.swing.SwingConstants;
 import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
-import javax.swing.table.DefaultTableCellRenderer;
 
 /**
  * Log tab: read-only view of the in-memory {@link CorestraLog} with level/area/text/trace filters, refreshed in
@@ -50,7 +50,7 @@ import javax.swing.table.DefaultTableCellRenderer;
 public final class LogPanel extends JPanel implements AutoCloseable {
     static final int REFRESH_MILLIS = 250;
     private static final String ALL_AREAS = "All areas";
-    private static final String ALL_LEVELS = "All levels";
+    static final String ALL_LEVELS = "All levels";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.ROOT);
     private static final int LEVEL_COLUMN = 1;
 
@@ -58,8 +58,13 @@ public final class LogPanel extends JPanel implements AutoCloseable {
     private final ZoneId zone;
     private final Model model = new Model();
     private final JTable table = EmptyHint.table(model, "Nothing logged yet. Everything Corestra does at runtime appears here.");
-    private final JComboBox<Level> recordLevel = new JComboBox<>(Level.values());
-    private final JComboBox<Object> showLevel = new JComboBox<>(new Object[]{ALL_LEVELS, Level.ERROR, Level.WARN, Level.INFO});
+    private final SegmentedControl<Level> recordLevel = new SegmentedControl<>();
+    private final SegmentedControl<Object> showLevel = new SegmentedControl<>()
+            .addSegment(ALL_LEVELS, "All", "Show every entry")
+            .addSegment(Level.ERROR, "Errors", "Show errors only")
+            .addSegment(Level.WARN, "Warn+", "Show warnings and errors")
+            .addSegment(Level.INFO, "Info+", "Show info, warnings and errors (hide debug)");
+    private final StyledButton recordButton = StyledButton.icon("⚙", "");
     private final JComboBox<Object> areaFilter = new JComboBox<>();
     private final JTextField search = new JTextField(18);
     private final JButton traceChip = StyledButton.neutral("");
@@ -90,18 +95,28 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         this.zone = Objects.requireNonNull(zone, "zone");
         Objects.requireNonNull(recordLevelSaver, "recordLevelSaver");
 
-        recordLevel.setSelectedItem(log.recordLevel());
-        recordLevel.setRenderer(labels());
-        recordLevel.setToolTipText("Lowest level that is recorded. Debug records every decision on every request.");
-        recordLevel.addActionListener(event -> {
-            if (recordLevel.getSelectedItem() instanceof Level level && level != log.recordLevel()) {
+        for (Level level : Level.values()) recordLevel.addSegment(level, label(level), null);
+        recordLevel.setSelected(log.recordLevel());
+        recordLevel.addChangeListener(level -> {
+            if (level != log.recordLevel()) {
                 log.setRecordLevel(level);
                 recordLevelSaver.accept(level);
             }
+            showRecordLevel();
         });
-        showLevel.setRenderer(labels());
-        showLevel.setToolTipText("Show entries at this level and more severe");
-        showLevel.addActionListener(event -> refresh());
+        showRecordLevel();
+        JPanel recordRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        recordRow.add(recordLevel);
+        JPanel recordPanel = new JPanel(new BorderLayout(0, 6));
+        recordPanel.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+        recordPanel.add(new JLabel("Record level"), BorderLayout.NORTH);
+        recordPanel.add(recordRow, BorderLayout.CENTER);
+        recordPanel.add(new WrappedText("Lowest level that is recorded. Debug records every decision on every request.", 260),
+                BorderLayout.SOUTH);
+        JPopupMenu recordPopup = new JPopupMenu();
+        recordPopup.add(recordPanel);
+        recordButton.addActionListener(event -> recordPopup.show(recordButton, 0, recordButton.getHeight()));
+        showLevel.addChangeListener(value -> refresh());
         areaFilter.addItem(ALL_AREAS);
         for (CorestraLog.Area area : CorestraLog.Area.values()) areaFilter.addItem(area);
         areaFilter.addActionListener(event -> refresh());
@@ -122,14 +137,11 @@ public final class LogPanel extends JPanel implements AutoCloseable {
             if (trace.isEmpty()) Toast.show(this, "Select an entry with a trace first");
             else copyTrace(trace);
         });
-        StyledButton clear = StyledButton.neutral("Clear");
+        StyledButton clear = StyledButton.danger("Clear");
         clear.setToolTipText("Remove every entry (the log is never saved with the project)");
         clear.addActionListener(event -> log.clear());
 
-        JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        toolbar.add(new JLabel("Record:"));
-        toolbar.add(recordLevel);
-        toolbar.add(new JLabel("Show:"));
+        JPanel toolbar = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 3)); // wraps instead of clipping on narrow windows
         toolbar.add(showLevel);
         toolbar.add(new JLabel("Area:"));
         toolbar.add(areaFilter);
@@ -139,6 +151,7 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         toolbar.add(copyTrace);
         toolbar.add(clear);
         toolbar.add(countLabel);
+        toolbar.add(recordButton);
 
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(false);
@@ -147,7 +160,7 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         });
         int[] widths = {90, 55, 100, 180, 560, 60, 40};
         for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
-        table.getColumnModel().getColumn(LEVEL_COLUMN).setCellRenderer(new LevelRenderer());
+        table.getColumnModel().getColumn(LEVEL_COLUMN).setCellRenderer(StatusPill.renderer(LogPanel::tone, value -> value.toString()));
         rowActions = RowActions.on(table)
                 .item("Show trace", this::showSelectedTrace).group(MenuGroup.EDIT)
                 .shownAs(() -> selectedEntry() == null || selectedEntry().trace().isEmpty() ? "Show trace"
@@ -260,7 +273,7 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         dirty.set(false);
         CorestraLog.Entry selected = selectedEntry();
         Object area = areaFilter.getSelectedItem();
-        Object shown = showLevel.getSelectedItem();
+        Object shown = showLevel.getSelected();
         String needle = search.getText().strip().toLowerCase(Locale.ROOT);
         List<CorestraLog.Entry> all = log.snapshot();
         List<CorestraLog.Entry> rows = new ArrayList<>();
@@ -331,13 +344,11 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         };
     }
 
-    private static DefaultListCellRenderer labels() {
-        return new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focus) {
-                return super.getListCellRendererComponent(list, label(value), index, selected, focus);
-            }
-        };
+    /** Shows the record level on the ⚙ button (tooltip and accessible name). */
+    private void showRecordLevel() {
+        String text = "Record level: " + label(log.recordLevel()) + " (click to change)";
+        recordButton.setToolTipText(text);
+        recordButton.getAccessibleContext().setAccessibleName(text);
     }
 
     @Override
@@ -352,9 +363,9 @@ public final class LogPanel extends JPanel implements AutoCloseable {
 
     JComboBox<Object> areaFilter() { return areaFilter; }
 
-    JComboBox<Object> showLevel() { return showLevel; }
+    SegmentedControl<Object> showLevel() { return showLevel; }
 
-    JComboBox<Level> recordLevel() { return recordLevel; }
+    SegmentedControl<Level> recordLevel() { return recordLevel; }
 
     JTextField search() { return search; }
 
@@ -371,28 +382,15 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         table.getActionMap().get("copy").actionPerformed(new ActionEvent(table, ActionEvent.ACTION_PERFORMED, "copy"));
     }
 
-    /** Small coloured level tag. */
-    private static final class LevelRenderer extends DefaultTableCellRenderer {
-        LevelRenderer() {
-            setHorizontalAlignment(SwingConstants.CENTER);
-        }
-
-        @Override
-        public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus, int row, int column) {
-            super.getTableCellRendererComponent(table, value, selected, focus, row, column);
-            setFont(getFont().deriveFont(Font.BOLD, getFont().getSize2D() - 1f));
-            if (!selected && value instanceof Level level) {
-                Color[] colors = switch (level) {
-                    case ERROR -> new Color[]{UiTheme.pick(new Color(0xFDE2E1), new Color(0x5C1F22)), UiTheme.pick(new Color(0xA4161A), new Color(0xFFB4B0))};
-                    case WARN -> new Color[]{UiTheme.pick(new Color(0xFFF1D6), new Color(0x4F3B12)), UiTheme.pick(new Color(0x8A5300), new Color(0xFFD27F))};
-                    case INFO -> new Color[]{UiTheme.pick(new Color(0xE4ECFB), new Color(0x1F3354)), UiTheme.pick(new Color(0x1F4FA3), new Color(0xA9C4F5))};
-                    case DEBUG -> new Color[]{UiTheme.pick(new Color(0xECEEF1), new Color(0x3A3D42)), UiTheme.pick(new Color(0x555555), new Color(0xBBBBBB))};
-                };
-                setBackground(colors[0]);
-                setForeground(colors[1]);
-            }
-            return this;
-        }
+    /** Pill colour of a level. */
+    static Tone tone(Object value) {
+        if (!(value instanceof Level level)) return Tone.MUTED;
+        return switch (level) {
+            case ERROR -> Tone.BAD;
+            case WARN -> Tone.WARN;
+            case INFO -> Tone.INFO;
+            case DEBUG -> Tone.MUTED;
+        };
     }
 
     private final class Model extends AbstractTableModel {

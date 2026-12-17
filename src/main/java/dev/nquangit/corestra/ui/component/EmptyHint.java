@@ -1,23 +1,51 @@
 package dev.nquangit.corestra.ui.component;
 
+import javax.swing.AbstractAction;
+import javax.swing.Action;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JLayer;
+import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.event.ListDataEvent;
+import javax.swing.event.ListDataListener;
+import javax.swing.event.TableModelListener;
 import javax.swing.plaf.LayerUI;
 import javax.swing.JList;
 import javax.swing.JTable;
 import javax.swing.ListModel;
-import javax.swing.UIManager;
 import javax.swing.table.TableModel;
 import java.awt.Color;
+import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.event.ActionEvent;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
-/** Tables and lists that paint one short hint (e.g. "Right-click to add a rule") while they are empty. */
+/**
+ * Tables and lists that show one short hint (e.g. "Right-click to add a rule") while they are empty, optionally with
+ * up to {@link #MAX_ACTIONS} small buttons under it so a new user sees where to start:
+ *
+ * <pre>add(EmptyHint.wrap(table, "No injection rules yet.", EmptyHint.action("+ Add rule", this::addRule)));</pre>
+ */
 public final class EmptyHint {
+    /** Most buttons an empty state shows. */
+    public static final int MAX_ACTIONS = 3;
+
     private EmptyHint() {
+    }
+
+    /** An action for {@link #wrap(JTable, String, Action...)}: a button labelled {@code label} that runs {@code run}. */
+    public static Action action(String label, Runnable run) {
+        Objects.requireNonNull(run, "run");
+        return new AbstractAction(Objects.requireNonNull(label, "label")) {
+            @Override public void actionPerformed(ActionEvent event) { run.run(); }
+        };
     }
 
     /** Creates a table that shows {@code hint} while it has no rows. */
@@ -64,6 +92,74 @@ public final class EmptyHint {
         return layer;
     }
 
+    /**
+     * Wraps {@code table} in a scroll pane that, while the table is empty, shows {@code hint} and one small button per
+     * action (at most {@link #MAX_ACTIONS}). Clicks outside the buttons still reach the table (right-click menu).
+     */
+    public static JComponent wrap(JTable table, String hint, Action... actions) {
+        if (actions.length == 0) return wrap(table, hint);
+        table.setFillsViewportHeight(true);
+        JLayer<JScrollPane> layer = withActions(new JScrollPane(table), () -> table.getRowCount() == 0, hint, actions);
+        TableModelListener update = event -> refresh(layer, table.getRowCount() == 0);
+        table.getModel().addTableModelListener(update);
+        table.addPropertyChangeListener("model", event -> {
+            if (event.getOldValue() instanceof TableModel old) old.removeTableModelListener(update);
+            table.getModel().addTableModelListener(update);
+            refresh(layer, table.getRowCount() == 0);
+        });
+        return layer;
+    }
+
+    /** Like {@link #wrap(JTable, String, Action...)} for a list. */
+    public static JComponent wrap(JList<?> list, String hint, Action... actions) {
+        JLayer<JScrollPane> layer = withActions(new JScrollPane(list), () -> list.getModel().getSize() == 0, hint, actions);
+        ListDataListener update = new ListDataListener() {
+            @Override public void intervalAdded(ListDataEvent e) { refresh(layer, list.getModel().getSize() == 0); }
+            @Override public void intervalRemoved(ListDataEvent e) { refresh(layer, list.getModel().getSize() == 0); }
+            @Override public void contentsChanged(ListDataEvent e) { refresh(layer, list.getModel().getSize() == 0); }
+        };
+        list.getModel().addListDataListener(update);
+        list.addPropertyChangeListener("model", event -> {
+            if (event.getOldValue() instanceof ListModel<?> old) old.removeListDataListener(update);
+            list.getModel().addListDataListener(update);
+            refresh(layer, list.getModel().getSize() == 0);
+        });
+        return layer;
+    }
+
+    private static JLayer<JScrollPane> withActions(JScrollPane scroll, BooleanSupplier empty, String hint, Action[] actions) {
+        if (actions.length > MAX_ACTIONS) throw new IllegalArgumentException("At most " + MAX_ACTIONS + " actions");
+        JLayer<JScrollPane> layer = new JLayer<>(scroll, new LayerUI<>());
+        JPanel content = new JPanel();
+        content.setOpaque(false);
+        content.setLayout(new javax.swing.BoxLayout(content, javax.swing.BoxLayout.Y_AXIS));
+        JLabel label = new JLabel(hint) {
+            @Override public Color getForeground() { return UiPalette.muted(); }
+        };
+        label.setAlignmentX(0.5f);
+        content.add(label);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 6));
+        buttons.setOpaque(false);
+        for (Action action : actions) {
+            StyledButton button = StyledButton.neutral("");
+            button.setAction(Objects.requireNonNull(action, "action"));
+            buttons.add(button);
+        }
+        buttons.setAlignmentX(0.5f);
+        content.add(buttons);
+        // The glass pane only takes clicks on its visible children, so empty space still reaches the table.
+        JPanel glass = layer.getGlassPane();
+        glass.setLayout(new GridBagLayout());
+        glass.add(content, new GridBagConstraints());
+        refresh(layer, empty.getAsBoolean());
+        return layer;
+    }
+
+    private static void refresh(JLayer<?> layer, boolean empty) {
+        layer.getGlassPane().setVisible(empty);
+        layer.repaint();
+    }
+
     private static void paintHint(JComponent component, Graphics graphics, String hint) {
         paintHint(component, graphics, hint, component.getVisibleRect());
     }
@@ -72,8 +168,7 @@ public final class EmptyHint {
         Graphics2D g = (Graphics2D) graphics.create();
         try {
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            Color color = UIManager.getColor("Label.disabledForeground");
-            g.setColor(color == null ? Color.GRAY : color);
+            g.setColor(UiPalette.muted());
             g.setFont(component.getFont());
             int x = visible.x + Math.max(8, (visible.width - g.getFontMetrics().stringWidth(hint)) / 2);
             g.drawString(hint, x, visible.y + 12 + g.getFontMetrics().getAscent());

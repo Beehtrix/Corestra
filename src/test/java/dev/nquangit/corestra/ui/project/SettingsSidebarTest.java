@@ -35,6 +35,14 @@ class SettingsSidebarTest {
         });
     }
 
+    @Test
+    void sectionTitlesAndDescriptionsAreSearchable() {
+        String text = SettingsSidebar.searchableText(dev.nquangit.corestra.ui.component.Section.stack(
+                dev.nquangit.corestra.ui.component.Section.of("HTTP send mode", "How requests are sent.", new JPanel())));
+        assertEquals(true, text.contains("HTTP send mode"), text);
+        assertEquals(true, text.contains("How requests are sent."), text);
+    }
+
     private static JPanel panel(java.awt.Component child) {
         JPanel panel = new JPanel();
         panel.add(child);

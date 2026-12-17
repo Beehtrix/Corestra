@@ -47,9 +47,9 @@ class LogPanelTest {
                 assertEquals(2, panel.table().getValueAt(1, 6));
                 assertEquals("Status 500 …", panel.table().getValueAt(3, 4));
 
-                panel.showLevel().setSelectedItem(Level.WARN);
+                panel.showLevel().setSelected(Level.WARN);
                 assertEquals(2, panel.table().getRowCount());
-                panel.showLevel().setSelectedIndex(0);
+                panel.showLevel().setSelected(LogPanel.ALL_LEVELS);
 
                 panel.setTraceFilter("L-4");
                 assertEquals(2, panel.table().getRowCount());
@@ -105,8 +105,8 @@ class LogPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             LogPanel panel = new LogPanel(log, saved::add, ZoneOffset.UTC);
             try {
-                assertEquals(Level.INFO, panel.recordLevel().getSelectedItem());
-                panel.recordLevel().setSelectedItem(Level.DEBUG);
+                assertEquals(Level.INFO, panel.recordLevel().getSelected());
+                panel.recordLevel().setSelected(Level.DEBUG);
                 assertEquals(Level.DEBUG, log.recordLevel());
                 assertEquals(List.of(Level.DEBUG), saved);
             } finally {
