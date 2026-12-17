@@ -1,0 +1,85 @@
+package dev.nquangit.corestra.ui.manual;
+
+import org.junit.jupiter.api.Test;
+
+import java.awt.Canvas;
+import java.awt.Font;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ManualVariablesViewTest {
+    @Test void sourceComesFromThePrefixAndRowsAreOrderedBySourceThenKey() {
+        assertEquals(ManualVariablesView.Source.CREDENTIALS, ManualVariablesView.Source.of("credentials.username"));
+        assertEquals(ManualVariablesView.Source.AUTH, ManualVariablesView.Source.of("auth.AccessToken"));
+        assertEquals(ManualVariablesView.Source.DATA, ManualVariablesView.Source.of("data.id"));
+        assertEquals(ManualVariablesView.Source.VARIABLE, ManualVariablesView.Source.of("csrf"));
+        Map<String, String> values = new TreeMap<>(Map.of("csrf", "1", "auth.token", "2", "credentials.user", "3", "data.id", "4"));
+        List<String> keys = new ArrayList<>();
+        values.entrySet().stream().sorted(ManualVariablesView.ORDER).forEach(e -> keys.add(e.getKey()));
+        assertEquals(List.of("credentials.user", "auth.token", "data.id", "csrf"), keys);
+    }
+
+    @Test void decodesJwtPayloadAndPrettyJsonOnly() {
+        String jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGljZSIsImV4cCI6MTc5NzQ3OTAwMH0.sig";
+        assertTrue(ManualVariablesView.decode(jwt).contains("\"sub\" : \"alice\""));
+        assertTrue(ManualVariablesView.decode("Bearer " + jwt).startsWith("JWT payload"));
+        assertTrue(ManualVariablesView.decode("{\"a\":1}").startsWith("JSON:"));
+        assertNull(ManualVariablesView.decode("plain value"));
+        assertNull(ManualVariablesView.decode("{not json"));
+        String text = ManualVariablesView.inspect("auth.token", "x", "old");
+        assertTrue(text.startsWith("Auth state · changed by the last run (was: old)"));
+    }
+
+    @Test void keyColumnFitsTheLongestKeyWithinLimits() {
+        var metrics = new Canvas().getFontMetrics(new Font(Font.DIALOG, Font.PLAIN, 12));
+        int shortKeys = ManualVariablesView.keyColumnWidth(metrics, List.of("a"), 1000);
+        assertEquals(140, shortKeys);
+        int longKey = ManualVariablesView.keyColumnWidth(metrics, List.of("credentials.a.very.long.variable.name.for.testing"), 1000);
+        assertTrue(longKey > 140 && longKey <= 450);
+        assertEquals(270, ManualVariablesView.keyColumnWidth(metrics, List.of("x".repeat(400)), 600), "capped at 45%");
+    }
+
+    @Test void keyColumnIsFittedInARealTableAndAddedRowsKeepIt() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        var model = new javax.swing.table.DefaultTableModel(new Object[]{"Variable", "Value"}, 0);
+        var table = new javax.swing.JTable(model);
+        var frame = new javax.swing.JFrame();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            table.setAutoResizeMode(javax.swing.JTable.AUTO_RESIZE_LAST_COLUMN);
+            var view = new ManualVariablesView(table, model);
+            frame.add(view.withDetail(new javax.swing.JScrollPane(table)));
+            frame.setSize(1000, 300); frame.setVisible(true);
+        });
+        flush();
+        javax.swing.SwingUtilities.invokeAndWait(() -> model.addRow(new Object[]{"", ""}));
+        flush();
+        int blank = table.getColumnModel().getColumn(0).getWidth();
+        javax.swing.SwingUtilities.invokeAndWait(() -> model.setValueAt("credentials.username.for.the.admin.account", 0, 0));
+        flush();
+        int wide = table.getColumnModel().getColumn(0).getWidth();
+        javax.swing.SwingUtilities.invokeAndWait(() -> { // Burp's header leaves the last column marked as resizing
+            table.getTableHeader().setResizingColumn(table.getColumnModel().getColumn(1));
+            model.addRow(new Object[]{"auth.x", "1"});
+        });
+        flush();
+        int stale = table.getColumnModel().getColumn(0).getWidth();
+        javax.swing.SwingUtilities.invokeAndWait(frame::dispose);
+        assertTrue(blank >= 140, "blank row: " + blank);
+        assertTrue(wide > blank, "long key widens: " + wide);
+        assertEquals(wide, stale, "a stale resizing mark does not squeeze the key column");
+    }
+
+    private static String widthsOf(javax.swing.JTable t) {
+        var m = t.getColumnModel();
+        return "table=" + t.getWidth() + " key=" + m.getColumn(0).getWidth() + "/" + m.getColumn(0).getPreferredWidth()
+                + " value=" + m.getColumn(1).getWidth() + "/" + m.getColumn(1).getPreferredWidth();
+    }
+
+    private static void flush() throws Exception {
+        for (int i = 0; i < 5; i++) { Thread.sleep(60); javax.swing.SwingUtilities.invokeAndWait(() -> { }); }
+    }
+}

@@ -299,7 +299,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
 
     private JComponent listPanel() {
         watchTable.setName("watchList");
-        watchTable.setToolTipText("A read-only probe captures state before and after each watched Repeater (or manual) request;"
+        watchTable.getTableHeader().setToolTipText("A read-only probe captures state before and after each watched Repeater (or manual) request;"
                 + " the Console captures on demand.");
         watchTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         watchTable.getColumnModel().getColumn(0).setMaxWidth(40);

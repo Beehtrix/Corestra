@@ -89,7 +89,11 @@ everything and registers tabs, context menus, the session-handling action and HT
   `manual.ManualWatchHook` late-bound via `ManualSessionHttpClient.setWatchHook` (lane key from `setLaneResolver`).
   Compare (off-EDT, cached): `ManualLaneMatrix` (steps × actors, equality groups after `ManualIgnoreRules`,
   key `corestra.manual.compare.ignore`), `ManualPairDiff`, `ManualSeenValues`, `ManualRequestIdentity`,
-  `ManualCompareSummary`; marks persisted by `ManualMarkStore` (`corestra.manual.marks`). Layout: no Save button
+  `ManualCompareSummary`; marks persisted by `ManualMarkStore` (`corestra.manual.marks`). Toolbar: one Run ⇄ Stop button derived only from
+  `running`/`stopping` (`applyRunState`; 400 ms double-click guard, clicks ignored 700 ms after a run ends) + ▾ (Run selected,
+  Render, Reset runtime…); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`
+  combo is state only). Variables: `ManualVariablesView` (source badges, key fit that survives Burp's stale header resizing
+  column, filter, changed marks, JWT/JSON detail). Layout: no Save button
   (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu), flows reorder via `moveFlow`.
   Promote: `ManualPromotionPlanner` →
   `ManualPromoteDialog`; promoted targets set `AccessFlowTarget.inlineTemplates` (Access runner renders manual
@@ -298,6 +302,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (right-click menu, double-click/Enter = edit, Delete = remove) plus a one-line empty hint.
   Record tables offer Duplicate (`util.Duplicates` for unique "(copy)" names/placement); Auth/Data
   Profiles also "Duplicate as blank template" (keys kept, values cleared, saved disabled).
+  Enabled columns toggle in place via `ui.component.EnabledToggle.install` (click/Space; off asks with consequences from
+  `ui.access.DisableConsequences`; drawers keep one header Enabled checkbox, `confirmUntick`).
 - Names (flow tabs, steps) rename inline via `ui.component.InlineEditor` (Enter/focus-out commit, Esc cancel).
 - Flow groups (Repeater-style): `flow.FlowGroup` in `ProjectSettings.flowGroups` (FlowDefinition unchanged); pure ops + tab
   layout in `flow.FlowGroups` (`layout` → Label/Tab entries, collapsed group keeps the active flow). `FlowTabsPanel` maps tab
@@ -364,6 +370,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Burp's `applyThemeToComponent` (now and on every theme change) replaces JList/JComboBox renderers, makes JLists
   unfocusable, resets JTextArea fonts and JTable row heights. `ThemeCoordinator.keepCorestraUi` (run by `applyTheme`, also
   for components added later) undoes those changes when Burp's code made them over a Corestra value; nothing extra to do.
+- Tooltips only where they add something: icon-only buttons, disabled reasons, hotkeys, clipped text, pills. Never echo
+  visible text; help for a whole table goes on its header (`getTableHeader().setToolTipText`), not the table or a list.
+- Flowise step rule tables are one-column lists of the rule objects: `ui.flowise.RuleRowText` (text, no Swing) +
+  `RuleRowRenderer` (two lines, check box toggles via `copyAs`) + `RuleDetailStrip` (collapsed by default).
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
 - Use Burp-native editors, `StyledButton.primary/success/danger/neutral`, `UiTheme.pick(light, dark)`.
 - Network work off the EDT (`SwingWorker`); no business logic in Swing listeners.

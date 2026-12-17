@@ -369,7 +369,7 @@ public final class ConditionActionPanel extends JPanel {
                     });
             ConditionalCells.install(table, 6, row -> applies(row, 6), null, row -> "Tick to compare case-sensitively");
             setConditions(conditions);
-            table.setToolTipText("EXECUTION_FAILURE / EQUALS / true matches failed execution, not HTTP 403/429. "
+            table.getTableHeader().setToolTipText("EXECUTION_FAILURE / EQUALS / true matches failed execution, not HTTP 403/429. "
                     + "FAILURE_TYPE: TIMEOUT, CONNECTION_ERROR, CONNECTION_REFUSED, DNS_ERROR, TLS_ERROR, NO_RESPONSE, "
                     + "TRANSPORT_ERROR (IN for a list). RESPONSE_STATUS / NOT_EXISTS = no HTTP response. "
                     + "Input, session binding and cancellation errors remain terminal.");
@@ -511,7 +511,7 @@ public final class ConditionActionPanel extends JPanel {
                 };
             });
             setActions(actions);
-            table.setToolTipText("Parameter: Sleep = seconds (0–" + FlowEngine.MAX_SLEEP_SECONDS
+            table.getTableHeader().setToolTipText("Parameter: Sleep = seconds (0–" + FlowEngine.MAX_SLEEP_SECONDS
                     + "); Retry = additional attempts (0–" + FlowEngine.MAX_RETRY_LIMIT + ", default "
                     + FlowEngine.DEFAULT_RETRY_LIMIT + "); Trigger flow = flow to run. "
                     + "Actions run top to bottom: place Sleep before Retry. Exhausted retries stop the flow.");

@@ -204,6 +204,17 @@ class AuthProvidersPanelTest {
         }
     }
 
+    @Test
+    void drawerHasOneEnabledCheckboxInTheHeader() throws Exception {
+        AuthProviderFormModel model = new AuthProviderFormModel("Provider", "", false, "", "", "",
+                AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY, List.of(), List.of(), List.of());
+        AuthProvidersPanel.AuthProviderFormPanel form = (AuthProvidersPanel.AuthProviderFormPanel) constructForm(model, List.of());
+        List<javax.swing.JCheckBox> enabled = descendants(form, javax.swing.JCheckBox.class).stream()
+                .filter(box -> "Enabled".equals(box.getText())).toList();
+        assertEquals(List.of(form.enabled), enabled);
+        assertTrue(descendants(form.header(), javax.swing.JCheckBox.class).contains(form.enabled));
+    }
+
     private static JPanel constructForm(AuthProviderFormModel model, List<FlowDefinition> flows) throws Exception {
         Class<?> formClass = Class.forName(
                 "dev.nquangit.corestra.ui.access.AuthProvidersPanel$AuthProviderFormPanel");

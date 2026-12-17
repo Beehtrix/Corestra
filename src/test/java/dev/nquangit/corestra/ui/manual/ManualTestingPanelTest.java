@@ -636,12 +636,40 @@ class ManualTestingPanelTest {
             });
         } finally { releaseFirst.countDown(); releaseSecond.countDown(); }
     }
+    @Test void runStopButtonFollowsTheRunAndNeverSticks() throws Exception {
+        var entered = new CountDownLatch(1); var release = new CountDownLatch(1);
+        responder.set(r -> { entered.countDown(); try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new RuntimeException("cancelled"); } return ManualTestMessages.response("ok"); });
+        try {
+            SwingUtilities.invokeAndWait(() -> { copy(); assertEquals("Run", field("runStop", JButton.class).getText()); invokeRun(2); });
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            SwingUtilities.invokeAndWait(() -> {
+                JButton b = field("runStop", JButton.class);
+                assertEquals("Stop", b.getText()); assertTrue(b.isEnabled());
+                assertFalse(field("rangeButton", JButton.class).isEnabled(), "range locked while running");
+                b.doClick();
+                assertEquals("Stopping…", b.getText()); assertFalse(b.isEnabled(), "no second stop while stopping");
+            });
+            waitIdle();
+            SwingUtilities.invokeAndWait(() -> {
+                JButton b = field("runStop", JButton.class);
+                assertEquals("Run", b.getText()); assertTrue(b.isEnabled());
+                assertTrue(field("rangeButton", JButton.class).isEnabled());
+            });
+        } finally { release.countDown(); }
+    }
+
+    @Test void rangeChoiceIsReadBackAndUnknownValuesFallBackToRunAll() {
+        assertEquals(ManualTestingPanel.Range.TO, ManualTestingPanel.Range.parse("TO"));
+        assertEquals(ManualTestingPanel.Range.ALL, ManualTestingPanel.Range.parse(null));
+        assertEquals(ManualTestingPanel.Range.ALL, ManualTestingPanel.Range.parse("bogus"));
+    }
+
     @Test void stoppingRunAndStartingAnotherClearsOldColorsAndDoesNotSendRemainingRequests() throws Exception {
         var entered = new CountDownLatch(1); var release = new CountDownLatch(1);
         responder.set(r -> { entered.countDown(); try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new RuntimeException("cancelled"); } return ManualTestMessages.response("ok"); });
         try {
             SwingUtilities.invokeAndWait(() -> { copy(); invokeRun(2); }); assertTrue(entered.await(5, TimeUnit.SECONDS));
-            SwingUtilities.invokeAndWait(() -> field("stop", JButton.class).doClick()); waitIdle();
+            SwingUtilities.invokeAndWait(() -> field("runStop", JButton.class).doClick()); waitIdle();
             SwingUtilities.invokeAndWait(() -> {
                 assertEquals(1, sends.get()); assertEquals(ManualRunProgress.State.STOPPED, rowState(0)); assertEquals(ManualRunProgress.State.NOT_RUN, rowState(1));
             });
@@ -713,7 +741,7 @@ class ManualTestingPanelTest {
             invokeRun(2);
         });
         assertTrue(paused.await(5, TimeUnit.SECONDS));
-        SwingUtilities.invokeAndWait(() -> field("stop", JButton.class).doClick());
+        SwingUtilities.invokeAndWait(() -> field("runStop", JButton.class).doClick());
         waitIdle();
         assertEquals(1, sends.get());
     }

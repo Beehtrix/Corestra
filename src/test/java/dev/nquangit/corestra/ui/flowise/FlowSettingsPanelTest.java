@@ -131,7 +131,7 @@ class FlowSettingsPanelTest {
         FlowDefinition flow = controller.activeFlow();
         FlowDefinition withSettings = new FlowDefinition(flow.id(), flow.name(), "", true, flow.steps(),
                 new FlowRuleSet(List.of(), List.of(header("ua", "User-Agent", "A")), Map.of("ua", List.of("step-2")), null), null, null);
-        assertTrue(RuleSummaryPanel.sharedRulesNote(withSettings, withSettings.steps().getFirst()).contains("ua (REQUEST_HEADER User-Agent)"));
+        assertTrue(RuleSummaryPanel.sharedRulesNote(withSettings, withSettings.steps().getFirst()).contains("ua (Header User-Agent)"));
         assertEquals("", RuleSummaryPanel.sharedRulesNote(withSettings, withSettings.steps().get(1)));
     }
 

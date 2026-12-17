@@ -302,7 +302,6 @@ public final class SessionHandlerPanel extends JPanel {
     private JPanel buildProfileSide() {
         profileList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         profileList.setCellRenderer(new ProfileCellRenderer());
-        profileList.setToolTipText("Right-click to add, rename, bind or delete profiles. Drag to reorder.");
         // TransferHandler, not a mouse listener: a press must keep selecting the profile.
         if (!java.awt.GraphicsEnvironment.isHeadless()) profileList.setDragEnabled(true);
         profileList.setDropMode(DropMode.INSERT);
@@ -1394,7 +1393,7 @@ public final class SessionHandlerPanel extends JPanel {
         }
         scopeEditor.setCustomEnabled(customScope);
         updateScopeRuleChoices();
-        criteriaTable.setToolTipText(customScope ? null : "Criteria are ignored while using Burp Target scope.");
+        criteriaTable.getTableHeader().setToolTipText(customScope ? null : "Criteria are ignored while using Burp Target scope.");
     }
 
     /**
@@ -1515,7 +1514,7 @@ public final class SessionHandlerPanel extends JPanel {
                 ? "Uses the selected actor's credentials, auth state, provider flows and injection rules."
                         + " Per-user injection belongs in the Auth Profile."
                 : "Uses this profile's own flow, state, TTL and injection rules.");
-        injectionTable.setToolTipText(linked
+        injectionTable.getTableHeader().setToolTipText(linked
                 ? "Injection comes from the linked Auth Provider / Auth Profile."
                 : "Use {{session.key}} from standalone Session state or an enabled extractor.");
         updateRuleTabs();

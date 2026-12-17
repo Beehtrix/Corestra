@@ -9,6 +9,7 @@ import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EnabledToggle;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
@@ -83,10 +84,23 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
                 .clearAll("auth profiles", whenEditable(this::deleteAllProfiles))
                 .install();
+        EnabledToggle.install(table, 4, "Auth Profile", () -> editingEnabled, AuthenticationPanel.LOCKED,
+                modelRow -> controller.authProfile((String) tableModel.getValueAt(modelRow, ID_COLUMN)).map(this::toggleRow),
+                this::refresh);
         add(actions.headerBar("Auth Profiles"), BorderLayout.NORTH);
         add(EmptyHint.wrap(table, "No auth profiles yet. Add one per real user (actor).",
                 EmptyHint.action("+ Add profile", whenEditable(() -> openEditor(null)))), BorderLayout.CENTER);
         refresh();
+    }
+
+    private EnabledToggle.Row toggleRow(AuthProfile profile) {
+        return EnabledToggle.row(profile.name(), profile.enabled(), () -> disableConsequences(controller, profile),
+                enabled -> controller.saveAuthProfile(profile.id(), AuthProfileFormModel.from(profile).withEnabled(enabled)));
+    }
+
+    static List<String> disableConsequences(AccessUiController controller, AuthProfile profile) {
+        return DisableConsequences.profile(profile, controller.dataProfiles(), controller.testCases(),
+                controller::linkedSessionNames);
     }
 
     private Runnable whenEditable(Runnable action) {
@@ -215,6 +229,10 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         });
         JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         header.setOpaque(false);
+        EnabledToggle.confirmUntick(form.enabled, () -> savedId[0].isEmpty() ? null : controller.authProfile(savedId[0])
+                .filter(AuthProfile::enabled)
+                .map(stored -> EnabledToggle.disableMessage("Auth Profile", stored.name(), disableConsequences(controller, stored)))
+                .orElse(null));
         header.add(form.enabled);
         header.add(authActions);
         header.add(drawer.statePill());
@@ -380,7 +398,6 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         private final JTextField role = new JTextField(28);
         private final JComboBox<AuthProviderOption> provider = new JComboBox<>();
         final JCheckBox enabled = new JCheckBox("Enabled", true);
-        private final JCheckBox enabledInGeneral = new JCheckBox("Enabled");
         private final KeyValueTablePanel credentials;
         final TotpCredentialsPanel totpCredentials;
         private final KeyValueTablePanel variables;
@@ -398,7 +415,6 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             AuthProfileFormModel initial = model == null
                     ? new AuthProfileFormModel("New Auth Profile", "", true, java.util.Map.of(), java.util.Map.of(), java.util.Map.of())
                     : model;
-            enabledInGeneral.setModel(enabled.getModel());
             enabled.setOpaque(false);
             name.setText(initial.name());
             role.setText(initial.role());
@@ -418,7 +434,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             provider.setToolTipText("The Auth Provider whose flows log this user in; Manual = values below only");
 
             JComponent general = RecordDrawer.page(Section.stack(Section.of("General", null,
-                    RecordDrawer.form("Name", name, "", enabledInGeneral, "Role", role, "Provider", provider))), null);
+                    RecordDrawer.form("Name", name, "Role", role, "Provider", provider))), null);
             JComponent credentialsPage = RecordDrawer.page(new WrappedText("Per-user login inputs. Auth flows read them as "
                     + "credentials.username, credentials.password and similar keys."), credentials);
             JComponent totpPage = RecordDrawer.page(Section.stack(Section.of("Code reuse", null,

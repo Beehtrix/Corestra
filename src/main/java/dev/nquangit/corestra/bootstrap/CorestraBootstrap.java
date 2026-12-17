@@ -346,6 +346,9 @@ public final class CorestraBootstrap {
                 return sessionManager.runForAuthProfile(authProfileId, action);
             }
         });
+        accessUiController.setLinkedSessionNames(authProfileId -> sessionManager.profiles().stream()
+                .filter(profile -> profile.enabled() && authProfileId.equals(profile.linkedAuthProfileId()))
+                .map(dev.nquangit.corestra.session.SessionProfile::displayName).toList());
         // Deleting the actor removes its linked Session Handler profile(s) too.
         accessUiController.setAuthProfileDeletedListener(id -> {
             if (sessionManager.deleteLinkedProfiles(id) > 0) {

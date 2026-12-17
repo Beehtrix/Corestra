@@ -87,7 +87,7 @@ final class TemplateInsightsDialog extends JPanel {
         });
         back.setVisible(false);
         back.addActionListener(event -> showDetailsCard());
-        table.setToolTipText("Scores are explainable heuristics from the request, its captured response and"
+        table.getTableHeader().setToolTipText("Scores are explainable heuristics from the request, its captured response and"
                 + " the workspace. Review before applying; nothing is sent.");
         RowActions.on(table)
                 .item("Apply inferred operation", () -> selected().ifPresent(this::applyOperation)).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
