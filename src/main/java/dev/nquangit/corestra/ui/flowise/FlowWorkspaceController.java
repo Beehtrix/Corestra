@@ -39,6 +39,8 @@ public final class FlowWorkspaceController {
     private FlowStep selectedStep;
     // The pinned "Flow settings" row is selected instead of a step (selectedStep is then null).
     private boolean flowSettingsSelected;
+    // The Flow settings overlay is open (UI state only; the step selection is kept).
+    private boolean flowSettingsShown;
     private ExecutionResult lastExecutionResult;
     // Transient per-step responses captured from Burp context menus (not persisted).
     private final Map<String, HttpResponse> capturedResponses = new HashMap<>();
@@ -105,6 +107,7 @@ public final class FlowWorkspaceController {
      */
     public void setActiveFlow(FlowDefinition flow) {
         this.activeFlow = flow;
+        this.flowSettingsShown = false;
         this.flowSettingsSelected = false;
         this.selectedStep = flow == null || flow.steps().isEmpty()
                 ? null
@@ -178,6 +181,22 @@ public final class FlowWorkspaceController {
     /** Whether the "Flow settings" row of the active flow is selected (then {@link #selectedStep()} is null). */
     public boolean flowSettingsSelected() {
         return flowSettingsSelected && activeFlow != null;
+    }
+
+    /**
+     * Opens (true) or closes (false) the Flow settings overlay of the active flow without changing the step
+     * selection; the step detail stays visible behind it. Listeners see the state via {@link #flowSettingsShown()}.
+     */
+    public void showFlowSettings(boolean shown) {
+        boolean next = shown && activeFlow != null;
+        if (flowSettingsShown == next) return;
+        flowSettingsShown = next;
+        notifyListeners();
+    }
+
+    /** Whether the Flow settings overlay is requested (by {@link #showFlowSettings} or {@link #selectFlowSettings}). */
+    public boolean flowSettingsShown() {
+        return activeFlow != null && (flowSettingsShown || flowSettingsSelected);
     }
 
     /** Saves new Flow settings for the active flow. */

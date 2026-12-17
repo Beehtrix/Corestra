@@ -19,6 +19,7 @@ import dev.nquangit.corestra.flow.TargetRule;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.InlineEditor;
 import dev.nquangit.corestra.ui.component.MenuGroup;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.manual.ManualRunProgress;
 
@@ -77,6 +78,7 @@ public final class StepListPanel extends JPanel {
     private final JPanel settingsRow;
     private final JLabel settingsLabel = new JLabel("\u2699 Flow settings");
     private final JLabel settingsBadge = new JLabel();
+    private final JButton addFooter = dev.nquangit.corestra.ui.component.StyledButton.ghost("+ Add step");
 
     private List<FlowStep> renderedSteps;
     private boolean renderedDark;
@@ -137,7 +139,7 @@ public final class StepListPanel extends JPanel {
                 if (draggedStepId != null && dropIndicatorY >= 0) {
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setColor(new Color(0x3B82F6));
+                    g2.setColor(UiPalette.selectionBar());
                     g2.setStroke(new BasicStroke(2f));
                     g2.drawLine(8, dropIndicatorY, getWidth() - 8, dropIndicatorY);
                     // Arrow nubs on each end
@@ -163,12 +165,22 @@ public final class StepListPanel extends JPanel {
         // and the row can never be dragged, dropped on or deleted.
         settingsRow = buildSettingsRow();
         add(settingsRow, BorderLayout.NORTH);
+        addFooter.setName("addStepFooter");
+        addFooter.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
+        addFooter.setToolTipText("Add a request to this flow");
+        addFooter.addActionListener(e -> addFooterPressed());
+        addFooter.setVisible(false);
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UiPalette.hairline()),
+                BorderFactory.createEmptyBorder(2, 4, 2, 4)));
+        footer.add(addFooter, BorderLayout.WEST);
+        add(footer, BorderLayout.SOUTH);
         // Rows have their own listeners, so only presses on the empty area reach these components.
         MouseAdapter emptyArea = new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) { maybeShow(e); }
             @Override public void mouseReleased(MouseEvent e) { maybeShow(e); }
             private void maybeShow(MouseEvent e) {
-                if (!e.isPopupTrigger() || addAction == null || !isEnabled() || locked) return;
+                if (!e.isPopupTrigger() || addActions.isEmpty() || !isEnabled() || locked) return;
                 emptyAreaMenu().show(e.getComponent(), e.getX(), e.getY());
             }
         };
@@ -192,6 +204,7 @@ public final class StepListPanel extends JPanel {
     public void setLocked(boolean value) {
         if (locked == value) return;
         locked = value;
+        refreshAddFooter();
         renderedSteps = null;
         refresh();
     }
@@ -314,7 +327,7 @@ public final class StepListPanel extends JPanel {
         row.setToolTipText("Header & rules applied to every step, and default variables of each run");
         row.addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && controller.activeFlow() != null) controller.selectFlowSettings();
+                if (SwingUtilities.isLeftMouseButton(e) && controller.activeFlow() != null) controller.showFlowSettings(true);
             }
         });
         return row;
@@ -323,19 +336,19 @@ public final class StepListPanel extends JPanel {
     private void refreshSettingsRow(FlowDefinition active, boolean dark, Color listBg) {
         settingsRow.setVisible(active != null);
         if (active == null) return;
-        boolean selected = controller.flowSettingsSelected();
-        Color sep = dark ? new Color(0x1E293B) : new Color(0xE9EEF5);
+        boolean selected = controller.flowSettingsShown();
+        Color sep = UiPalette.hairline();
         boolean roomy = presentation == Presentation.FLOWISE;
-        settingsRow.setBackground(selected ? (dark ? new Color(0x173D66) : new Color(0xD0E3FF)) : listBg);
+        settingsRow.setBackground(selected ? UiPalette.selectionBackground() : listBg);
         settingsRow.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, selected ? 4 : 0, 2, 0, selected ? (dark ? new Color(0x79B8FF) : new Color(0x2563BE)) : sep),
+                BorderFactory.createMatteBorder(0, selected ? 4 : 0, 2, 0, selected ? UiPalette.selectionBar() : sep),
                 BorderFactory.createEmptyBorder(roomy ? 9 : 6, (roomy ? 10 : 8) - (selected ? 4 : 0), roomy ? 9 : 6, roomy ? 9 : 7)));
         int count = active.rules().activeCount();
         settingsBadge.setText(Integer.toString(count));
         settingsBadge.setVisible(count > 0);
         settingsBadge.setToolTipText(count + " enabled shared rule(s) and default variable(s)");
-        settingsBadge.setBackground(dark ? new Color(0x1E3A5F) : new Color(0xDBEAFE));
-        settingsBadge.setForeground(dark ? new Color(0xBFDBFE) : new Color(0x1E40AF));
+        settingsBadge.setBackground(UiPalette.Tone.INFO.background());
+        settingsBadge.setForeground(UiPalette.Tone.INFO.foreground());
         settingsRow.revalidate();
         settingsRow.repaint();
     }
@@ -345,7 +358,7 @@ public final class StepListPanel extends JPanel {
         boolean roomy = presentation == Presentation.FLOWISE;
 
         // ── Colours ──────────────────────────────────────────────────────────
-        Color sep = dark ? new Color(0x1E293B) : new Color(0xE9EEF5);
+        Color sep = UiPalette.hairline();
 
         JPanel row = new JPanel(new BorderLayout(8, 0)) {
             @Override protected void paintComponent(Graphics g) {
@@ -353,7 +366,7 @@ public final class StepListPanel extends JPanel {
                 if (selected) {
                     // Keep selection visible when the editor owns focus and across progress updates.
                     Graphics2D g2 = (Graphics2D) g.create();
-                    g2.setColor(dark ? new Color(0x79B8FF) : new Color(0x2563BE));
+                    g2.setColor(UiPalette.selectionBar());
                     g2.fillRect(0, 0, 4, getHeight());
                     g2.drawRect(0, 0, getWidth() - 1, getHeight() - 2);
                     g2.dispose();
@@ -368,16 +381,16 @@ public final class StepListPanel extends JPanel {
                     : ManualRunProgress.Status.initial(step.enabled())) : null;
         if (progress != null) {
             Color tint = switch (progress.state()) {
-                case RUNNING -> dark ? new Color(0x3F340F) : new Color(0xFFF5CC);
-                case COMPLETED -> dark ? new Color(0x103321) : new Color(0xEAF8EE);
-                case FAILED -> dark ? new Color(0x3D2028) : new Color(0xFDEDEF);
-                default -> dark ? new Color(0x242A34) : new Color(0xF1F3F5);
+                case RUNNING -> UiPalette.Tone.WARN.background();
+                case COMPLETED -> UiPalette.Tone.OK.background();
+                case FAILED -> UiPalette.Tone.BAD.background();
+                default -> UiPalette.Tone.MUTED.background();
             };
             row.setBackground(tint); row.putClientProperty("executionState", progress.state());
             row.setToolTipText(progressTooltip(progress));
         }
         // Progress tints describe unselected rows; selection must always take precedence.
-        if (selected) row.setBackground(dark ? new Color(0x173D66) : new Color(0xD0E3FF));
+        if (selected) row.setBackground(UiPalette.selectionBackground());
         row.setOpaque(true);
         row.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, sep),
@@ -540,8 +553,7 @@ public final class StepListPanel extends JPanel {
         // ── Remove button ─────────────────────────────────────────────────────
         // Exclude the remove control from the row's selection/drag listener.
         JLabel removeBtn = new JLabel("×");
-        Color removeFg = selected ? (dark ? new Color(0xB5CAE3) : new Color(0x4F6E93))
-                : (dark ? new Color(0x4A5568) : new Color(0xCBD5E1));
+        Color removeFg = UiPalette.muted();
         removeBtn.setForeground(removeFg);
         removeBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         removeBtn.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
@@ -551,7 +563,7 @@ public final class StepListPanel extends JPanel {
             @Override public void mouseClicked(MouseEvent e) {
                 if (SwingUtilities.isLeftMouseButton(e) && !locked) removeStep(step);
             }
-            @Override public void mouseEntered(MouseEvent e) { removeBtn.setForeground(new Color(0xEF4444)); }
+            @Override public void mouseEntered(MouseEvent e) { removeBtn.setForeground(UiPalette.Tone.BAD.foreground()); }
             @Override public void mouseExited(MouseEvent e)  {
                 removeBtn.setForeground(removeFg);
             }
@@ -603,8 +615,8 @@ public final class StepListPanel extends JPanel {
 
     private JButton breakpointButton(FlowStep step) {
         boolean active = isBreakpoint.test(step.id());
-        Color on = UiTheme.pick(new Color(0xDC2626), new Color(0xF87171));
-        Color off = UiTheme.pick(new Color(0x94A3B8), new Color(0x64748B));
+        Color on = UiPalette.Tone.BAD.foreground();
+        Color off = UiPalette.muted();
         JButton button = new JButton() {
             @Override protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
@@ -746,12 +758,10 @@ public final class StepListPanel extends JPanel {
 
     private static Color pillColor(ManualRunProgress.Status status, boolean dark) {
         int group = status.statusCode() / 100;
-        if (status.state() == ManualRunProgress.State.FAILED) return dark ? new Color(0xFFADB6) : new Color(0xB32639);
-        if (status.state() == ManualRunProgress.State.RUNNING) return dark ? new Color(0xF5CE68) : new Color(0x8A6100);
-        if (status.state() != ManualRunProgress.State.COMPLETED) return dark ? new Color(0x8A94A3) : new Color(0x8A94A3);
-        return group == 2 ? (dark ? new Color(0x7BE0A6) : new Color(0x13733A))
-                : group == 3 ? (dark ? new Color(0xF5CE68) : new Color(0x8A6100))
-                : group >= 4 ? (dark ? new Color(0xFFADB6) : new Color(0xB32639)) : (dark ? new Color(0xE1E8F0) : new Color(0x34435B));
+        if (status.state() == ManualRunProgress.State.FAILED) return UiPalette.Tone.BAD.foreground();
+        if (status.state() == ManualRunProgress.State.RUNNING) return UiPalette.Tone.WARN.foreground();
+        if (status.state() != ManualRunProgress.State.COMPLETED) return UiPalette.Tone.MUTED.foreground();
+        return group >= 2 ? statusTone(status.statusCode()).foreground() : (dark ? new Color(0xE1E8F0) : new Color(0x34435B));
     }
 
     private static String progressTooltip(ManualRunProgress.Status status) {
@@ -778,15 +788,8 @@ public final class StepListPanel extends JPanel {
         };
         badge.setName("requestHttpStatus");
         badge.setOpaque(false);
-        int group = status.statusCode() / 100;
-        badge.setForeground(group == 2 ? (dark ? new Color(0x7BE0A6) : new Color(0x13733A))
-                : group == 3 ? (dark ? new Color(0xF5CE68) : new Color(0x8A6100))
-                : group >= 4 ? (dark ? new Color(0xFFADB6) : new Color(0xB32639))
-                : dark ? new Color(0xE1E8F0) : new Color(0x34435B));
-        badge.setBackground(group == 2 ? (dark ? new Color(0x103321) : new Color(0xEAF8EE))
-                : group == 3 ? (dark ? new Color(0x3F340F) : new Color(0xFFF5CC))
-                : group >= 4 ? (dark ? new Color(0x3D2028) : new Color(0xFDEDEF))
-                : dark ? new Color(0x2B3648) : new Color(0xEDF0F4));
+        badge.setForeground(statusTone(status.statusCode()).foreground());
+        badge.setBackground(statusTone(status.statusCode()).background());
         if (base != null) badge.setFont(base.deriveFont(Font.BOLD, base.getSize2D() - 1f));
         badge.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
         // Reserve the same width before/after execution; response changes must not resize the sidebar.
@@ -962,7 +965,7 @@ public final class StepListPanel extends JPanel {
 
     private JPopupMenu buildRowContextMenu(FlowStep step) {
         List<MenuGroup.Entry> entries = new ArrayList<>();
-        if (addAction != null) entries.add(entry(MenuGroup.CREATE, addLabel, null, addAction));
+        entries.addAll(addEntries());
         JMenuItem duplicateItem = entry(MenuGroup.CREATE, "Duplicate", null, () -> duplicateStep(step)).item();
         duplicateItem.setToolTipText("Adds a copy below this step; it starts disabled only when this step has an enabled auto-trigger");
         entries.add(new MenuGroup.Entry(MenuGroup.CREATE, duplicateItem));
@@ -1030,8 +1033,8 @@ public final class StepListPanel extends JPanel {
     // ─────────────────────────────────────────────────────────────────────────
 
     private static JLabel buildMethodBadge(String method, boolean dark, Font base) {
-        Color bg = dark ? methodBgDark(method) : methodBgLight(method);
-        Color fg = dark ? methodFgDark(method) : methodFgLight(method);
+        Color bg = methodTone(method).background();
+        Color fg = methodTone(method).foreground();
 
         JLabel badge = new JLabel(method) {
             @Override protected void paintComponent(Graphics g) {
@@ -1123,16 +1126,13 @@ public final class StepListPanel extends JPanel {
     }
 
     private static JLabel buildRuleBadge(String shortName, String name, int count, boolean dark, Font base) {
-        Color background = switch (shortName) {
-            case "E" -> dark ? new Color(0x16382B) : new Color(0xE4F3EB);
-            case "I" -> dark ? new Color(0x3C321B) : new Color(0xFBF0D6);
-            default -> dark ? new Color(0x292A48) : new Color(0xECEBFA);
+        UiPalette.Tone tone = switch (shortName) {
+            case "E" -> UiPalette.Tone.OK;
+            case "I" -> UiPalette.Tone.WARN;
+            default -> UiPalette.Tone.INFO;
         };
-        Color foreground = switch (shortName) {
-            case "E" -> dark ? new Color(0x8CD3AD) : new Color(0x276344);
-            case "I" -> dark ? new Color(0xE6C576) : new Color(0x806218);
-            default -> dark ? new Color(0xB9B3EF) : new Color(0x5D5194);
-        };
+        Color background = tone.background();
+        Color foreground = tone.foreground();
         JLabel label = new JLabel(shortName + " " + count) {
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D copy = (Graphics2D) g.create();
@@ -1199,15 +1199,44 @@ public final class StepListPanel extends JPanel {
     }
 
     /**
-     * Opt-in "Add request"-style action: shown first in every row menu and on a right-click in the empty list area.
-     * Off by default (Flowise keeps its own add control). Call on the EDT.
+     * Opt-in "Add request"-style action: shown first in every row menu, on a right-click in the empty list area and as
+     * the "+ …" link under the rows. Replaces earlier add actions. Off by default. Call on the EDT.
      */
     public void setAddAction(String label, Runnable action) {
-        addLabel = Objects.requireNonNull(label, "label"); addAction = Objects.requireNonNull(action, "action");
+        addActions.clear();
+        addAddAction(label, action);
+    }
+
+    /** Appends another add action (e.g. "Paste raw request…" next to "From Proxy history…"). Call on the EDT. */
+    public void addAddAction(String label, Runnable action) {
+        addActions.add(new AddAction(Objects.requireNonNull(label, "label"), Objects.requireNonNull(action, "action")));
+        refreshAddFooter();
         renderedSteps = null; refresh();
     }
-    private String addLabel;
-    private Runnable addAction;
+
+    /** Text of the "+" link under the rows when there are several add actions (default "+ Add step"). */
+    public void setAddFooterLabel(String label) {
+        addFooterLabel = Objects.requireNonNull(label, "label");
+        refreshAddFooter();
+    }
+    private record AddAction(String label, Runnable action) { }
+    private final List<AddAction> addActions = new ArrayList<>();
+    private String addFooterLabel = "+ Add step";
+
+    private List<MenuGroup.Entry> addEntries() {
+        return addActions.stream().map(add -> entry(MenuGroup.CREATE, add.label(), null, add.action())).toList();
+    }
+
+    private void refreshAddFooter() {
+        addFooter.setVisible(!addActions.isEmpty() && !locked);
+        addFooter.setText(addActions.size() == 1 ? "+ " + addActions.getFirst().label().replace("…", "") : addFooterLabel);
+    }
+
+    private void addFooterPressed() {
+        if (locked || !isEnabled() || addActions.isEmpty()) return;
+        if (addActions.size() == 1) addActions.getFirst().action().run();
+        else MenuGroup.popup(addEntries()).show(addFooter, 0, addFooter.getHeight());
+    }
 
     /**
      * Extra row-menu action in {@code group} (which sets its color and position); it receives the right-clicked request,
@@ -1223,9 +1252,8 @@ public final class StepListPanel extends JPanel {
 
     /** Menu for a right-click below the rows; empty unless {@link #setAddAction} was called. */
     JPopupMenu emptyAreaMenu() {
-        return MenuGroup.popup(addAction == null ? List.of() : List.of(entry(MenuGroup.CREATE, addLabel, null, addAction)));
+        return MenuGroup.popup(addEntries());
     }
-
     /** Hook run before duplicating or pasting rules; returning false aborts (Manual Testing saves its editor first). */
     public void setBeforeDuplicate(java.util.function.BooleanSupplier hook) { beforeDuplicate = java.util.Objects.requireNonNull(hook); }
     private java.util.function.BooleanSupplier beforeDuplicate = () -> true;
@@ -1455,47 +1483,21 @@ public final class StepListPanel extends JPanel {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Modern muted method colour tables
+    // Method colours (palette tones)
     // ─────────────────────────────────────────────────────────────────────────
 
-    private static Color methodBgLight(String m) { return switch (m) {
-        case "GET"     -> new Color(0xD1FAE5);
-        case "POST"    -> new Color(0xFEF3C7);
-        case "PUT"     -> new Color(0xDBEAFE);
-        case "PATCH"   -> new Color(0xEDE9FE);
-        case "DELETE"  -> new Color(0xFEE2E2);
-        case "HEAD"    -> new Color(0xE0F2FE);
-        case "OPTIONS" -> new Color(0xD1FAE5);
-        default        -> new Color(0xF1F5F9);
-    };}
-    private static Color methodFgLight(String m) { return switch (m) {
-        case "GET"     -> new Color(0x065F46);
-        case "POST"    -> new Color(0x92400E);
-        case "PUT"     -> new Color(0x1E40AF);
-        case "PATCH"   -> new Color(0x5B21B6);
-        case "DELETE"  -> new Color(0x991B1B);
-        case "HEAD"    -> new Color(0x075985);
-        case "OPTIONS" -> new Color(0x065F46);
-        default        -> new Color(0x475569);
-    };}
-    private static Color methodBgDark(String m) { return switch (m) {
-        case "GET"     -> new Color(0x064E3B);
-        case "POST"    -> new Color(0x78350F);
-        case "PUT"     -> new Color(0x1E3A5F);
-        case "PATCH"   -> new Color(0x4C1D95);
-        case "DELETE"  -> new Color(0x7F1D1D);
-        case "HEAD"    -> new Color(0x0C4A6E);
-        case "OPTIONS" -> new Color(0x064E3B);
-        default        -> new Color(0x1E293B);
-    };}
-    private static Color methodFgDark(String m) { return switch (m) {
-        case "GET"     -> new Color(0x6EE7B7);
-        case "POST"    -> new Color(0xFBBF24);
-        case "PUT"     -> new Color(0x93C5FD);
-        case "PATCH"   -> new Color(0xDDD6FE);
-        case "DELETE"  -> new Color(0xFCA5A5);
-        case "HEAD"    -> new Color(0x7DD3FC);
-        case "OPTIONS" -> new Color(0xA7F3D0);
-        default        -> new Color(0x94A3B8);
-    };}
+    private static UiPalette.Tone methodTone(String m) {
+        return switch (m) {
+            case "GET" -> UiPalette.Tone.OK;
+            case "POST" -> UiPalette.Tone.WARN;
+            case "PUT", "PATCH" -> UiPalette.Tone.INFO;
+            case "DELETE" -> UiPalette.Tone.BAD;
+            default -> UiPalette.Tone.MUTED;
+        };
+    }
+
+    private static UiPalette.Tone statusTone(int code) {
+        int group = code / 100;
+        return group == 2 ? UiPalette.Tone.OK : group == 3 ? UiPalette.Tone.WARN : group >= 4 ? UiPalette.Tone.BAD : UiPalette.Tone.MUTED;
+    }
 }
