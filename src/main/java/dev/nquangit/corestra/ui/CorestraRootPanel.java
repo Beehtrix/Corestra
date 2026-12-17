@@ -179,12 +179,16 @@ public final class CorestraRootPanel extends JPanel {
     /** Binds the command palette key (customizable, works anywhere inside the Corestra tab). */
     public void installCommandPalette(dev.nquangit.corestra.ui.palette.CommandRegistry registry) {
         Objects.requireNonNull(registry, "registry");
+        putClientProperty(dev.nquangit.corestra.ui.component.ChooserPopup.TOP_CENTER, Boolean.TRUE);
         getActionMap().put("corestraCommandPalette", new javax.swing.AbstractAction() {
             @Override public void actionPerformed(java.awt.event.ActionEvent e) {
                 dev.nquangit.corestra.ui.palette.CommandPalette.show(CorestraRootPanel.this, registry);
             }
+
+            // Window-wide binding (works right after clicking a Corestra tab title), but only while Corestra is shown.
+            @Override public boolean isEnabled() { return isShowing(); }
         });
-        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
+        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_IN_FOCUSED_WINDOW,
                 dev.nquangit.corestra.actions.HotkeyAction.COMMAND_PALETTE, "corestraCommandPalette");
     }
 

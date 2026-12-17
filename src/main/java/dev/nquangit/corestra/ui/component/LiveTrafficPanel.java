@@ -389,7 +389,7 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
         List<Row> rows = patternRows();
         int match = PathPatterns.firstMatch(rows, path);
         testResult.setText(match < 0 ? "No pattern matches: re-login and resend apply."
-                : "Pattern " + (match + 1) + " matches: never re-login or resend.");
+                : "Matches \"" + rows.get(match).pattern() + "\": never re-login or resend.");
     }
 
     private JButton quick(String label, String tooltip, Runnable action) {

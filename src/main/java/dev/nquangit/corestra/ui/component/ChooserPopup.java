@@ -356,6 +356,10 @@ public final class ChooserPopup {
         popup.add(scroll, BorderLayout.CENTER);
         popup.add(footer, BorderLayout.SOUTH);
         Point at = location(anchor);
+        if (anchor instanceof JComponent c && Boolean.TRUE.equals(c.getClientProperty(TOP_CENTER))) {
+            Rectangle visible = c.getVisibleRect(); // command-palette style: top centre of the anchor
+            at = new Point(visible.x + Math.max(0, (visible.width - popup.getPreferredSize().width) / 2), visible.y + 40);
+        }
         popup.show(anchor, at.x, at.y);
         SwingUtilities.invokeLater(search::requestFocusInWindow);
         return true;
@@ -419,6 +423,9 @@ public final class ChooserPopup {
     }
 
     /** The pointer position when it is over the anchor's window, else just inside the anchor's visible area. */
+    /** Anchor client property: {@code Boolean.TRUE} opens the picker at the anchor's top centre, not at the pointer. */
+    public static final String TOP_CENTER = "corestra.chooser.topCenter";
+
     private static Point location(Component anchor) {
         PointerInfo pointer = MouseInfo.getPointerInfo();
         java.awt.Window window = SwingUtilities.getWindowAncestor(anchor);

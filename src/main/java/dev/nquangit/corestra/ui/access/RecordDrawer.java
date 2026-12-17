@@ -125,10 +125,10 @@ final class RecordDrawer {
         String error = locked ? AuthenticationPanel.LOCKED : saver.save();
         showError(error);
         if (error == null) return true;
-        int choice = MessageDialogs.showConfirmDialog(anchor, "Changes were not saved:\n" + error
-                        + "\n\nDiscard the changes and close, or keep editing?", "Not saved",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-        return choice == JOptionPane.OK_OPTION;
+        String[] options = {"Discard and close", "Keep editing"};
+        int choice = MessageDialogs.showOptionDialog(anchor, "Changes were not saved:\n" + error, "Not saved",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]);
+        return choice == 0;
     }
 
     private void commitAll() {

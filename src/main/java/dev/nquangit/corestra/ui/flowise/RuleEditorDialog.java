@@ -441,7 +441,9 @@ public final class RuleEditorDialog extends JDialog {
                 };
                 previewWorker.set(worker); worker.execute();
             } catch (IllegalArgumentException exception) {
-                testResultLabel.setText("Invalid rule: " + exception.getMessage());
+                testResultLabel.setText(selectorField.getText().isBlank()
+                        ? "Enter a selector to test it on the stored message."
+                        : "Not testable yet: " + exception.getMessage());
             }
         });
 
@@ -1127,7 +1129,12 @@ public final class RuleEditorDialog extends JDialog {
 
     /** Form on the left, live results on the right; the right pane has a fixed size so the dialog never jumps. */
     private static JComponent twoColumns(JComponent form, JComponent live) {
-        JScrollPane left = new JScrollPane(form);
+        // Top-aligned and as wide as the viewport: fields shrink instead of clipping (e.g. the Enabled box) or
+        // growing a horizontal scrollbar when type-specific help appears.
+        JPanel top = new TrackingWidthPanel();
+        top.add(form, BorderLayout.NORTH);
+        JScrollPane left = new JScrollPane(top);
+        left.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         left.setBorder(BorderFactory.createEmptyBorder());
         left.getVerticalScrollBar().setUnitIncrement(16);
         live.setPreferredSize(new java.awt.Dimension(440, 460));
@@ -1135,6 +1142,16 @@ public final class RuleEditorDialog extends JDialog {
         split.setResizeWeight(0.55);
         split.setBorder(BorderFactory.createEmptyBorder());
         return split;
+    }
+
+    /** A panel that always fits the scroll viewport's width (vertical scrolling only). */
+    private static final class TrackingWidthPanel extends JPanel implements javax.swing.Scrollable {
+        TrackingWidthPanel() { super(new BorderLayout()); }
+        @Override public java.awt.Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(java.awt.Rectangle r, int o, int d) { return 16; }
+        @Override public int getScrollableBlockIncrement(java.awt.Rectangle r, int o, int d) { return r.height; }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
     }
 
     private static JComponent livePane(JComponent header, JTextArea result, JTextArea sample) {
