@@ -1,6 +1,5 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthRuleOptions;
 import dev.nquangit.corestra.access.auth.AuthRuleScope;
@@ -8,45 +7,52 @@ import dev.nquangit.corestra.access.auth.AuthRuleType;
 import dev.nquangit.corestra.access.auth.AuthSuccessRule;
 import dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher;
 import dev.nquangit.corestra.flow.control.StepConditionOperator;
-import dev.nquangit.corestra.ui.component.ConditionalCells;
-import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.access.AuthOutcomeRows.Cells;
+import dev.nquangit.corestra.ui.access.AuthOutcomeRows.Row;
+import dev.nquangit.corestra.ui.component.ChipField;
+import dev.nquangit.corestra.ui.component.ConditionGroups;
+import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.ui.component.WrapLayout;
 
 import javax.swing.BorderFactory;
-import javax.swing.DefaultCellEditor;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTable;
-import javax.swing.table.DefaultTableModel;
+import javax.swing.JTextField;
+import javax.swing.JToggleButton;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.UUID;
-import java.util.stream.IntStream;
+import java.util.function.Consumer;
 
 /**
- * Editable table of Auth success or failure rules. Shared by the Auth Provider editor and the
- * Session Handler (standalone live re-login) so both edit the same rule model the same way.
+ * Editor of Auth success or failure rules as condition groups. Shared by the Auth Provider drawer and the Session
+ * Handler (standalone live re-login) so both edit the same rule model the same way.
  *
- * <p>Each row reads one thing (status, a header, the body, a JSON path, the whole response, the body length or an
- * extracted variable) and compares it with an operator. Rows with Group 0 count on their own; rows sharing a group
- * number 1-20 must all match. Rules saved before these columns existed are shown in the new form and keep their
- * meaning.</p>
+ * <p>Each condition reads one thing (status, a header, the body, a JSON path, the whole response, the body length or
+ * an extracted variable) and compares it with an operator. A condition alone in its card matches on its own (stored
+ * group 0); conditions sharing a card must all match (stored group 1-20). Rules saved before operators existed are
+ * shown in the new form, keep their meaning, and are saved back untouched unless edited.</p>
  */
 public final class AuthOutcomeRulesTable extends JPanel {
-    static final int ENABLED = 0, GROUP = 1, TYPE = 2, SELECTOR = 3, OPERATOR = 4, VALUE = 5, NOT = 6, IGNORE_CASE = 7,
-            APPLIES_TO = 8, ID = 9, ORIGINAL = 10;
-    private static final AuthRuleType[] TYPES = {AuthRuleType.STATUS_CODE, AuthRuleType.HEADER, AuthRuleType.BODY,
-            AuthRuleType.JSON_PATH, AuthRuleType.FULL_RESPONSE, AuthRuleType.BODY_LENGTH, AuthRuleType.VARIABLE};
     private final boolean success;
-    private final DefaultTableModel model;
-    private final JTable table;
-    private boolean loading;
+    private final boolean showScope;
+    private final ConditionGroups<Row> groups;
+    private final List<Runnable> listeners = new ArrayList<>();
+    private boolean editable = true;
 
     /**
-     * Creates the table without the "Applies to" column.
+     * Creates the editor without the "Applies to" choice.
      *
-     * @param title rule kind (kept for callers; tabs and borders name the table)
+     * @param title rule kind (kept for callers; sections name the editor)
      * @param rules initial {@link AuthSuccessRule}s or {@link AuthFailureRule}s
      * @param success true for success rules (new rows default to 200), false for failure rules
      */
@@ -55,129 +61,59 @@ public final class AuthOutcomeRulesTable extends JPanel {
     }
 
     /**
-     * Creates the table.
+     * Creates the editor.
      *
      * @param showScope show "Applies to" (Auth Provider failure rules: auth flow, target responses or both)
      */
     public AuthOutcomeRulesTable(String title, List<?> rules, boolean success, boolean showScope) {
-        super(new BorderLayout(6, 6));
+        super(new BorderLayout());
         this.success = success;
-        setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-        model = new DefaultTableModel(new Object[]{"Enabled", "Group", "Type", "Selector", "Operator", "Value", "NOT",
-                "Ignore case", "Applies to", "Id", "Original"}, 0) {
-            @Override
-            public boolean isCellEditable(int row, int column) {
-                return switch (column) {
-                    case SELECTOR -> AuthRuleMatcher.usesSelector(ruleType(row));
-                    case VALUE -> operator(row).needsValue();
-                    case IGNORE_CASE -> textual(row);
-                    default -> true;
-                };
-            }
-
-            @Override
-            public void setValueAt(Object value, int row, int column) {
-                AuthRuleType before = column == TYPE ? ruleType(row) : null;
-                super.setValueAt(value, row, column);
-                if (column != TYPE || before == ruleType(row)) return;
-                // Another type reads something else: reset what belonged to the old one.
-                AuthRuleType type = ruleType(row);
-                super.setValueAt("", row, SELECTOR);
-                super.setValueAt(defaultOperator(type), row, OPERATOR);
-                super.setValueAt(defaultValue(type), row, VALUE);
-            }
-
-            @Override
-            public Class<?> getColumnClass(int columnIndex) {
-                return switch (columnIndex) {
-                    case ENABLED, NOT, IGNORE_CASE -> Boolean.class;
-                    default -> Object.class;
-                };
-            }
-        };
-        table = AccessTables.table(model, "Right-click to add a rule");
-        table.getColumnModel().getColumn(GROUP).setCellEditor(new DefaultCellEditor(new JComboBox<>(
-                IntStream.rangeClosed(0, AuthRuleOptions.MAX_GROUP).boxed().toArray(Integer[]::new))));
-        table.getColumnModel().getColumn(TYPE).setCellEditor(new DefaultCellEditor(EnumLabels.combo(TYPES)));
-        table.getColumnModel().getColumn(OPERATOR).setCellEditor(new DefaultCellEditor(
-                EnumLabels.combo(StepConditionOperator.values())));
-        table.getColumnModel().getColumn(APPLIES_TO).setCellEditor(new DefaultCellEditor(
-                EnumLabels.combo(AuthRuleScope.values())));
-        int[] widths = {55, 50, 105, 150, 110, 200, 40, 75, 85};
-        for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
-        ConditionalCells.install(table, GROUP, row -> true, (row, value) -> groupOf(row) == 0 ? "alone" : "AND " + groupOf(row),
-                row -> "alone = this rule matches by itself; rows with the same number 1-20 must all match");
-        ConditionalCells.install(table, SELECTOR, row -> AuthRuleMatcher.usesSelector(ruleType(row)), null,
-                row -> switch (ruleType(row)) {
-                    case HEADER -> "Response header name, for example WWW-Authenticate";
-                    case JSON_PATH -> "JSON path in the response body, for example $.data.token or $.errors[?(@.code=='EXPIRED')]";
-                    case VARIABLE -> "Variable the auth flow extracted, for example auth.accessToken (auth. is optional)";
-                    default -> null;
-                });
-        ConditionalCells.install(table, VALUE, row -> operator(row).needsValue(), null, row -> switch (operator(row)) {
-            case IN -> "Comma-separated list, for example 401,403";
-            case MATCHES_REGEX -> "Regular expression (found anywhere), for example ^2\\d\\d$";
-            case NUMERIC_GT, NUMERIC_GTE, NUMERIC_LT, NUMERIC_LTE -> "Number";
-            default -> ruleType(row) == AuthRuleType.STATUS_CODE ? "HTTP status code, for example " + (success ? "200" : "401")
-                    : "Text to compare";
-        });
-        ConditionalCells.install(table, IGNORE_CASE, this::textual, null, null);
-        ConditionalCells.install(table, APPLIES_TO, row -> true, null,
-                row -> "ANY = the auth flow's response and target/live responses; AUTH_FLOW or TARGET = only those");
-        table.getColumnModel().getColumn(NOT).setHeaderValue("NOT");
-        table.getTableHeader().setToolTipText("Group: alone, or AND group 1-20 (any matching group or lone rule counts)");
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ORIGINAL));
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID));
-        if (!showScope) table.getColumnModel().removeColumn(table.getColumnModel().getColumn(APPLIES_TO));
-        RowActions.on(table).add("Add rule", this::addRow).remove(this::removeSelectedRow)
-                .clearAll("rules", this::clearAllRows).install();
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        this.showScope = showScope;
+        groups = new ConditionGroups<>(Row::group, Row::withGroup, this::rowEditor, () -> AuthOutcomeRows.blank(success))
+                .loneGroup(0)
+                .maxGroups(AuthRuleOptions.MAX_GROUP)
+                .caption(success ? "Success when any card matches · all conditions in a card must match"
+                        : "Matches when any card matches · all conditions in a card must match")
+                .presets(presets(success));
+        groups.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        groups.addChangeListener(rows -> List.copyOf(listeners).forEach(Runnable::run));
+        JScrollPane scroll = new JScrollPane(groups);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        add(scroll, BorderLayout.CENTER);
         setRules(rules);
     }
 
+    /** Replaces the muted line above the cards. */
+    public AuthOutcomeRulesTable caption(String caption) {
+        groups.caption(caption);
+        applyEditable();
+        return this;
+    }
+
     /**
-     * Calls {@code listener} after the user edits, adds or removes a row (not after {@link #setRules}).
+     * Calls {@code listener} after every user edit, add or removal (not after {@link #setRules}).
      *
      * @param listener change callback
      */
     public void addChangeListener(Runnable listener) {
-        model.addTableModelListener(event -> {
-            if (!loading) {
-                listener.run();
-            }
-        });
+        listeners.add(listener);
     }
 
-    /**
-     * Returns the rows as success rules, including a value still being typed; blank rows are skipped.
-     *
-     * @return immutable rules
-     */
+    /** The rows as success rules, including a value still being typed; blank rows are skipped. */
     public List<AuthSuccessRule> successRules() {
-        ArrayList<AuthSuccessRule> rules = new ArrayList<>();
-        for (int row = 0; row < model.getRowCount(); row++) {
-            if (blank(row)) continue;
-            if (unchanged(row) instanceof AuthSuccessRule original) { rules.add(original); continue; }
-            rules.add(new AuthSuccessRule(idAt(row, "success"), name(row), booleanAt(row, ENABLED), ruleType(row),
-                    selector(row), stringAt(row, VALUE), options(row)));
-        }
-        return List.copyOf(rules);
+        return groups.getRows().stream().filter(row -> !AuthOutcomeRows.blank(row)).map(AuthOutcomeRows::toSuccess).toList();
     }
 
-    /**
-     * Returns the rows as failure rules, including a value still being typed; blank rows are skipped.
-     *
-     * @return immutable rules
-     */
+    /** The rows as failure rules, including a value still being typed; blank rows are skipped. */
     public List<AuthFailureRule> failureRules() {
-        ArrayList<AuthFailureRule> rules = new ArrayList<>();
-        for (int row = 0; row < model.getRowCount(); row++) {
-            if (blank(row)) continue;
-            if (unchanged(row) instanceof AuthFailureRule original) { rules.add(original); continue; }
-            rules.add(new AuthFailureRule(idAt(row, "failure"), name(row), booleanAt(row, ENABLED), ruleType(row),
-                    selector(row), stringAt(row, VALUE), options(row)));
-        }
-        return List.copyOf(rules);
+        return groups.getRows().stream().filter(row -> !AuthOutcomeRows.blank(row))
+                .map(row -> AuthOutcomeRows.toFailure(row, success)).toList();
+    }
+
+    /** Number of rules (badges). */
+    public int ruleCount() {
+        return (int) groups.getRows().stream().filter(row -> !AuthOutcomeRows.blank(row)).count();
     }
 
     /**
@@ -187,219 +123,211 @@ public final class AuthOutcomeRulesTable extends JPanel {
      * @param rules {@link AuthSuccessRule}s or {@link AuthFailureRule}s
      */
     public void setRules(List<?> rules) {
-        if (table.isEditing()) {
-            table.getCellEditor().cancelCellEditing();
-        }
-        loading = true;
-        try {
-            model.setRowCount(0);
-            if (rules == null) {
-                return;
-            }
+        List<Row> rows = new ArrayList<>();
+        if (rules != null) {
             for (Object rule : rules) {
-                if (rule instanceof AuthSuccessRule r) {
-                    addRule(r, r.id(), r.enabled(), r.type(), r.expression(), r.expectedValue(), r.options());
-                } else if (rule instanceof AuthFailureRule r) {
-                    addRule(r, r.id(), r.enabled(), r.type(), r.expression(), r.expectedValue(), r.options());
-                }
+                Row row = AuthOutcomeRows.of(rule);
+                if (row != null) rows.add(row);
             }
-        } finally {
-            loading = false;
         }
+        groups.setRows(rows);
+        applyEditable();
     }
 
-    private void addRule(Object original, String id, boolean enabled, AuthRuleType type, String expression, String expected,
-                         AuthRuleOptions options) {
-        StepConditionOperator operator = AuthRuleMatcher.operator(type, expected, options);
-        boolean legacy = options.operator() == null;
-        AuthRuleType shown = switch (type) {
-            case HEADER_EXISTS -> AuthRuleType.HEADER;
-            case BODY_CONTAINS, BODY_NOT_CONTAINS -> AuthRuleType.BODY;
-            default -> type;
-        };
-        boolean selector = AuthRuleMatcher.usesSelector(type);
-        String value = selector ? expected : !expected.isBlank() ? expected : expression;
-        Object[] row = {enabled, options.group(), shown, selector ? expression : "", operator, value,
-                options.negate(), !legacy && options.ignoreCase(), options.appliesTo(), id, null};
-        // Untouched rows give back the stored rule as is, so opening and saving changes nothing.
-        row[ORIGINAL] = new Original(original, java.util.Arrays.copyOf(row, ID));
-        model.addRow(row);
-    }
-
-    /** Commits an in-progress cell edit so the model holds the latest value. */
+    /** Values are committed as they are typed; kept for callers that end edits before saving. */
     public void stopEditing() {
-        AccessTables.commit(table);
     }
 
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
-        table.setEnabled(enabled);
+        editable = enabled;
+        applyEditable();
     }
 
-    private void addRow() {
-        if (!table.isEnabled()) {
-            return;
-        }
-        stopEditing();
-        model.addRow(new Object[]{true, 0, AuthRuleType.STATUS_CODE, "",
-                success ? StepConditionOperator.EQUALS : StepConditionOperator.IN, success ? "200" : "401,403",
-                false, false, AuthRuleScope.ANY, "", null});
-        int row = table.convertRowIndexToView(model.getRowCount() - 1);
-        table.setRowSelectionInterval(row, row);
-    }
-
-    private void removeSelectedRow() {
-        int row = table.getSelectedRow();
-        if (row >= 0 && table.isEnabled()) {
-            stopEditing();
-            model.removeRow(table.convertRowIndexToModel(row));
-        }
-    }
-
-    /** Removes every row like a single remove does; change listeners fire once. */
+    /** Removes every row; change listeners fire once. */
     void clearAllRows() {
-        if (!table.isEnabled()) return;
-        stopEditing();
-        model.setRowCount(0);
+        if (!editable) return;
+        groups.setRows(List.of());
+        List.copyOf(listeners).forEach(Runnable::run);
     }
 
-    private record Original(Object rule, Object[] cells) { }
-
-    /** The stored rule when no cell of the row changed since {@link #setRules}, else null. */
-    private Object unchanged(int row) {
-        if (!(model.getValueAt(row, ORIGINAL) instanceof Original original)) return null;
-        for (int column = 0; column < original.cells().length; column++) {
-            Object now = AccessTables.liveValue(table, row, column);
-            if (!java.util.Objects.equals(String.valueOf(now).strip(), String.valueOf(original.cells()[column]).strip())) return null;
-        }
-        return original.rule();
+    private void applyEditable() {
+        setTree(groups, editable);
     }
 
-    private StepConditionOperator defaultOperator(AuthRuleType type) {
-        return switch (type) {
-            case STATUS_CODE -> success ? StepConditionOperator.EQUALS : StepConditionOperator.IN;
-            case BODY, FULL_RESPONSE -> StepConditionOperator.CONTAINS;
-            case BODY_LENGTH -> StepConditionOperator.NUMERIC_GT;
-            default -> StepConditionOperator.EXISTS;
-        };
-    }
-
-    private String defaultValue(AuthRuleType type) {
-        return switch (type) {
-            case STATUS_CODE -> success ? "200" : "401,403";
-            case BODY_LENGTH -> "0";
-            default -> "";
-        };
-    }
-
-    private boolean blank(int row) {
-        return selector(row).isBlank() && stringAt(row, VALUE).isBlank();
-    }
-
-    private boolean textual(int row) {
-        StepConditionOperator op = operator(row);
-        return op.needsValue() && !op.isNumeric();
-    }
-
-    private String selector(int row) {
-        return AuthRuleMatcher.usesSelector(ruleType(row)) ? stringAt(row, SELECTOR) : "";
-    }
-
-    private AuthRuleOptions options(int row) {
-        AuthRuleScope scope = enumAt(row, APPLIES_TO, AuthRuleScope.class, AuthRuleScope.ANY);
-        return new AuthRuleOptions(operator(row), groupOf(row), booleanAt(row, NOT), textual(row) && booleanAt(row, IGNORE_CASE),
-                success ? AuthRuleScope.ANY : scope);
-    }
-
-    /** A readable name used in run reasons, e.g. {@code header[WWW-Authenticate] contains "expired"}. */
-    private String name(int row) {
-        AuthRuleType type = ruleType(row);
-        String subject = switch (type) {
-            case STATUS_CODE -> "status";
-            case HEADER -> "header[" + selector(row) + "]";
-            case BODY -> "body";
-            case JSON_PATH -> "json[" + selector(row) + "]";
-            case FULL_RESPONSE -> "response";
-            case BODY_LENGTH -> "body.length";
-            case VARIABLE -> "var[" + selector(row) + "]";
-            default -> type.name().toLowerCase(java.util.Locale.ROOT);
-        };
-        StepConditionOperator op = operator(row);
-        String value = stringAt(row, VALUE);
-        String text = subject + " " + switch (op) {
-            case EXISTS -> "exists";
-            case NOT_EXISTS -> "missing";
-            case EQUALS -> "= " + value;
-            case NOT_EQUALS -> "!= " + value;
-            case CONTAINS -> "contains \"" + value + "\"";
-            case NOT_CONTAINS -> "not contains \"" + value + "\"";
-            case MATCHES_REGEX -> "~ /" + value + "/";
-            case IN -> "in [" + value + "]";
-            case NUMERIC_GT -> "> " + value;
-            case NUMERIC_GTE -> ">= " + value;
-            case NUMERIC_LT -> "< " + value;
-            case NUMERIC_LTE -> "<= " + value;
-        };
-        return booleanAt(row, NOT) ? "NOT (" + text + ")" : text;
-    }
-
-    private int groupOf(int row) {
-        Object value = AccessTables.liveValue(table, row, GROUP);
-        if (value instanceof Integer i) return Math.max(0, Math.min(AuthRuleOptions.MAX_GROUP, i));
-        try {
-            return Math.max(0, Math.min(AuthRuleOptions.MAX_GROUP, Integer.parseInt(String.valueOf(value).strip())));
-        } catch (NumberFormatException ignored) {
-            return 0;
+    private static void setTree(Container root, boolean enabled) {
+        for (Component child : root.getComponents()) {
+            if (child instanceof RowEditor editor) {
+                editor.setEditable(enabled);
+                continue;
+            }
+            child.setEnabled(enabled);
+            if (child instanceof Container container) setTree(container, enabled);
         }
     }
 
-    private AuthRuleType ruleType(int row) {
-        return enumAt(row, TYPE, AuthRuleType.class, AuthRuleType.CUSTOM);
+    private static List<ConditionGroups.Preset<Row>> presets(boolean success) {
+        if (success) {
+            return List.of(
+                    new ConditionGroups.Preset<>("Status 200", () -> List.of(AuthOutcomeRows.preset(true,
+                            AuthRuleType.STATUS_CODE, "", StepConditionOperator.EQUALS, "200"))),
+                    new ConditionGroups.Preset<>("Any 2xx status", () -> List.of(AuthOutcomeRows.preset(true,
+                            AuthRuleType.STATUS_CODE, "", StepConditionOperator.MATCHES_REGEX, "^2\\d\\d$"))));
+        }
+        return List.of(
+                new ConditionGroups.Preset<>("Status 401 or 403", () -> List.of(AuthOutcomeRows.preset(false,
+                        AuthRuleType.STATUS_CODE, "", StepConditionOperator.IN, "401,403"))),
+                new ConditionGroups.Preset<>("WWW-Authenticate header present", () -> List.of(AuthOutcomeRows.preset(false,
+                        AuthRuleType.HEADER, "WWW-Authenticate", StepConditionOperator.EXISTS, ""))),
+                new ConditionGroups.Preset<>("Redirect to a login page", () -> List.of(
+                        AuthOutcomeRows.preset(false, AuthRuleType.STATUS_CODE, "", StepConditionOperator.IN, "301,302,303,307"),
+                        AuthOutcomeRows.preset(false, AuthRuleType.HEADER, "Location", StepConditionOperator.CONTAINS, "login"))));
     }
 
-    private StepConditionOperator operator(int row) {
-        return enumAt(row, OPERATOR, StepConditionOperator.class, StepConditionOperator.EQUALS);
+    private JComponent rowEditor(Row row, Consumer<Row> edited) {
+        RowEditor editor = new RowEditor(row, edited);
+        editor.setEditable(editable);
+        return editor;
     }
 
-    private String stringAt(int row, int column) {
-        Object value = AccessTables.liveValue(table, row, column);
-        return value == null ? "" : value.toString().strip();
-    }
+    /** One condition: On · Type · Selector · Operator · Value · NOT · Aa · Applies to. */
+    private final class RowEditor extends JPanel {
+        private final Consumer<Row> edited;
+        private Row row;
+        private final JCheckBox on = new JCheckBox();
+        private final JComboBox<AuthRuleType> type = EnumLabels.combo(AuthOutcomeRows.TYPES);
+        private final JTextField selector = new JTextField(14);
+        private final JComboBox<StepConditionOperator> operator = EnumLabels.combo(StepConditionOperator.values());
+        private final JTextField value = new JTextField(14);
+        private final ChipField list = ChipField.free("Type a value, then Enter or comma").splitOnWhitespace(true);
+        private final JToggleButton negate = new JToggleButton("NOT");
+        private final JToggleButton ignoreCase = new JToggleButton("Aa");
+        private final JComboBox<AuthRuleScope> scope = EnumLabels.combo(AuthRuleScope.values());
+        private boolean updating;
+        private boolean canEdit = true;
 
-    private boolean booleanAt(int row, int column) {
-        Object value = AccessTables.liveValue(table, row, column);
-        return value instanceof Boolean bool ? bool : Boolean.parseBoolean(String.valueOf(value));
-    }
+        RowEditor(Row initial, Consumer<Row> edited) {
+            super(new WrapLayout(WrapLayout.LEFT, 4, 1));
+            this.row = initial;
+            this.edited = edited;
+            setOpaque(false);
+            on.setOpaque(false);
+            on.setToolTipText("Enabled");
+            on.getAccessibleContext().setAccessibleName("Enabled");
+            selector.getAccessibleContext().setAccessibleName("Selector");
+            value.getAccessibleContext().setAccessibleName("Value");
+            negate.setToolTipText("NOT: the condition matches when the comparison is false");
+            ignoreCase.setToolTipText("Ignore case (text comparisons)");
+            scope.setToolTipText("ANY = the auth flow's response and target/live responses; AUTH_FLOW or TARGET = only those");
+            negate.setMargin(new java.awt.Insets(1, 4, 1, 4));
+            ignoreCase.setMargin(new java.awt.Insets(1, 4, 1, 4));
+            add(on);
+            add(type);
+            add(selector);
+            add(operator);
+            add(value);
+            add(list);
+            add(negate);
+            add(ignoreCase);
+            if (showScope) add(scope);
+            show(initial.cells());
 
-    private String idAt(int row, String prefix) {
-        String id = stringAt(row, ID);
-        if (id.isBlank()) {
-            // Persist the generated id in the row so repeated reads return stable ids.
-            id = prefix + "-" + UUID.randomUUID();
-            boolean wasLoading = loading;
-            loading = true;
+            on.addActionListener(e -> fire(cells(c -> c)));
+            type.addActionListener(e -> {
+                if (updating) return;
+                Cells next = AuthOutcomeRows.withType(this.row.cells(), (AuthRuleType) type.getSelectedItem(), success);
+                show(next);
+                fire(next);
+            });
+            operator.addActionListener(e -> {
+                if (updating) return;
+                // Keep the value across the text field / IN-list switch (the old editor holds it).
+                String kept = this.row.cells().value();
+                Cells next = cells(c -> new Cells(c.enabled(), c.group(), c.type(), c.selector(), c.operator(), kept,
+                        c.negate(), c.ignoreCase(), c.appliesTo()));
+                show(next);
+                fire(next);
+            });
+            negate.addActionListener(e -> fire(cells(c -> c)));
+            ignoreCase.addActionListener(e -> fire(cells(c -> c)));
+            scope.addActionListener(e -> fire(cells(c -> c)));
+            list.addChangeListener(values -> fire(cells(c -> c)));
+            DocumentListener typing = new DocumentListener() {
+                @Override public void insertUpdate(DocumentEvent e) { fire(cells(c -> c)); }
+                @Override public void removeUpdate(DocumentEvent e) { fire(cells(c -> c)); }
+                @Override public void changedUpdate(DocumentEvent e) { }
+            };
+            selector.getDocument().addDocumentListener(typing);
+            value.getDocument().addDocumentListener(typing);
+        }
+
+        /** The cells currently shown, passed through {@code adjust}. */
+        private Cells cells(java.util.function.UnaryOperator<Cells> adjust) {
+            StepConditionOperator op = (StepConditionOperator) operator.getSelectedItem();
+            String shownValue = op == StepConditionOperator.IN ? String.join(",", list.getValues()) : value.getText();
+            AuthRuleType t = (AuthRuleType) type.getSelectedItem();
+            return adjust.apply(new Cells(on.isSelected(), row.cells().group(), t, selector.getText(), op, shownValue,
+                    negate.isSelected(), ignoreCase.isSelected(), (AuthRuleScope) scope.getSelectedItem()));
+        }
+
+        private void fire(Cells next) {
+            if (updating) return;
+            row = row.withCells(next);
+            edited.accept(row);
+        }
+
+        /** Shows {@code c}: selector only where the type reads one, value only where the operator needs one. */
+        private void show(Cells c) {
+            updating = true;
             try {
-                model.setValueAt(id, row, ID);
+                on.setSelected(c.enabled());
+                type.setSelectedItem(c.type());
+                operator.setSelectedItem(c.operator());
+                if (!selector.getText().equals(c.selector())) selector.setText(c.selector());
+                boolean inList = c.operator() == StepConditionOperator.IN;
+                if (inList) {
+                    list.setValues(Arrays.stream(c.value().split(",")).map(String::strip).filter(s -> !s.isEmpty()).toList());
+                } else if (!value.getText().equals(c.value())) {
+                    value.setText(c.value());
+                }
+                negate.setSelected(c.negate());
+                ignoreCase.setSelected(c.ignoreCase());
+                scope.setSelectedItem(c.appliesTo());
+                boolean usesSelector = AuthRuleMatcher.usesSelector(c.type());
+                selector.setVisible(usesSelector);
+                selector.setToolTipText(switch (c.type()) {
+                    case HEADER -> "Response header name, for example WWW-Authenticate";
+                    case JSON_PATH -> "JSON path in the response body, for example $.data.token or $.errors[?(@.code=='EXPIRED')]";
+                    case VARIABLE -> "Variable the auth flow extracted, for example auth.accessToken (auth. is optional)";
+                    default -> null;
+                });
+                value.setVisible(c.operator().needsValue() && !inList);
+                list.setVisible(inList);
+                value.setToolTipText(switch (c.operator()) {
+                    case MATCHES_REGEX -> "Regular expression (found anywhere), for example ^2\\d\\d$";
+                    case NUMERIC_GT, NUMERIC_GTE, NUMERIC_LT, NUMERIC_LTE -> "Number";
+                    default -> c.type() == AuthRuleType.STATUS_CODE
+                            ? "HTTP status code, for example " + (success ? "200" : "401") : "Text to compare";
+                });
+                setEditable(canEdit);
             } finally {
-                loading = wasLoading;
+                updating = false;
             }
+            revalidate();
+            repaint();
         }
-        return id;
-    }
 
-    private <T extends Enum<T>> T enumAt(int row, int column, Class<T> enumType, T defaultValue) {
-        Object value = AccessTables.liveValue(table, row, column);
-        if (enumType.isInstance(value)) {
-            return enumType.cast(value);
+        void setEditable(boolean enabled) {
+            canEdit = enabled;
+            for (Component c : List.of(on, type, selector, operator, value, list, negate, scope)) c.setEnabled(enabled);
+            StepConditionOperator op = (StepConditionOperator) operator.getSelectedItem();
+            ignoreCase.setEnabled(enabled && op != null && AuthOutcomeRows.textual(op));
         }
-        if (value != null) {
-            try {
-                return Enum.valueOf(enumType, value.toString());
-            } catch (IllegalArgumentException ignored) {
-                return defaultValue;
-            }
+
+        @Override
+        public Dimension getMaximumSize() {
+            return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
         }
-        return defaultValue;
     }
 }

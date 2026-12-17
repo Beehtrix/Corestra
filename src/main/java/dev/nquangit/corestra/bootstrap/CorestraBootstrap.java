@@ -321,6 +321,9 @@ public final class CorestraBootstrap {
         AuthenticationPanel authenticationPanel = new AuthenticationPanel(accessUiController);
         FlowisePanel flowisePanel = new FlowisePanel(controller, api, accessUiController, executionLog);
         SessionHandlerPanel sessionHandlerPanel = new SessionHandlerPanel(sessionManager, flowRepository::loadAll, settingsRepo);
+        sessionHandlerPanel.setAuthProviderOpener(providerId -> dev.nquangit.corestra.ui.access.AuthProviderEditor
+                .open(sessionHandlerPanel, accessUiController, providerId));
+        sessionHandlerPanel.setSchedulerSnapshot(sessionSchedulerService::snapshot);
         // Every new actor gets a disabled Session Handler profile selected by its X-Corestra-User header.
         accessUiController.setAuthProfileCreatedListener(profile -> sessionManager
                 .createLinkedProfile(profile.id(), profile.name())

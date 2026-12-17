@@ -130,23 +130,11 @@ class AccessUiControllerTest {
     }
 
     @Test
-    void authProfileFormUsesBoundedTabbedValueSections() throws Exception {
-        Class<?> formClass = Class.forName(
-                "dev.nquangit.corestra.ui.access.AuthProfilesPanel$AuthProfileFormPanel");
-        Constructor<?> constructor = formClass.getDeclaredConstructor(List.class, AuthProfileFormModel.class);
-        constructor.setAccessible(true);
-        JPanel form = (JPanel) constructor.newInstance(List.of(AuthProviderOption.manual()), null);
-
-        assertEquals(760, form.getPreferredSize().width);
-        assertEquals(460, form.getPreferredSize().height);
-
-        JTabbedPane tabs = findTabbedPane(form);
-        assertEquals(5, tabs.getTabCount());
-        assertEquals("Credentials", tabs.getTitleAt(0));
-        assertEquals("TOTP", tabs.getTitleAt(1));
-        assertEquals("Auth Variables", tabs.getTitleAt(2));
-        assertEquals("Headers", tabs.getTitleAt(3));
-        assertEquals("Cookies", tabs.getTitleAt(4));
+    void authProfileFormUsesDrawerSections() throws Exception {
+        var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(AuthProviderOption.manual()), null);
+        assertEquals(List.of("General", "Credentials", "TOTP", "Auth variables", "Headers", "Cookies"),
+                form.sections().stream().map(dev.nquangit.corestra.ui.component.Drawer.Section::name).toList());
+        assertEquals("New Auth Profile", form.toModel().name());
     }
 
     @Test

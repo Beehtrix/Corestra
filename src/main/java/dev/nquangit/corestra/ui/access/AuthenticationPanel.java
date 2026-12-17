@@ -5,7 +5,6 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.Timer;
-import dev.nquangit.corestra.ui.component.UiTheme;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Font;
@@ -16,7 +15,8 @@ import java.util.Objects;
  * Session Handler, and Access Testing.
  */
 public final class AuthenticationPanel extends JPanel {
-    static final String LOCKED = "Authentication editing is locked while an Access Testing plan is running.";
+    static final String LOCKED = "Authentication editing is locked while an Access Testing plan is running."
+            + " Open editors are read-only until it ends.";
     private final AccessUiController controller;
     private final AuthProvidersPanel providersPanel;
     private final AuthProfilesPanel profilesPanel;
@@ -39,11 +39,12 @@ public final class AuthenticationPanel extends JPanel {
                 "Manage shared actors, roles, credentials, and cached authentication state.");
         tabs.addChangeListener(event -> refreshSelectedTab(tabs));
 
-        statusLabel = new JLabel(LOCKED);
+        statusLabel = new JLabel(LOCKED) { // tone colours resolved at paint time (theme changes)
+            @Override public Color getBackground() { return dev.nquangit.corestra.ui.component.UiPalette.Tone.WARN.background(); }
+            @Override public Color getForeground() { return dev.nquangit.corestra.ui.component.UiPalette.Tone.WARN.foreground(); }
+        };
         statusLabel.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         statusLabel.setOpaque(true);
-        statusLabel.setBackground(UiTheme.pick(new Color(0xFEF3C7), new Color(0x4A3A12)));
-        statusLabel.setForeground(UiTheme.pick(new Color(0x92400E), new Color(0xFCD34D)));
         statusLabel.setFont(statusLabel.getFont().deriveFont(Font.BOLD));
         add(statusLabel, BorderLayout.NORTH);
         add(tabs, BorderLayout.CENTER);

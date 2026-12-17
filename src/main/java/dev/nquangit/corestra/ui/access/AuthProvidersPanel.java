@@ -1,61 +1,65 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.ui.component.EnumLabels;
-import dev.nquangit.corestra.ui.component.AwsSigV4Form;
-import dev.nquangit.corestra.ui.component.MessageDialogs;
-import dev.nquangit.corestra.ui.component.UniqueLabels;
-import dev.nquangit.corestra.ui.component.LiveResendFields;
-import dev.nquangit.corestra.ui.component.WrappedText;
-
-import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
 import dev.nquangit.corestra.access.auth.AuthInjectionMode;
 import dev.nquangit.corestra.access.auth.AuthInjectionRule;
-import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthKeepAliveConfig;
+import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthRuleType;
-import dev.nquangit.corestra.access.auth.AuthSuccessRule;
-import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer;
 import dev.nquangit.corestra.access.auth.analysis.AuthFlowVariableMigrator;
+import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer;
 import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer.AuthInjectionSuggestion;
 import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer.AuthProviderFlowAnalysis;
 import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer.AuthProviderFlowIssue;
 import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer.Severity;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.FlowDefinition;
-import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.session.SessionAction;
+import dev.nquangit.corestra.session.SessionAuthenticationResult;
+import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.BulkDelete;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
+import dev.nquangit.corestra.ui.component.Drawer;
+import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.ui.component.LiveTrafficPanel;
+import dev.nquangit.corestra.ui.component.MenuGroup;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
-import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultCellEditor;
 import javax.swing.DefaultComboBoxModel;
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTabbedPane;
+import javax.swing.JSpinner;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
-import javax.swing.JSpinner;
-import javax.swing.SpinnerNumberModel;
 import javax.swing.ListSelectionModel;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -65,37 +69,47 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
+    private static final int ID_COLUMN = 10;
     private final AccessUiController controller;
     private final DefaultTableModel tableModel;
     private final JTable table;
     private boolean editingEnabled = true;
 
     AuthProvidersPanel(AccessUiController controller) {
-        super(new BorderLayout(8, 8));
+        super(new BorderLayout(0, 4));
         this.controller = controller;
         tableModel = new DefaultTableModel(new Object[]{
-                "Name", "Enabled", "Login Flow", "Refresh Flow", "Validate Flow", "Keep-alive Flow", "Fallback", "Retry", "TTL (s)", "Id"}, 0) {
+                "Name", "Enabled", "Health", "Login Flow", "Refresh Flow", "Validate Flow", "Keep-alive Flow",
+                "Fallback", "Retry", "TTL (s)", "Id"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
+            }
+
+            @Override
+            public Class<?> getColumnClass(int column) {
+                return column == 1 ? Boolean.class : Object.class;
             }
         };
         table = AccessTables.table(tableModel, "Right-click to add an auth provider");
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
         table.setToolTipText("Provider = shared login behavior; per-user credentials live in Auth Profiles.");
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(9));
-        RowActions.on(table)
-                .add("Add provider", whenEditable(() -> showEditor(null)))
-                .edit(whenEditable(() -> selectedProvider().ifPresent(this::showEditor)))
-                .item("Duplicate", whenEditable(() -> selectedProvider().ifPresent(provider -> AccessTables.duplicate(
-                        table, 9, "Auth Provider",
-                        () -> controller.duplicateAuthProvider(provider.id()).id(), this::refresh))))
+        table.getColumnModel().getColumn(2).setCellRenderer(StatusPill.renderer(
+                value -> value instanceof Health health ? health.tone() : UiPalette.Tone.MUTED, String::valueOf));
+        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
+        RowActions actions = RowActions.on(table)
+                .add("Add provider", whenEditable(() -> openEditor(null)))
+                .add("Create from flow…", whenEditable(this::createFromFlow))
+                .edit(whenEditable(() -> selectedProvider().ifPresent(this::openEditor)))
+                .item("Duplicate", whenEditable(() -> selectedProvider().ifPresent(this::duplicate))).group(MenuGroup.CREATE)
                 .remove("Delete", whenEditable(() -> selectedProvider().ifPresent(this::deleteProvider)))
                 .clearAll("auth providers", whenEditable(this::deleteAllProviders))
                 .install();
-
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        add(actions.headerBar("Auth Providers"), BorderLayout.NORTH);
+        add(EmptyHint.wrap(table, "No auth providers yet. A provider holds the shared login, refresh and injection.",
+                EmptyHint.action("+ Add provider", whenEditable(() -> openEditor(null))),
+                EmptyHint.action("Create from flow…", whenEditable(this::createFromFlow))), BorderLayout.CENTER);
         refresh();
     }
 
@@ -104,42 +118,99 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             if (editingEnabled) {
                 action.run();
             } else {
-                dev.nquangit.corestra.ui.component.Toast.show(table, AuthenticationPanel.LOCKED);
+                Toast.show(table, AuthenticationPanel.LOCKED);
             }
         };
     }
 
-    private void showEditor(AuthProvider existing) {
-        if (showEditor(this, controller, existing, existing == null ? null : AuthProviderFormModel.from(existing))) {
+    private void openEditor(AuthProvider existing) {
+        openEditor(table, controller, existing, existing == null ? null : AuthProviderFormModel.from(existing), this::refresh);
+    }
+
+    private void createFromFlow() {
+        List<FlowDefinition> flows = controller.flows();
+        Map<String, String> labels = flowLabels(flows);
+        List<ChooserPopup.Option> options = flows.stream().map(flow -> new ChooserPopup.Option(labels.get(flow.id()),
+                "", false, false, (Runnable) () -> openEditor(table, controller, null,
+                AuthProviderEditor.loginFlowModel(flow), this::refresh))).toList();
+        if (options.isEmpty()) {
+            Toast.info(table, "No Flowise flows yet: record the login as a flow first.");
+            return;
+        }
+        ChooserPopup.show(table, "Create Auth Provider from flow", "The flow becomes the login flow", options);
+    }
+
+    private void duplicate(AuthProvider provider) {
+        try {
+            AuthProvider copy = controller.duplicateAuthProvider(provider.id());
             refresh();
+            AccessTables.selectId(table, ID_COLUMN, copy.id());
+            openEditor(copy);
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Cannot duplicate Auth Provider",
+                    JOptionPane.ERROR_MESSAGE);
         }
     }
 
-    /** Shows the add/edit dialog until saved or cancelled; {@code initial} null = blank form. */
-    static boolean showEditor(Component parent, AccessUiController controller,
-                              AuthProvider existing, AuthProviderFormModel initial) {
-        AuthProviderFormPanel form = new AuthProviderFormPanel(initial,
-                controller.flows(),
+    /**
+     * Opens the Auth Provider drawer ({@code initial} null = blank form). Changes are saved when it closes or on the
+     * save hotkey; a new provider that is closed without changes is not created.
+     */
+    static Drawer.Handle openEditor(Component anchor, AccessUiController controller,
+                                    AuthProvider existing, AuthProviderFormModel initial, Runnable onSaved) {
+        AuthProviderFormPanel form = new AuthProviderFormPanel(initial, controller.flows(),
                 controller.canUpdateFlows() ? controller::updateFlow : null);
-        while (true) {
-            if (!FormDialogs.showForm(parent, form, existing == null ? "Add Auth Provider" : "Edit Auth Provider", "access.authProvider")) {
-                return false;
-            }
+        String[] savedId = {existing == null ? "" : existing.id()};
+        // Baseline = what is stored; for a new provider the form as opened, so closing it untouched creates nothing.
+        AuthProvider[] stored = {existing != null ? existing : snapshot(form, "")};
+        RecordDrawer[] drawer = new RecordDrawer[1];
+        drawer[0] = new RecordDrawer(controller, () -> {
+            AuthProvider now = snapshot(form, savedId[0]);
+            return now == null || !now.equals(stored[0]);
+        }, () -> {
             try {
                 AuthProviderFlowAnalysis analysis = form.analysis();
                 if (analysis.hasErrors()) {
-                    MessageDialogs.showMessageDialog(
-                            parent,
-                            form.blockingErrors(analysis),
-                            "Auth Provider has blocking errors",
-                            JOptionPane.ERROR_MESSAGE);
-                    continue;
+                    form.showContract();
+                    return "the Flow Contract has blocking errors (see Contract)";
                 }
-                controller.saveAuthProvider(existing == null ? "" : existing.id(), form.toModel());
-                return true;
+                AuthProvider saved = controller.saveAuthProvider(savedId[0], form.toModel());
+                savedId[0] = saved.id();
+                stored[0] = saved;
+                form.saved(saved.id(), controller);
+                if (onSaved != null) onSaved.run();
+                return null;
             } catch (IllegalArgumentException | IllegalStateException exception) {
-                MessageDialogs.showMessageDialog(parent, exception.getMessage(), "Invalid Auth Provider", JOptionPane.ERROR_MESSAGE);
+                return exception.getMessage();
             }
+        }, form::setLocked);
+        form.testLogin(controller, savedId, () -> drawer[0].saveIfChanged(form.header()));
+        Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Provider" : existing.name())
+                .header(form.header(), drawer[0].statePill())
+                .sections(form.sections())
+                .footerText(RecordDrawer.footer())
+                .width(0.72, 560, 1200);
+        Drawer.Handle[] handle = new Drawer.Handle[1];
+        if (existing == null) {
+            JButton create = StyledButton.primary("Create");
+            create.setToolTipText("Create this Auth Provider and close");
+            create.addActionListener(event -> {
+                if (savedId[0].isEmpty() && !drawer[0].saveNow(create, true)) return;
+                if (handle[0] != null) handle[0].close();
+            });
+            spec.footerButtons(create);
+        }
+        handle[0] = drawer[0].open(anchor, spec, form.pages(), null);
+        form.setHandle(handle[0]);
+        return handle[0];
+    }
+
+    /** The provider the form describes, or null while it is invalid. */
+    private static AuthProvider snapshot(AuthProviderFormPanel form, String id) {
+        try {
+            return form.toModel().toAuthProvider(id.isEmpty() ? "new" : id);
+        } catch (IllegalArgumentException | IllegalStateException invalid) {
+            return null;
         }
     }
 
@@ -174,7 +245,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             return java.util.Optional.empty();
         }
         int modelRow = table.convertRowIndexToModel(row);
-        String id = (String) tableModel.getValueAt(modelRow, 9);
+        String id = (String) tableModel.getValueAt(modelRow, ID_COLUMN);
         return controller.authProvider(id);
     }
 
@@ -189,21 +260,50 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     }
 
     private void refresh() {
+        String selected = selectedProvider().map(AuthProvider::id).orElse("");
         tableModel.setRowCount(0);
-        Map<String, String> flowLabels = flowLabels(controller.flows());
+        List<FlowDefinition> flows = controller.flows();
+        Map<String, String> flowLabels = flowLabels(flows);
+        AuthProviderFlowAnalyzer analyzer = new AuthProviderFlowAnalyzer();
         for (AuthProvider provider : controller.authProviders()) {
             tableModel.addRow(new Object[]{
                     provider.name(),
                     provider.enabled(),
+                    health(analyzer, provider, flows),
                     flowLabel(flowLabels, provider.loginFlowId()),
                     flowLabel(flowLabels, provider.refreshFlowId()),
                     flowLabel(flowLabels, provider.validateFlowId()),
                     flowLabel(flowLabels, provider.keepAlive().flowId()),
-                    provider.fallbackPolicy(),
-                    provider.targetRetryPolicy(),
+                    EnumLabels.label(provider.fallbackPolicy()),
+                    EnumLabels.label(provider.targetRetryPolicy()),
                     provider.stateTtlSeconds(),
                     provider.id()});
         }
+        if (!selected.isEmpty()) AccessTables.selectId(table, ID_COLUMN, selected);
+    }
+
+    /** Contract status of a stored provider (the analysis is pure: it reads flows, never sends). */
+    record Health(String text, UiPalette.Tone tone) {
+        @Override
+        public String toString() {
+            return text;
+        }
+    }
+
+    static Health health(AuthProviderFlowAnalyzer analyzer, AuthProvider provider, List<FlowDefinition> flows) {
+        try {
+            return health(analyzer.analyze(provider, flows));
+        } catch (IllegalArgumentException invalid) {
+            return new Health("invalid", UiPalette.Tone.BAD);
+        }
+    }
+
+    static Health health(AuthProviderFlowAnalysis analysis) {
+        long errors = analysis.issues().stream().filter(issue -> issue.severity() == Severity.ERROR).count();
+        long warnings = analysis.issues().size() - errors;
+        if (errors > 0) return new Health(errors + (errors == 1 ? " error" : " errors"), UiPalette.Tone.BAD);
+        if (warnings > 0) return new Health(warnings + (warnings == 1 ? " warning" : " warnings"), UiPalette.Tone.WARN);
+        return new Health("contract OK", UiPalette.Tone.OK);
     }
 
     private static String flowLabel(Map<String, String> flowLabels, String flowId) {
@@ -222,19 +322,23 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         return byId;
     }
 
-    private static final class AuthProviderFormPanel extends JPanel {
-        private final JTextField name = new JTextField();
-        private final JTextField description = new JTextField();
+    /** The drawer's content: one page per nav section, plus the header controls. */
+    static final class AuthProviderFormPanel extends JPanel {
+        private final JTextField name = new JTextField(28);
+        private final JTextField description = new JTextField(28);
         private final JCheckBox enabled = new JCheckBox("Enabled", true);
+        private final JCheckBox enabledInGeneral = new JCheckBox("Enabled");
         private final JComboBox<FlowOption> loginFlow = new JComboBox<>();
         private final JComboBox<FlowOption> refreshFlow = new JComboBox<>();
         private final JComboBox<FlowOption> validateFlow = new JComboBox<>();
         private final JComboBox<FlowOption> keepAliveFlow = new JComboBox<>();
+        private final JComboBox<FlowOption> keepAliveFlowAgain;
         private final JComboBox<AuthFallbackPolicy> fallbackPolicy = EnumLabels.combo(AuthFallbackPolicy.values());
         private final JComboBox<AuthRetryPolicy> targetRetryPolicy = EnumLabels.combo(AuthRetryPolicy.values());
         private final JSpinner stateTtlSeconds = new JSpinner(new SpinnerNumberModel(
                 AuthProvider.DEFAULT_STATE_TTL_SECONDS, 0L, AuthProvider.MAX_STATE_TTL_SECONDS, 30L));
-        private final JTextArea contractSummary = new JTextArea(5, 60);
+        private final JTextArea contractSummary = new JTextArea(8, 60);
+        private final StatusPill contractPill = new StatusPill("contract OK", UiPalette.Tone.OK);
         private final List<FlowDefinition> flows;
         private final Consumer<FlowDefinition> flowUpdater;
         private final AuthProviderFlowAnalyzer analyzer = new AuthProviderFlowAnalyzer();
@@ -245,7 +349,17 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private final AuthOutcomeRulesTable keepAliveSuccessRules;
         private final AuthOutcomeRulesTable keepAliveExpiredRules;
         private final LiveExtractRulesTable liveExtractRules;
-        private final LiveResendFields liveResend = new LiveResendFields(this::refreshAnalysis);
+        private final LiveTrafficPanel liveTraffic = new LiveTrafficPanel(this::refreshAnalysis);
+        private final JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        private final JComboBox<ProfileOption> testProfile = new JComboBox<>();
+        private final JButton testLogin = StyledButton.success("▶ Test login as…");
+        private final JButton more = StyledButton.icon("⋯", "More");
+        private final JButton normalize = StyledButton.neutral("Fix auth.* extractor names");
+        private final List<JComponent> pages = new ArrayList<>();
+        private List<Drawer.Section> sections = List.of();
+        private Drawer.Handle handle;
+        private AuthRetryPolicy lastRetryOn;
+        private boolean locked;
 
         AuthProviderFormPanel(AuthProviderFormModel model, List<FlowDefinition> flows) {
             this(model, flows, null);
@@ -255,7 +369,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 AuthProviderFormModel model,
                 List<FlowDefinition> flows,
                 Consumer<FlowDefinition> flowUpdater) {
-            super(new BorderLayout(8, 8));
+            super(new BorderLayout());
             this.flows = new ArrayList<>(flows == null ? List.of() : flows);
             this.flowUpdater = flowUpdater;
             AuthProviderFormModel initial = model == null
@@ -275,6 +389,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     : model;
             populateFlowChoices(this.flows, initial.loginFlowId(), initial.refreshFlowId(), initial.validateFlowId());
             addFlowChoices(keepAliveFlow, this.flows, initial.keepAlive().flowId());
+            keepAliveFlowAgain = new JComboBox<>(keepAliveFlow.getModel());
+            enabledInGeneral.setModel(enabled.getModel());
             name.setText(initial.name());
             description.setText(initial.description());
             enabled.setSelected(initial.enabled());
@@ -285,17 +401,21 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             fallbackPolicy.setSelectedItem(initial.fallbackPolicy());
             targetRetryPolicy.setSelectedItem(initial.targetRetryPolicy());
             stateTtlSeconds.setValue(initial.stateTtlSeconds());
+            lastRetryOn = initial.targetRetryPolicy() != AuthRetryPolicy.NO_RETRY ? initial.targetRetryPolicy() : null;
             injectionRules = new InjectionRulesTablePanel(initial.injectionRules());
             successRules = new AuthOutcomeRulesTable("Success Rules", initial.successRules(), true);
-            failureRules = new AuthOutcomeRulesTable("Failure Rules", initial.failureRules(), false, true);
-            keepAliveSuccessRules = new AuthOutcomeRulesTable("Keep-alive Success", initial.keepAlive().successRules(), true);
-            keepAliveExpiredRules = new AuthOutcomeRulesTable("Session Expired", initial.keepAlive().expiredRules(), false);
+            failureRules = new AuthOutcomeRulesTable("Failure Rules", initial.failureRules(), false, true)
+                    .caption("Session lost when any card matches · all conditions in a card must match");
+            keepAliveSuccessRules = new AuthOutcomeRulesTable("Keep-alive Success", initial.keepAlive().successRules(), true)
+                    .caption("Keep-alive succeeded when any card matches");
+            keepAliveExpiredRules = new AuthOutcomeRulesTable("Session Expired", initial.keepAlive().expiredRules(), false)
+                    .caption("Session expired when any card matches (checked first; permits re-authentication)");
             liveExtractRules = new LiveExtractRulesTable(initial.liveExtractRules());
-            liveResend.setPolicy(initial.liveResend());
+            liveTraffic.load(initial.targetRetryPolicy() != AuthRetryPolicy.NO_RETRY, initial.liveResend());
+            liveTraffic.setModeNote("Off sets Target retry to No retry, which Access Testing and Race runs also use.");
 
-            add(buildTopSection(), BorderLayout.NORTH);
-            add(buildRuleTabs(), BorderLayout.CENTER);
-            setPreferredSize(new Dimension(880, 580));
+            buildHeader();
+            buildSections();
             installAnalysisListeners();
             refreshAnalysis();
         }
@@ -313,79 +433,236 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     ((Number) stateTtlSeconds.getValue()).longValue(),
                     injectionRules.rules(),
                     successRules.successRules(),
-                    failureRules.failureRules(), keepAliveConfig(), liveExtractRules.rules(), liveResend.policy());
+                    failureRules.failureRules(), keepAliveConfig(), liveExtractRules.rules(), liveTraffic.policy());
         }
 
-        private JPanel buildFields() {
-            JPanel fields = new JPanel(new GridBagLayout());
+        List<Drawer.Section> sections() {
+            return sections;
+        }
+
+        /** The section pages (save hotkey targets). */
+        List<JComponent> pages() {
+            return pages;
+        }
+
+        JComponent header() {
+            return header;
+        }
+
+        void setHandle(Drawer.Handle handle) {
+            this.handle = handle;
+        }
+
+        void showContract() {
+            refreshAnalysis();
+            if (handle != null) handle.select("Contract");
+        }
+
+        /** After a save: later saves update this provider, and Test login lists its users. */
+        void saved(String providerId, AccessUiController controller) {
+            fillTestProfiles(controller, providerId);
+        }
+
+        void setLocked(boolean value) {
+            locked = value;
+            for (JComponent page : pages) setTreeEnabled(page, !value);
+            enabled.setEnabled(!value);
+            liveTraffic.setEditable(!value);
+            for (AuthOutcomeRulesTable rules : List.of(successRules, failureRules, keepAliveSuccessRules, keepAliveExpiredRules)) {
+                rules.setEnabled(!value);
+            }
+            normalize.setEnabled(!value && flowUpdater != null);
+        }
+
+        private static void setTreeEnabled(Component root, boolean value) {
+            if (root instanceof AuthOutcomeRulesTable || root instanceof LiveTrafficPanel) return; // their own state
+            root.setEnabled(value);
+            if (root instanceof java.awt.Container container) {
+                for (Component child : container.getComponents()) setTreeEnabled(child, value);
+            }
+        }
+
+        /** Wires "▶ Test login as…": saves first, then runs the login flow for the chosen Auth Profile off the EDT. */
+        void testLogin(AccessUiController controller, String[] savedId, java.util.function.BooleanSupplier save) {
+            fillTestProfiles(controller, savedId[0]);
+            testLogin.addActionListener(event -> {
+                if (!(testProfile.getSelectedItem() instanceof ProfileOption option)) return;
+                AccessUiController.SessionActions actions = controller.sessionActions().orElse(null);
+                if (actions == null) {
+                    Toast.warn(testLogin, "Auth actions are not available yet");
+                    return;
+                }
+                if (!save.getAsBoolean()) return;
+                testLogin.setEnabled(false);
+                CorestraLog.info(CorestraLog.Area.AUTH, "Auth Provider", "Test login as " + option.label() + " started", null);
+                new SwingWorker<SessionAuthenticationResult, Void>() {
+                    @Override
+                    protected SessionAuthenticationResult doInBackground() {
+                        return actions.run(option.id(), SessionAction.LOGIN);
+                    }
+
+                    @Override
+                    protected void done() {
+                        testLogin.setEnabled(!locked);
+                        String text;
+                        boolean ok = false;
+                        try {
+                            SessionAuthenticationResult result = get();
+                            ok = result.outcome() == SessionAuthenticationResult.Outcome.SUCCEEDED;
+                            text = "Test login as " + option.label() + ": "
+                                    + dev.nquangit.corestra.ui.session.SessionActionMenu.describe(SessionAction.LOGIN, result);
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                            text = "Test login as " + option.label() + " was interrupted";
+                        } catch (java.util.concurrent.ExecutionException exception) {
+                            Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                            text = "Test login as " + option.label() + " failed: " + cause.getMessage();
+                        }
+                        CorestraLog.report(ok ? CorestraLog.Level.INFO : CorestraLog.Level.WARN, CorestraLog.Area.AUTH,
+                                "Auth Provider", text, null);
+                        if (ok) Toast.success(testLogin, ChooserPopup.clip(text, 140));
+                        else Toast.error(testLogin, ChooserPopup.clip(text, 140) + " (details in Log)");
+                    }
+                }.execute();
+            });
+        }
+
+        private void fillTestProfiles(AccessUiController controller, String providerId) {
+            Object previous = testProfile.getSelectedItem();
+            testProfile.removeAllItems();
+            List<AuthProfile> users = providerId == null || providerId.isBlank() ? List.of()
+                    : controller.authProfiles().stream().filter(p -> providerId.equals(p.providerId())).toList();
+            List<String> labels = UniqueLabels.of(users.stream().map(AuthProfile::name).toList());
+            for (int i = 0; i < users.size(); i++) testProfile.addItem(new ProfileOption(users.get(i).id(), labels.get(i)));
+            if (previous != null) testProfile.setSelectedItem(previous);
+            boolean any = testProfile.getItemCount() > 0;
+            testLogin.setEnabled(any && !locked);
+            testProfile.setEnabled(any);
+            String tip = any ? "Save, then run only the login flow for this Auth Profile; the result goes to a toast and the Log"
+                    : "No Auth Profile uses this provider yet (Auth Profiles tab → Provider)";
+            testLogin.setToolTipText(tip);
+            testProfile.setToolTipText(tip);
+        }
+
+        private void buildHeader() {
+            header.setOpaque(false);
+            enabled.setOpaque(false);
+            enabled.setToolTipText("Disabled providers are not used for logins");
+            testProfile.setPrototypeDisplayValue(new ProfileOption("", "Auth Profile name"));
+            more.addActionListener(event -> {
+                List<MenuGroup.Entry> items = new ArrayList<>();
+                JMenuItem refresh = new JMenuItem("Refresh analysis");
+                refresh.addActionListener(e -> refreshAnalysis());
+                items.add(new MenuGroup.Entry(MenuGroup.EDIT, refresh));
+                JMenuItem discard = new JMenuItem("Discard changes and close");
+                discard.addActionListener(e -> {
+                    if (handle != null) handle.dispose();
+                });
+                items.add(new MenuGroup.Entry(MenuGroup.DELETE, discard));
+                MenuGroup.popup(items).show(more, 0, more.getHeight());
+            });
+            header.add(enabled);
+            header.add(contractPill);
+            header.add(testLogin);
+            header.add(testProfile);
+            header.add(more);
+        }
+
+        private void buildSections() {
             keepAliveFlow.setToolTipText("Scheduler maintains existing sessions with this flow; None keeps the previous auth behavior.");
-            targetRetryPolicy.setToolTipText("When a target response matches a Failure Rule: refresh/login, then send it once more. "
+            keepAliveFlowAgain.setToolTipText(keepAliveFlow.getToolTipText());
+            targetRetryPolicy.setToolTipText("When a target response matches a Failure rule: refresh/login, then send it once more. "
                     + "Applies to Access Testing, Race runs and live traffic of Session Handler profiles linked to this provider. "
-                    + "NO_RETRY leaves the response untouched.");
+                    + "No retry leaves the response untouched.");
             stateTtlSeconds.setToolTipText("Reuse period when login/refresh does not extract expiresAt, expiresIn or expires_in "
                     + "(an extracted expiry wins). 0 authenticates every target.");
             loginFlow.setToolTipText("Flows come from Flowise.");
-            addRow(fields, 0, "Name", name, "", enabled);
-            addRow(fields, 1, "Description", description, null, null);
-            addRow(fields, 2, "Login flow", loginFlow, "Refresh flow", refreshFlow);
-            addRow(fields, 3, "Validate flow", validateFlow, "Keep-alive flow", keepAliveFlow);
-            addRow(fields, 4, "Fallback", fallbackPolicy, "Target retry", targetRetryPolicy);
-            addRow(fields, 5, "State TTL (s)", stateTtlSeconds, null, null);
-            addRow(fields, 6, "Live resend", liveResend, null, null);
-            addRow(fields, 7, "", new WrappedText(LiveResendFields.HINT, 700), null, null);
-            return fields;
+            fallbackPolicy.setToolTipText("Which flows run, in order, when the state is missing or stale.");
+            stateTtlSeconds.setPreferredSize(new java.awt.Dimension(110, stateTtlSeconds.getPreferredSize().height));
+
+            JComponent general = page(Section.stack(Section.of("General", null,
+                    RecordDrawer.form("Name", name, "", enabledInGeneral, "Description", description))), null);
+            JComponent flowsPage = page(Section.stack(Section.of("Flows", "Flows come from Flowise. Only the login flow is required.",
+                            RecordDrawer.form("Login flow", loginFlow, "Refresh flow", refreshFlow,
+                                    "Validate flow", validateFlow, "Keep-alive flow", keepAliveFlow,
+                                    "Fallback", fallbackPolicy)),
+                    Section.of("State TTL", "Used when login/refresh extracts no expiry (an extracted expiry wins).",
+                            RecordDrawer.form("Reuse state for", withUnit(stateTtlSeconds, "seconds (0 = authenticate every target)"))),
+                    Section.of("Keep-alive", "Its success / expired rules are under Outcome → Keep-alive.", null)), null);
+            JComponent injection = page(new WrappedText("Applied to every request sent as a user of this provider. "
+                    + "Generate from flow adds the rules the Flow Contract suggests."), injectionRules);
+            JComponent success = page(new WrappedText("A login/refresh/validate response counts as success when any card matches."),
+                    successRules);
+            JComponent failure = page(Section.stack(Section.of("Target retry", null,
+                            RecordDrawer.form("When a failure rule matches", targetRetryPolicy)),
+                    Section.header("Failure rules", "A target or live response means \"session lost\" when any card matches.")),
+                    failureRules);
+            javax.swing.JSplitPane keepAliveSplit = new javax.swing.JSplitPane(javax.swing.JSplitPane.VERTICAL_SPLIT,
+                    titled("Keep-alive succeeded", keepAliveSuccessRules),
+                    titled("Session expired", keepAliveExpiredRules));
+            keepAliveSplit.setResizeWeight(0.5);
+            keepAliveSplit.setBorder(BorderFactory.createEmptyBorder());
+            JComponent keepAlive = page(Section.stack(Section.of("Keep-alive flow",
+                    "Separate from login/refresh. Timeouts and unknown responses keep the state and retry with backoff"
+                            + " (30 s to 5 min).", RecordDrawer.form("Keep-alive flow", keepAliveFlowAgain))), keepAliveSplit);
+            JScrollPane liveScroll = new JScrollPane(liveTraffic);
+            liveScroll.setBorder(BorderFactory.createEmptyBorder());
+            liveScroll.getVerticalScrollBar().setUnitIncrement(16);
+            JComponent relogin = page(null, liveScroll);
+            JComponent liveExtract = page(null, liveExtractRules);
+            JComponent contract = page(null, buildContract());
+
+            sections = List.of(
+                    new Drawer.Section("Setup", "General", null, general),
+                    new Drawer.Section("Setup", "Flows", () -> count(List.of(loginFlow, refreshFlow, validateFlow, keepAliveFlow).stream()
+                            .filter(c -> !selectedFlowId(c).isEmpty()).count()), flowsPage),
+                    new Drawer.Section("Setup", "Injection", () -> count(injectionRules.rules().size()), injection),
+                    new Drawer.Section("Outcome", "Success rules", () -> count(successRules.ruleCount()), success),
+                    new Drawer.Section("Outcome", "Failure & retry", () -> count(failureRules.ruleCount()), failure),
+                    new Drawer.Section("Outcome", "Keep-alive", () -> selectedFlowId(keepAliveFlow).isEmpty() ? null
+                            : count(keepAliveSuccessRules.ruleCount() + keepAliveExpiredRules.ruleCount()), keepAlive),
+                    new Drawer.Section("Live traffic", "Re-login & resend", () -> switch (liveTraffic.mode()) {
+                        case OFF -> "off";
+                        case RELOGIN -> "re-login";
+                        case RESEND -> "on";
+                    }, relogin),
+                    new Drawer.Section("Live traffic", "Live extract", () -> count(liveExtractRules.rules().size()), liveExtract),
+                    new Drawer.Section("Check", "Contract", () -> contractPill.getText().equals("contract OK") ? "OK"
+                            : contractPill.getText(), contract));
+            pages.clear();
+            sections.forEach(section -> pages.add((JComponent) section.component()));
         }
 
-        private static void addRow(JPanel panel, int y, String firstLabel, JComponent first,
-                                   String secondLabel, JComponent second) {
-            GridBagConstraints c = new GridBagConstraints();
-            c.gridy = y;
-            c.insets = new Insets(2, 4, 2, 4);
-            c.anchor = GridBagConstraints.WEST;
-            c.fill = GridBagConstraints.HORIZONTAL;
-            c.gridx = 0;
-            panel.add(label(firstLabel, first), c);
-            c.gridx = 1;
-            c.weightx = 1;
-            c.gridwidth = second == null ? 3 : 1;
-            if (first instanceof JSpinner) {
-                c.fill = GridBagConstraints.NONE;
-                first.setPreferredSize(new Dimension(110, first.getPreferredSize().height));
-            }
-            panel.add(first, c);
-            if (second != null) {
-                c.fill = GridBagConstraints.HORIZONTAL;
-                c.gridwidth = 1;
-                c.gridx = 2;
-                c.weightx = 0;
-                panel.add(label(secondLabel, second), c);
-                c.gridx = 3;
-                c.weightx = 1;
-                panel.add(second, c);
-            }
+        private static String count(long n) {
+            return n == 0 ? null : String.valueOf(n);
         }
 
-        private static JLabel label(String text, JComponent field) {
-            JLabel label = new JLabel(text == null ? "" : text);
-            label.setToolTipText(field.getToolTipText());
-            return label;
+        private static JComponent page(JComponent top, JComponent center) {
+            return RecordDrawer.page(top, center);
         }
 
-        private JPanel buildTopSection() {
-            JPanel panel = new JPanel(new BorderLayout(6, 6));
-            panel.add(buildFields(), BorderLayout.NORTH);
+        private static JComponent titled(String title, JComponent content) {
+            JPanel panel = new JPanel(new BorderLayout(0, 4));
+            panel.add(Section.header(title, null), BorderLayout.NORTH);
+            panel.add(content, BorderLayout.CENTER);
+            return panel;
+        }
 
-            JPanel contract = new JPanel(new BorderLayout(6, 4));
-            contract.setBorder(BorderFactory.createTitledBorder("Flow Contract"));
+        private static JComponent withUnit(JComponent field, String unit) {
+            JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            row.setOpaque(false);
+            row.add(field);
+            row.add(new JLabel(unit));
+            return row;
+        }
+
+        private JComponent buildContract() {
             contractSummary.setEditable(false);
             contractSummary.setLineWrap(true);
             contractSummary.setWrapStyleWord(true);
-            contractSummary.setBackground(javax.swing.UIManager.getColor("TextArea.background"));
             contractSummary.setToolTipText("Extractor key accessToken becomes the provider template {{auth.accessToken}}.");
-            contract.add(new JScrollPane(contractSummary), BorderLayout.CENTER);
-            javax.swing.JButton analyze = StyledButton.neutral("Refresh analysis");
+            JButton analyze = StyledButton.neutral("Refresh analysis");
             analyze.addActionListener(event -> refreshAnalysis());
-            javax.swing.JButton normalize = StyledButton.neutral("Fix auth.* extractor names");
             normalize.setEnabled(flowUpdater != null);
             normalize.setToolTipText(flowUpdater == null
                     ? "Flow editing is unavailable in this UI context."
@@ -394,9 +671,12 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             controls.add(analyze);
             controls.add(normalize);
+            JPanel contract = new JPanel(new BorderLayout(0, 6));
+            contract.add(Section.header("Flow Contract", "What the selected flows need and produce. Errors block saving."),
+                    BorderLayout.NORTH);
+            contract.add(new JScrollPane(contractSummary), BorderLayout.CENTER);
             contract.add(controls, BorderLayout.SOUTH);
-            panel.add(contract, BorderLayout.CENTER);
-            return panel;
+            return contract;
         }
 
         private void normalizeSelectedFlows() {
@@ -439,7 +719,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             if (!warnings.isEmpty()) {
                 message += "\n\n" + String.join("\n", warnings);
             }
-            MessageDialogs.showMessageDialog(this, message, "Auth flow normalization",
+            MessageDialogs.showMessageDialog(contractSummary, message, "Auth flow normalization",
                     warnings.isEmpty() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
         }
 
@@ -458,9 +738,33 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             validateFlow.addActionListener(event -> refreshAnalysis());
             keepAliveFlow.addActionListener(event -> refreshAnalysis());
             fallbackPolicy.addActionListener(event -> refreshAnalysis());
-            targetRetryPolicy.addActionListener(event -> refreshAnalysis());
+            targetRetryPolicy.addActionListener(event -> {
+                AuthRetryPolicy policy = selectedRetryPolicy();
+                if (policy != AuthRetryPolicy.NO_RETRY) lastRetryOn = policy;
+                liveTraffic.setReloginOn(policy != AuthRetryPolicy.NO_RETRY);
+                refreshAnalysis();
+            });
+            liveTraffic.addModeListener(mode -> {
+                boolean on = mode != LiveTrafficPanel.Mode.OFF;
+                if (on == (selectedRetryPolicy() != AuthRetryPolicy.NO_RETRY)) return;
+                targetRetryPolicy.setSelectedItem(on ? retryWhenTurnedOn() : AuthRetryPolicy.NO_RETRY);
+            });
             stateTtlSeconds.addChangeListener(event -> refreshAnalysis());
             injectionRules.setChangeListener(this::refreshAnalysis);
+            for (AuthOutcomeRulesTable rules : List.of(successRules, failureRules, keepAliveSuccessRules, keepAliveExpiredRules)) {
+                rules.addChangeListener(this::refreshBadges);
+            }
+            liveExtractRules.addChangeListener(this::refreshBadges);
+        }
+
+        private AuthRetryPolicy retryWhenTurnedOn() {
+            if (lastRetryOn != null) return lastRetryOn;
+            return selectedFlowId(refreshFlow).isEmpty() ? AuthRetryPolicy.LOGIN_AND_RETRY_ONCE
+                    : AuthRetryPolicy.REFRESH_THEN_LOGIN_AND_RETRY_ONCE;
+        }
+
+        private void refreshBadges() {
+            if (handle != null) handle.refresh();
         }
 
         private void refreshAnalysis() {
@@ -470,6 +774,10 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             } catch (IllegalArgumentException exception) {
                 contractSummary.setForeground(errorColor());
                 contractSummary.setText("ERROR: " + exception.getMessage());
+                contractPill.setText("invalid");
+                contractPill.setTone(UiPalette.Tone.BAD);
+                contractPill.setToolTipText(exception.getMessage());
+                refreshBadges();
                 return;
             }
             injectionRules.setSuggestions(analysis.outputKeys(), analysis.suggestions());
@@ -478,13 +786,20 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     : javax.swing.UIManager.getColor("TextArea.foreground"));
             contractSummary.setText(formatAnalysis(analysis));
             contractSummary.setCaretPosition(0);
+            Health health = health(analysis);
+            contractPill.setText(health.text());
+            contractPill.setTone(health.tone());
+            contractPill.setToolTipText(analysis.issues().isEmpty() ? "The selected flows produce what the rules use"
+                    : analysis.issues().stream().map(AuthProviderFlowIssue::title).distinct()
+                    .collect(java.util.stream.Collectors.joining("; ")));
+            refreshBadges();
         }
 
         private Color errorColor() {
-            return UiTheme.pick(new Color(180, 45, 45), new Color(255, 125, 125));
+            return UiPalette.Tone.BAD.foreground();
         }
 
-        private AuthProviderFlowAnalysis analysis() {
+        AuthProviderFlowAnalysis analysis() {
             return analyzer.analyze(analysisProvider(), flows);
         }
 
@@ -502,7 +817,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     failureRules.failureRules(),
                     selectedFallbackPolicy(),
                     selectedRetryPolicy(),
-                    ((Number) stateTtlSeconds.getValue()).longValue(), keepAliveConfig(), List.of(), liveResend.policy());
+                    ((Number) stateTtlSeconds.getValue()).longValue(), keepAliveConfig(), List.of(), liveTraffic.policy());
         }
 
         private String formatAnalysis(AuthProviderFlowAnalysis analysis) {
@@ -528,13 +843,6 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                         .append(issue.title()).append(" — ").append(issue.detail()).append('\n');
             }
             return text.toString().stripTrailing();
-        }
-
-        private String blockingErrors(AuthProviderFlowAnalysis analysis) {
-            return analysis.issues().stream()
-                    .filter(issue -> issue.severity() == Severity.ERROR)
-                    .map(issue -> "• " + issue.title() + ": " + issue.detail())
-                    .collect(java.util.stream.Collectors.joining("\n"));
         }
 
         private void populateFlowChoices(
@@ -581,26 +889,6 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             return selected instanceof FlowOption option ? option.id() : "";
         }
 
-        private JTabbedPane buildRuleTabs() {
-            JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
-            tabs.addTab("Injection", injectionRules);
-            tabs.addTab("Success", successRules);
-            tabs.addTab("Failure", failureRules);
-            JPanel keepAlivePanel = new JPanel(new BorderLayout(6, 6));
-            javax.swing.JSplitPane split = new javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT,
-                    keepAliveSuccessRules, keepAliveExpiredRules);
-            split.setResizeWeight(0.5);
-            keepAliveSuccessRules.setBorder(BorderFactory.createTitledBorder("Keep-alive Success"));
-            keepAliveExpiredRules.setBorder(BorderFactory.createTitledBorder("Session Expired"));
-            keepAlivePanel.add(split, BorderLayout.CENTER);
-            tabs.addTab("Keep-alive", keepAlivePanel);
-            tabs.addTab("Live extract", liveExtractRules);
-            tabs.setToolTipTextAt(3, "Separate from login/refresh. Any Success rule confirms keep-alive; any Session Expired "
-                    + "rule (checked first) permits re-authentication. Timeouts and unknown responses keep the state "
-                    + "and retry with backoff (30s to 5min).");
-            return tabs;
-        }
-
         private AuthKeepAliveConfig keepAliveConfig() {
             return new AuthKeepAliveConfig(selectedFlowId(keepAliveFlow),
                     keepAliveSuccessRules.successRules(), keepAliveExpiredRules.failureRules());
@@ -614,6 +902,13 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private AuthRetryPolicy selectedRetryPolicy() {
             Object selected = targetRetryPolicy.getSelectedItem();
             return selected instanceof AuthRetryPolicy policy ? policy : AuthRetryPolicy.NO_RETRY;
+        }
+    }
+
+    private record ProfileOption(String id, String label) {
+        @Override
+        public String toString() {
+            return label;
         }
     }
 
@@ -645,8 +940,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private Runnable changeListener = () -> { };
 
         InjectionRulesTablePanel(List<AuthInjectionRule> rules) {
-            super(new BorderLayout(6, 6));
-            setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+            super(new BorderLayout(0, 4));
             model = new DefaultTableModel(new Object[]{"Enabled", "Location", "Target", "Value Template", "Mode", "Id"}, 0) {
                 @Override
                 public boolean isCellEditable(int row, int column) {
@@ -679,12 +973,12 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             table.getColumnModel().getColumn(4)
                     .setCellEditor(new DefaultCellEditor(EnumLabels.combo(AuthInjectionMode.values())));
             table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
-            RowActions.on(table)
+            RowActions actions = RowActions.on(table)
                     .add("Add Bearer header", () -> addPreset(AuthInjectionLocation.HEADER,
                             "Authorization", "Bearer {{auth.accessToken}}"))
                     .add("Add session cookie", () -> addPreset(AuthInjectionLocation.COOKIE, "SESSION", "{{auth.sessionId}}"))
                     .add("Add CSRF header", () -> addPreset(AuthInjectionLocation.HEADER, "X-CSRF-Token", "{{auth.csrfToken}}"))
-                    .add("Generate from flow", this::addSuggestedRules).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
+                    .add("Generate from flow", this::addSuggestedRules).group(MenuGroup.SUGGEST)
                     .add("Add AWS SigV4 signing…", () -> AwsSigV4Form.edit(this, SIGV4_TEMPLATE)
                             .ifPresent(config -> addPreset(AuthInjectionLocation.AWS_SIGV4, "", config)))
                     .item("Edit AWS SigV4 signing…", this::editSigV4)
@@ -692,8 +986,14 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     .clearAll("injection rules", this::clearAllRows)
                     .install();
 
-            add(new JScrollPane(table), BorderLayout.CENTER);
-            add(buttons(), BorderLayout.SOUTH);
+            JButton generate = StyledButton.neutral("Generate from flow");
+            generate.setToolTipText("Add the injection rules suggested by the selected flows' extracted values.");
+            generate.addActionListener(event -> addSuggestedRules());
+            add(actions.headerBar("Injection rules").addTrailing(generate), BorderLayout.NORTH);
+            add(EmptyHint.wrap(table, "No injection rules yet.",
+                    EmptyHint.action("Generate from flow", this::addSuggestedRules),
+                    EmptyHint.action("+ Bearer header", () -> addPreset(AuthInjectionLocation.HEADER,
+                            "Authorization", "Bearer {{auth.accessToken}}"))), BorderLayout.CENTER);
             setRules(rules);
             model.addTableModelListener(event -> changeListener.run());
         }
@@ -704,7 +1004,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             int modelRow = table.convertRowIndexToModel(row);
             if (enumAt(modelRow, 1, AuthInjectionLocation.class, AuthInjectionLocation.HEADER) != AuthInjectionLocation.AWS_SIGV4) {
                 MessageDialogs.showMessageDialog(this, "Select an AWS_SIGV4 row first.", "AWS SigV4",
-                        javax.swing.JOptionPane.INFORMATION_MESSAGE);
+                        JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             AccessTables.commit(table);
@@ -766,19 +1066,11 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             }
         }
 
-        private JPanel buttons() {
-            JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-            javax.swing.JButton generate = StyledButton.primary("Generate from flow");
-            generate.setToolTipText("Add the injection rules suggested by the selected flows' extracted values.");
-            generate.addActionListener(event -> addSuggestedRules());
-            panel.add(generate);
-            panel.add(new JLabel("Right-click the table for presets."));
-            return panel;
-        }
-
         private void addPreset(AuthInjectionLocation location, String target, String template) {
+            if (!table.isEnabled()) return;
             AccessTables.commit(table);
-            model.addRow(new Object[]{true, location, target, template, AuthInjectionMode.OVERRIDE, ""});
+            // A stable id now, so reading the rules twice (dirty check, save) gives the same rule.
+            model.addRow(new Object[]{true, location, target, template, AuthInjectionMode.OVERRIDE, "injection-" + UUID.randomUUID()});
         }
 
         private void addSuggestedRules() {
