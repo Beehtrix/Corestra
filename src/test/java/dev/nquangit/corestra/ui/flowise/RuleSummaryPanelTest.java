@@ -15,7 +15,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RuleSummaryPanelTest {
 
@@ -38,13 +40,44 @@ class RuleSummaryPanelTest {
             controller.setActiveFlow(flow);
             controller.setSelectedStep(step);
         });
-        javax.swing.SwingUtilities.invokeAndWait(() -> { });
-        var field = RuleSummaryPanel.class.getDeclaredField("injectModel");
-        field.setAccessible(true);
-        javax.swing.table.TableModel model = (javax.swing.table.TableModel) field.get(panel);
-        assertEquals(1, model.getRowCount());
-        assertEquals("accessKey=AKIA\nsecretKey=literal-secret\nregion=eu-west-1\nservice=s3",
-                model.getValueAt(0, 3));
+        javax.swing.SwingUtilities.invokeAndWait(() -> panel.selectRows(false, 0, 0));
+        assertTrue(panel.injectDetail.text().contains(
+                "accessKey=AKIA\nsecretKey=literal-secret\nregion=eu-west-1\nservice=s3"), panel.injectDetail.text());
+    }
+
+    @Test
+    void checkBoxToggleSavesTheRuleAndSelectionDrivesTheDetailStrip() throws Exception {
+        FlowWorkspaceController controller = new FlowWorkspaceController(repository());
+        RuleSummaryPanel panel = new RuleSummaryPanel(controller);
+        var first = RuleRowTextTest.extract("Token", dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
+                dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.JSON_PATH, "$.token", "token", java.util.List.of(), null, null);
+        var second = RuleRowTextTest.extract("Sid", dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
+                dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.HEADER, "Set-Cookie", "sid", java.util.List.of(), null, null);
+        var step = new dev.nquangit.corestra.flow.FlowStep("s", "Step", true, "",
+                new dev.nquangit.corestra.flow.StoredRequestTemplate("GET", "https", "h", 443, "/", java.util.List.of(), ""),
+                java.util.List.of(first, second), java.util.List.of(), java.util.List.of(),
+                dev.nquangit.corestra.flow.FlowStep.StepErrorStrategy.FAIL_FLOW);
+        var flow = new dev.nquangit.corestra.flow.FlowDefinition("f", "Flow", "", true, java.util.List.of(step), null, null, null);
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            controller.addFlow(flow);
+            controller.setActiveFlow(flow);
+            controller.setSelectedStep(step);
+        });
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            assertTrue(panel.extractDetail.text().startsWith("Select a rule"), panel.extractDetail.text());
+            panel.selectRows(true, 1, 1);
+            assertTrue(panel.extractDetail.text().contains("Saves to: {{sid}}"), panel.extractDetail.text());
+
+            panel.toggleSelected(true);
+            assertFalse(controller.selectedStep().extractRules().get(1).enabled());
+            assertTrue(controller.selectedStep().extractRules().get(0).enabled());
+            assertTrue(panel.extractDetail.text().contains("Sid (disabled)"), "selection kept after save: " + panel.extractDetail.text());
+
+            panel.toggle(true, new int[]{1});
+            assertTrue(controller.selectedStep().extractRules().get(1).enabled());
+            panel.selectRows(true, 0, 1);
+            assertEquals("2 rules selected.", panel.extractDetail.text());
+        });
     }
 
     private static FlowRepository repository() {
