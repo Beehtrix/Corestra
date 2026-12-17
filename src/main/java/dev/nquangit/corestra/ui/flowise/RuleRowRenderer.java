@@ -64,13 +64,14 @@ final class RuleRowRenderer implements TableCellRenderer {
             subtitle.setText("");
         }
         Font font = table.getFont();
-        title.setFont(font.deriveFont(Font.BOLD));
+        title.setFont(font.deriveFont(enabled ? Font.BOLD : Font.PLAIN)); // disabled rows read as off at a glance
         subtitle.setFont(font.deriveFont(Math.max(9f, font.getSize2D() - 1f)));
         box.setSelected(enabled);
         Color text = selected ? table.getSelectionForeground() : table.getForeground();
         Color muted = selected ? text : UiPalette.muted();
         title.setForeground(enabled ? text : muted);
         subtitle.setForeground(muted);
+        if (!enabled) subtitle.setText("Off · " + subtitle.getText());
         row.setBackground(selected ? table.getSelectionBackground() : table.getBackground());
         return row;
     }

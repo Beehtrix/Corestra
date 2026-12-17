@@ -135,7 +135,7 @@ final class RuleRowText {
 
     private static String regexInput(ExtractRule rule) {
         return EnumLabels.label(rule.regexSource()) + " / group "
-                + (rule.regexGroupIndex() == null ? "legacy" : rule.regexGroupIndex());
+                + (rule.regexGroupIndex() == null ? "auto" : rule.regexGroupIndex());
     }
 
     private static String transforms(List<String> chain) {

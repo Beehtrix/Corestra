@@ -42,4 +42,44 @@ class ManualVariablesViewTest {
         assertTrue(longKey > 140 && longKey <= 450);
         assertEquals(270, ManualVariablesView.keyColumnWidth(metrics, List.of("x".repeat(400)), 600), "capped at 45%");
     }
+
+    @Test void keyColumnIsFittedInARealTableAndAddedRowsKeepIt() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        var model = new javax.swing.table.DefaultTableModel(new Object[]{"Variable", "Value"}, 0);
+        var table = new javax.swing.JTable(model);
+        var frame = new javax.swing.JFrame();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            table.setAutoResizeMode(javax.swing.JTable.AUTO_RESIZE_LAST_COLUMN);
+            var view = new ManualVariablesView(table, model);
+            frame.add(view.withDetail(new javax.swing.JScrollPane(table)));
+            frame.setSize(1000, 300); frame.setVisible(true);
+        });
+        flush();
+        javax.swing.SwingUtilities.invokeAndWait(() -> model.addRow(new Object[]{"", ""}));
+        flush();
+        int blank = table.getColumnModel().getColumn(0).getWidth();
+        javax.swing.SwingUtilities.invokeAndWait(() -> model.setValueAt("credentials.username.for.the.admin.account", 0, 0));
+        flush();
+        int wide = table.getColumnModel().getColumn(0).getWidth();
+        javax.swing.SwingUtilities.invokeAndWait(() -> { // Burp's header leaves the last column marked as resizing
+            table.getTableHeader().setResizingColumn(table.getColumnModel().getColumn(1));
+            model.addRow(new Object[]{"auth.x", "1"});
+        });
+        flush();
+        int stale = table.getColumnModel().getColumn(0).getWidth();
+        javax.swing.SwingUtilities.invokeAndWait(frame::dispose);
+        assertTrue(blank >= 140, "blank row: " + blank);
+        assertTrue(wide > blank, "long key widens: " + wide);
+        assertEquals(wide, stale, "a stale resizing mark does not squeeze the key column");
+    }
+
+    private static String widthsOf(javax.swing.JTable t) {
+        var m = t.getColumnModel();
+        return "table=" + t.getWidth() + " key=" + m.getColumn(0).getWidth() + "/" + m.getColumn(0).getPreferredWidth()
+                + " value=" + m.getColumn(1).getWidth() + "/" + m.getColumn(1).getPreferredWidth();
+    }
+
+    private static void flush() throws Exception {
+        for (int i = 0; i < 5; i++) { Thread.sleep(60); javax.swing.SwingUtilities.invokeAndWait(() -> { }); }
+    }
 }

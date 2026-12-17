@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 final class RuleDetailStrip extends JPanel {
     private static final int MAX_HEIGHT = 150;
     /** Shared by every strip (remembered for the session); {@link #afterToggle} syncs the sibling strip. */
-    private static boolean collapsed;
+    private static boolean collapsed = true; // starts closed: the rule rows need the room at the default pane height
 
     Runnable afterToggle = () -> { };
 

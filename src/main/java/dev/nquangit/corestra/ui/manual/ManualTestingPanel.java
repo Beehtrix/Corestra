@@ -115,7 +115,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final StyledButton rangeButton = StyledButton.neutral("Run all");
     private final StyledButton rangeMenuButton = StyledButton.neutral("▾");
     private boolean stopping;
-    private long lastRunStopClick;
+    private long lastRunStopClick, runEndedAt;
     static final String RANGE_PREF = "corestra.manual.rangeAction";
 
     /** The multi-request runs merged into one split button; the last one picked becomes the button's action. */
@@ -339,7 +339,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (now - lastRunStopClick < 400) return; // a double-click must not start a run and stop it at once
         lastRunStopClick = now;
         if (running) { if (!stopping) cancel(); }
-        else guarded(() -> run(0)).run();
+        // A Stop aimed at a run that ended a moment ago must not start a new one.
+        else if (now - runEndedAt >= 700) guarded(() -> run(0)).run();
     }
 
     /** Label, look, tooltip and enabled state of Run ⇄ Stop, derived only from {@link #running} and {@link #stopping}. */
@@ -361,8 +362,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
 
     private void applyRange() {
+        rangeButton.setPreferredSize(null);
+        int width = 0;
+        for (Range r : Range.values()) { rangeButton.setText(r.label); rangeButton.setIcon(r.icon); width = Math.max(width, rangeButton.getPreferredSize().width); }
         rangeButton.setText(range.label);
         rangeButton.setIcon(range.icon); rangeButton.setDisabledIcon(range.icon);
+        rangeButton.setPreferredSize(new Dimension(width, rangeButton.getPreferredSize().height)); // other buttons never shift
         hintedOnce(rangeButton, range.tip, range.key);
     }
 
@@ -537,7 +542,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         laneEast.add(variablesView.filterField()); laneEast.add(copyVariables);
         lane.add(laneSummary, BorderLayout.CENTER); lane.add(laneEast, BorderLayout.EAST);
         panel.add(lane, BorderLayout.NORTH);
-        panel.add(variablesView.withDetail(EmptyHint.wrap(variableTable, "No runtime variables. Double-click the actor chip to choose an Auth / Data profile, or right-click to add one.")), BorderLayout.CENTER);
+        panel.add(variablesView.withDetail(EmptyHint.wrap(variableTable, "No variables. Double-click the actor chip to pick a profile, or right-click to add.")), BorderLayout.CENTER);
         variables.addTableModelListener(e -> updateSuggestions());
         earlierVariables.setVisible(false);
         panel.add(earlierVariables, BorderLayout.SOUTH); return panel;
@@ -1402,7 +1407,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         laneBar.setEditable(!value); runMode.setEnabled(!value);
         // Requests stay selectable and the response actor switchable during a run (view only); the list itself is locked.
         target.setEnabled(!value); targetButton.setEnabled(!value); variableTable.setEnabled(!value); steps.setLocked(value);
-        if (!value) stopping = false;
+        if (!value) { stopping = false; runEndedAt = System.currentTimeMillis(); }
         applyRunState();
         refreshInjectionGate();
         showProgress();

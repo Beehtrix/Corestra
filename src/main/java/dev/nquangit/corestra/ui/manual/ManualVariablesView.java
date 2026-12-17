@@ -18,8 +18,6 @@ import javax.swing.JTextField;
 import javax.swing.RowFilter;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.event.TableColumnModelEvent;
-import javax.swing.event.TableColumnModelListener;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableColumn;
@@ -127,8 +125,8 @@ final class ManualVariablesView {
     private final JLabel detailTitle = new JLabel(" ");
     private final JTextArea detail = new JTextArea();
     private final Map<String, String> previous = new HashMap<>();
-    private boolean userSizedKey;
-    private boolean fitting;
+    private boolean userSizedKey, headerPressed;
+    private int fittedWidth = -1;
 
     ManualVariablesView(JTable table, DefaultTableModel model) {
         this.table = table;
@@ -145,14 +143,12 @@ final class ManualVariablesView {
         });
         table.getColumnModel().getColumn(0).setCellRenderer(new KeyRenderer());
         table.getColumnModel().getColumn(1).setCellRenderer(new ValueRenderer());
-        table.getColumnModel().addColumnModelListener(new TableColumnModelListener() {
-            @Override public void columnMarginChanged(javax.swing.event.ChangeEvent e) {
-                if (!fitting && table.getTableHeader() != null && table.getTableHeader().getResizingColumn() != null) userSizedKey = true;
+        if (table.getTableHeader() != null) table.getTableHeader().addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mousePressed(java.awt.event.MouseEvent e) { headerPressed = true; }
+            @Override public void mouseReleased(java.awt.event.MouseEvent e) {
+                headerPressed = false;
+                if (fittedWidth >= 0 && table.getColumnModel().getColumn(0).getWidth() != fittedWidth) userSizedKey = true; // the user dragged the key edge
             }
-            @Override public void columnAdded(TableColumnModelEvent e) { }
-            @Override public void columnRemoved(TableColumnModelEvent e) { }
-            @Override public void columnMoved(TableColumnModelEvent e) { }
-            @Override public void columnSelectionChanged(javax.swing.event.ListSelectionEvent e) { }
         });
         model.addTableModelListener(e -> { fitKeyColumn(); showSelected(); });
         table.addComponentListener(new ComponentAdapter() {
@@ -185,6 +181,11 @@ final class ManualVariablesView {
         split.setResizeWeight(0.65);
         split.setBorder(BorderFactory.createEmptyBorder());
         split.setName("manualVariableSplit");
+        split.addComponentListener(new ComponentAdapter() { // place the divider once, when the split first gets a size
+            @Override public void componentResized(ComponentEvent e) {
+                if (split.getWidth() > 0) { split.setDividerLocation(0.62); split.removeComponentListener(this); }
+            }
+        });
         return split;
     }
 
@@ -212,14 +213,17 @@ final class ManualVariablesView {
         java.util.List<String> keys = new java.util.ArrayList<>();
         for (int row = 0; row < model.getRowCount(); row++) keys.add(Objects.toString(model.getValueAt(row, 0), ""));
         int width = keyColumnWidth(table.getFontMetrics(table.getFont()), keys, table.getWidth());
-        TableColumn column = table.getColumnModel().getColumn(0);
+        TableColumn column = table.getColumnModel().getColumn(0), value = table.getColumnModel().getColumn(1);
         if (column.getWidth() == width && column.getPreferredWidth() == width) return;
-        fitting = true;
-        try {
-            column.setPreferredWidth(width);
-            column.setWidth(width);
-            table.doLayout();
-        } finally { fitting = false; }
+        // Burp's header can keep a column marked as "resizing" after layout; JTable then copies the widths it
+        // squeezed into the preferred widths. Outside a real header press that mark is stale, so drop it.
+        if (headerPressed) return;
+        if (table.getTableHeader() != null) table.getTableHeader().setResizingColumn(null);
+        fittedWidth = width;
+        // JTable spreads spare width over every column by preferred width, so both are set
+        column.setPreferredWidth(width);
+        value.setPreferredWidth(Math.max(60, table.getWidth() - width));
+        table.doLayout();
     }
 
     private void showSelected() {
