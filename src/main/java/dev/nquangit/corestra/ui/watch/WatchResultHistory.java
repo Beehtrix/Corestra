@@ -39,8 +39,14 @@ public final class WatchResultHistory {
      *
      * @param receivedAtMillis time it was received
      * @param result           result
+     * @param source           where the watched request came from, e.g. "Repeater" or "Manual · Alice"
      */
-    public record Entry(long receivedAtMillis, WatchResult result) {
+    public record Entry(long receivedAtMillis, WatchResult result, String source) {
+    }
+
+    /** Adds a result from a Repeater request. */
+    public void add(long receivedAtMillis, WatchResult result) {
+        add(receivedAtMillis, result, "Repeater");
     }
 
     /**
@@ -48,9 +54,10 @@ public final class WatchResultHistory {
      *
      * @param receivedAtMillis receive time
      * @param result           result
+     * @param source           where the watched request came from
      */
-    public void add(long receivedAtMillis, WatchResult result) {
-        entries.addFirst(new Entry(receivedAtMillis, result));
+    public void add(long receivedAtMillis, WatchResult result, String source) {
+        entries.addFirst(new Entry(receivedAtMillis, result, source));
         while (entries.size() > capacity) {
             entries.removeLast();
         }

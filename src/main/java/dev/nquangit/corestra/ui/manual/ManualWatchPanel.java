@@ -106,7 +106,8 @@ public final class ManualWatchPanel extends JPanel {
         return (delta.signum() > 0 ? "+" : "") + delta.toPlainString();
     }
 
-    private String laneLabel(String key) {
+    /** Display name of a lane key: its lane name, else "Run N" (EDT). */
+    public String laneLabel(String key) {
         String name = laneNames.apply(key);
         if (name != null && !name.isBlank()) return name;
         return fallbackNames.computeIfAbsent(key, k -> "Run " + (fallbackNames.size() + 1));

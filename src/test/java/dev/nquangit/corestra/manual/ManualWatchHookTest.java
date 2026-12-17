@@ -94,6 +94,17 @@ class ManualWatchHookTest {
         assertTrue(results.getFirst().result().notes().stream().anyMatch(n -> n.contains("has not sent a request")));
     }
 
+    @Test void matchedSendIsRememberedForTestProbe() {
+        var contexts = new WatchProbeContexts();
+        hook.setProbeContexts(contexts);
+        hook.setEnabled(true);
+        send("run-1", transfer("alice-cookie"));
+        var context = contexts.lookup("w1").orElseThrow();
+        assertEquals(Map.of("amount", "500"), context.variables());
+        assertTrue(context.headerLines().contains("Cookie: alice-cookie"), context.headerLines().toString());
+        assertEquals("Manual Testing", context.source());
+    }
+
     @Test void probeErrorsBecomeNotesAndNeverBlockTheRequest() {
         hook.setEnabled(true);
         engine.failCapture = true; engine.failComplete = true;

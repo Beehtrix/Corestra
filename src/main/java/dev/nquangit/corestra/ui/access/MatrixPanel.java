@@ -449,17 +449,35 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         if (!config.dryRun() && !confirmRaceRun(testCase, config)) {
             return;
         }
-        try {
-            RaceRunResult result = controller.runRace(config);
-            refresh();
-            MessageDialogs.showMessageDialog(
-                    this,
-                    new RaceResultPanel(result),
-                    "Race Result",
-                    JOptionPane.INFORMATION_MESSAGE);
-        } catch (RuntimeException exception) {
-            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Race Run Failed", JOptionPane.ERROR_MESSAGE);
-        }
+        setRunningState(true);
+        stopButton.setEnabled(false); // race runs cannot be stopped midway
+        progressLabel.setText(config.dryRun() ? "Rendering race..." : "Running race...");
+        new SwingWorker<RaceRunResult, Void>() {
+            @Override
+            protected RaceRunResult doInBackground() {
+                return controller.runRace(config);
+            }
+
+            @Override
+            protected void done() {
+                setRunningState(false);
+                try {
+                    RaceRunResult result = get();
+                    progressLabel.setText("Race finished");
+                    refresh();
+                    MessageDialogs.showMessageDialog(
+                            MatrixPanel.this,
+                            new RaceResultPanel(result),
+                            "Race Result",
+                            JOptionPane.INFORMATION_MESSAGE);
+                } catch (Exception exception) {
+                    progressLabel.setText("Race failed");
+                    refresh();
+                    MessageDialogs.showMessageDialog(MatrixPanel.this, rootMessage(exception), "Race Run Failed",
+                            JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
     private boolean confirmRaceRun(AccessTestCase testCase, RaceRunConfig config) {

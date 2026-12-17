@@ -18,6 +18,7 @@ import dev.nquangit.corestra.watch.WatchDefinitionValidator;
 import dev.nquangit.corestra.watch.WatchDisplayOptions;
 import dev.nquangit.corestra.watch.WatchExpectation;
 import dev.nquangit.corestra.watch.WatchObservation;
+import dev.nquangit.corestra.watch.WatchProbeContexts;
 import dev.nquangit.corestra.watch.WatchRepository;
 import dev.nquangit.corestra.watch.WatchResult;
 import dev.nquangit.corestra.watch.WatchSnapshot;
@@ -77,7 +78,7 @@ import java.util.function.Predicate;
  */
 public final class WatchPanel extends JPanel implements AutoCloseable {
     private final WatchRepository repository;
-    private final Function<WatchDefinition, WatchSnapshot> probeTester;
+    private final Function<WatchDefinition, WatchProbeContexts.ProbeTest> probeTester;
     private final Runnable repositoryListener = () -> SwingUtilities.invokeLater(this::reloadList);
     private Predicate<String> confirm = message -> MessageDialogs.showConfirmDialog(this, message, "Watch",
             JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
@@ -121,12 +122,12 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private final JSpinner settleMax = spinner(6_000, 0, 300_000, 500);
     private final JSpinner flowWait = spinner(60_000, 1_000, 600_000, 1_000);
     private final JTextArea messages = new JTextArea(3, 40);
-    private SwingWorker<WatchSnapshot, Void> probeWorker;
+    private SwingWorker<WatchProbeContexts.ProbeTest, Void> probeWorker;
 
     // Results
     private final WatchResultHistory history = new WatchResultHistory(WatchResultHistory.DEFAULT_CAPACITY);
     private final ResultsModel resultsModel = new ResultsModel();
-    private final JTable resultsTable = EmptyHint.table(resultsModel, "Results of watched Repeater requests appear here");
+    private final JTable resultsTable = EmptyHint.table(resultsModel, "Results of watched Repeater and Manual Testing requests appear here");
     private final DefaultTableModel detailModel = readOnlyModel("Key", "Before", "After", "Delta", "Verdict", "Explanation");
     private final JTextArea notesArea = new JTextArea(3, 30);
 
@@ -137,7 +138,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
      * @param api         Montoya API for Burp-native editors; null uses a plain text area (tests)
      * @param probeTester sends one probe for "Test probe" (blocking; called off the EDT); null disables the button
      */
-    public WatchPanel(WatchRepository repository, MontoyaApi api, Function<WatchDefinition, WatchSnapshot> probeTester) {
+    public WatchPanel(WatchRepository repository, MontoyaApi api, Function<WatchDefinition, WatchProbeContexts.ProbeTest> probeTester) {
         super(new BorderLayout(4, 4));
         this.repository = Objects.requireNonNull(repository, "repository");
         this.probeTester = probeTester;
@@ -173,11 +174,21 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
      * @param result result from the live handler
      */
     public void showResult(WatchResult result) {
+        showResult(result, "Repeater");
+    }
+
+    /**
+     * Adds a result to "Recent results" with the place its request came from. Safe to call from any thread.
+     *
+     * @param result result
+     * @param source shown in the Source column, e.g. "Manual · Alice"
+     */
+    public void showResult(WatchResult result, String source) {
         Objects.requireNonNull(result, "result");
         long receivedAt = System.currentTimeMillis();
         Runnable add = () -> {
             WatchResultHistory.Entry selected = selectedResult();
-            history.add(receivedAt, result);
+            history.add(receivedAt, result, source);
             resultsModel.fireTableDataChanged();
             int index = selected == null ? 0 : history.entries().indexOf(selected);
             if (index >= 0 && index < resultsModel.getRowCount()) {
@@ -437,8 +448,9 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private JComponent resultsPanel() {
         resultsTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         resultsTable.getColumnModel().getColumn(0).setMaxWidth(80);
-        resultsTable.getColumnModel().getColumn(2).setMaxWidth(100);
-        resultsTable.getColumnModel().getColumn(2).setCellRenderer(new StatusRenderer());
+        resultsTable.getColumnModel().getColumn(1).setPreferredWidth(110);
+        resultsTable.getColumnModel().getColumn(3).setMaxWidth(100);
+        resultsTable.getColumnModel().getColumn(3).setCellRenderer(new StatusRenderer());
         resultsTable.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) showResultDetail();
         });
@@ -710,7 +722,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         showMessage("Sending probe…", false);
         probeWorker = new SwingWorker<>() {
             @Override
-            protected WatchSnapshot doInBackground() {
+            protected WatchProbeContexts.ProbeTest doInBackground() {
                 return probeTester.apply(draft);
             }
 
@@ -719,11 +731,13 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                 testProbeButton.setEnabled(true);
                 if (isCancelled()) return;
                 try {
-                    WatchSnapshot snapshot = get();
+                    WatchProbeContexts.ProbeTest test = get();
+                    WatchSnapshot snapshot = test.snapshot();
                     snapshotModel.setRowCount(0);
                     WatchResultHistory.snapshotRows(snapshot).forEach(snapshotModel::addRow);
                     showMessage("Probe returned HTTP " + snapshot.probeStatusCode() + ": " + snapshot.values().size()
-                            + " value(s), " + snapshot.errors().size() + " error(s).", !snapshot.errors().isEmpty());
+                            + " value(s), " + snapshot.errors().size() + " error(s).\n" + test.note(),
+                            !snapshot.errors().isEmpty());
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException exception) {
@@ -895,12 +909,12 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
 
         @Override
         public int getColumnCount() {
-            return 4;
+            return 5;
         }
 
         @Override
         public String getColumnName(int column) {
-            return List.of("Time", "Watch", "Status", "Summary").get(column);
+            return List.of("Time", "Source", "Watch", "Status", "Summary").get(column);
         }
 
         @Override
@@ -908,8 +922,9 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
             WatchResultHistory.Entry entry = history.entries().get(row);
             return switch (column) {
                 case 0 -> WatchResultHistory.time(entry.receivedAtMillis());
-                case 1 -> entry.result().watchName();
-                case 2 -> entry.result().status();
+                case 1 -> entry.source();
+                case 2 -> entry.result().watchName();
+                case 3 -> entry.result().status();
                 default -> WatchResultHistory.summary(entry.result());
             };
         }
