@@ -292,6 +292,15 @@ public final class StepListPanel extends JPanel {
     // Row builder
     // ─────────────────────────────────────────────────────────────────────────
 
+    /** Adds {@code control} at the right end of the pinned Flow settings row (e.g. the sidebar collapse button). */
+    public void addHeaderControl(JComponent control) {
+        JPanel east = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0));
+        east.setOpaque(false);
+        east.add(settingsBadge);
+        east.add(control);
+        settingsRow.add(east, BorderLayout.EAST);
+    }
+
     private JPanel buildSettingsRow() {
         JPanel row = new JPanel(new BorderLayout(8, 0));
         row.setName("flowSettingsRow");

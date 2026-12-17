@@ -27,7 +27,8 @@ public enum HotkeyAction {
     COPY_RULES("rules.copy", "Copy rules", "Flowise rules", Kind.LOCAL, MenuShortcut.VALUE + "+Alt+C"),
     PASTE_RULES("rules.paste", "Paste rules", "Flowise rules", Kind.LOCAL, MenuShortcut.VALUE + "+V"),
     MOVE_UP("list.moveUp", "Move up", "Lists", Kind.LOCAL, "Alt+Up"),
-    MOVE_DOWN("list.moveDown", "Move down", "Lists", Kind.LOCAL, "Alt+Down");
+    MOVE_DOWN("list.moveDown", "Move down", "Lists", Kind.LOCAL, "Alt+Down"),
+    TOGGLE_DETAILS("workspace.toggleDetails", "Collapse / restore detail tabs", "Flowise & Manual Testing", Kind.LOCAL, "Ctrl+Alt+D");
 
     /** Hotkey registration scope. */
     public enum Kind { BURP, GLOBAL, LOCAL }

@@ -5,6 +5,7 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.ui.component.CollapsibleTabs;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 
@@ -15,7 +16,6 @@ import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JScrollPane;
-import javax.swing.JSplitPane;
 import java.awt.BorderLayout;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -46,7 +46,7 @@ public final class FlowWorkspacePanel extends JPanel {
     // The step editor always keeps at least two thirds of the width, even on a 1280px Burp window.
     static final double MAX_SIDEBAR_RATIO = 1 / 3.0;
     private final JTabbedPane detailTabs;
-    private final JSplitPane rightSplit;
+    private final CollapsibleTabs rightSplit;
     private final StableSidebarSplitPane mainSplit;
     private final FlowEditorLogPanel editorLog;
 
@@ -91,10 +91,9 @@ public final class FlowWorkspacePanel extends JPanel {
         detailTabs = buildDetailTabs(controller, api, reqResp, accessController,
                 Objects.requireNonNull(executionLog, "executionLog"));
 
-        rightSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, reqResp, detailTabs);
+        rightSplit = new CollapsibleTabs(reqResp, detailTabs);
         rightSplit.setName("flowRequestDetailSplit");
         rightSplit.setResizeWeight(1.0);
-        rightSplit.setOneTouchExpandable(true);
         rightSplit.setDividerSize(7);
         rightSplit.setBorder(BorderFactory.createEmptyBorder());
         rightSplit.addComponentListener(new ComponentAdapter() {
@@ -103,7 +102,9 @@ public final class FlowWorkspacePanel extends JPanel {
             @Override
             public void componentResized(ComponentEvent event) {
                 if (!positioned && rightSplit.getHeight() > 0) {
-                    rightSplit.setDividerLocation(defaultDetailDividerLocation(rightSplit.getHeight()));
+                    if (rightSplit.mode() == CollapsibleTabs.Mode.NORMAL) {
+                        rightSplit.setDividerLocation(defaultDetailDividerLocation(rightSplit.getHeight()));
+                    }
                     positioned = true;
                 }
             }
@@ -116,15 +117,26 @@ public final class FlowWorkspacePanel extends JPanel {
                 FlowSettingsPanel.withStepDetail(controller, editorLog, new FlowSettingsPanel(controller, accessController)), SIDEBAR_WIDTH);
         mainSplit.setMaxSidebarRatio(MAX_SIDEBAR_RATIO);
         mainSplit.setName("flowRequestListSplit");
+        stepList.addHeaderControl(mainSplit.collapseButton());
+        rightSplit.bindToggleKey(this);
 
         add(mainSplit, BorderLayout.CENTER);
     }
 
     // Preserve per-flow view preferences without retaining another native editor workspace.
-    record ViewState(int detailTab, int detailDivider, boolean logVisible) { }
+    record ViewState(int detailTab, int detailDivider, boolean logVisible, CollapsibleTabs.Mode detailMode) {
+        ViewState {
+            if (detailMode == null) detailMode = CollapsibleTabs.Mode.NORMAL;
+        }
+
+        ViewState(int detailTab, int detailDivider, boolean logVisible) {
+            this(detailTab, detailDivider, logVisible, CollapsibleTabs.Mode.NORMAL);
+        }
+    }
 
     ViewState viewState() {
-        return new ViewState(detailTabs.getSelectedIndex(), rightSplit.getDividerLocation(), editorLog.isLogVisible());
+        return new ViewState(detailTabs.getSelectedIndex(), rightSplit.normalDividerLocation(), editorLog.isLogVisible(),
+                rightSplit.mode());
     }
 
     void restoreViewState(ViewState state) {
@@ -132,7 +144,9 @@ public final class FlowWorkspacePanel extends JPanel {
         editorLog.showLog(state != null && state.logVisible());
         if (state != null) {
             rightSplit.setDividerLocation(state.detailDivider());
+            rightSplit.setMode(state.detailMode());
         } else {
+            rightSplit.setMode(CollapsibleTabs.Mode.NORMAL);
             if (rightSplit.getHeight() > 0) rightSplit.setDividerLocation(defaultDetailDividerLocation(rightSplit.getHeight()));
         }
     }
