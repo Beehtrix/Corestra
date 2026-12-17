@@ -48,22 +48,23 @@ class TriggerPanelTest {
             var flow = FlowisePerformanceTest.flow("tools");
             controller.addFlow(flow); controller.setActiveFlow(flow); controller.setSelectedStep(flow.steps().getFirst());
             var panel = new TriggerPanel(controller);
-            var extensions = findCheckbox(panel, "Extensions / Extender");
-            assertNotNull(extensions); assertFalse(extensions.isSelected());
+            assertFalse(panel.toolChips.getValues().contains("Extensions"));
+            assertEquals(List.of("Proxy", "Repeater", "Scanner", "Intruder", "Target", "Logger"), panel.toolChips.getValues());
             findCheckbox(panel, "Enable auto-trigger for this step").doClick();
             assertTrue(controller.selectedStep().triggerRule().allowedToolTypes().isEmpty(),
                     "Editing a legacy all-ordinary-tools filter must preserve its scope");
-            extensions.doClick();
+            toolChip(panel, "Extensions").doClick();
             assertTrue(controller.selectedStep().triggerRule().allowedToolTypes().contains("EXTENSIONS"));
             String saved = new FlowSerializer().serialize(controller.flows());
             assertTrue(new FlowSerializer().deserialize(saved).getFirst().steps().getFirst().triggerRule()
                     .matches("EXTENSIONS", "host", "/", List.of(), ""));
-            for (String label : List.of("Proxy", "Repeater", "Scanner", "Intruder", "Target", "Logger", "Extensions / Extender")) {
-                var box = findCheckbox(panel, label); if (box.isSelected()) box.doClick();
+            for (String label : List.of("Proxy", "Repeater", "Scanner", "Intruder", "Target", "Logger", "Extensions")) {
+                var chip = toolChip(panel, label); if (chip.isSelected()) chip.doClick();
             }
             assertEquals(List.of(StepTriggerRule.NO_TOOLS), controller.selectedStep().triggerRule().allowedToolTypes());
             assertFalse(controller.selectedStep().triggerRule().matches("SCANNER", "host", "/", List.of(), ""));
-            assertFalse(extensions.isSelected());
+            assertTrue(panel.toolChips.getValues().isEmpty());
+            assertEquals("Never fires: no source tool is selected.", TriggerPanel.summary(controller.activeFlow(), controller.selectedStep(), ""));
         });
     }
     @Test void reviewDialogsUsePlainWrappedGuidanceFitTheScreenAndKeepCancelAndApplyWorking() throws Exception {
@@ -219,9 +220,8 @@ class TriggerPanelTest {
             controller.addFlow(flow); controller.setActiveFlow(flow); controller.setSelectedStep(flow.steps().getFirst());
             var panel = new TriggerPanel(controller);
             var table = (JTable) find(panel, "triggerCriteria");
-            var hint = (JLabel) find(panel, "triggerCriteriaHint");
             assertEquals(0, table.getRowCount());
-            assertTrue(hint.getText().startsWith("No rules: matches every request"));
+            assertTrue(((dev.nquangit.corestra.ui.component.WrappedText) find(panel, "triggerSummary")).getText().startsWith("Off"));
 
             var step = controller.selectedStep();
             var rule = new StepTriggerRule(true, List.of(), List.of(
@@ -233,8 +233,8 @@ class TriggerPanelTest {
             controller.setSelectedStep(updated);
             assertEquals("Method is GET|POST", table.getValueAt(0, 0));
             assertEquals("NOT Path ~ /admin", table.getValueAt(1, 0));
-            assertEquals(" ", hint.getText());
-            assertEquals(1, ((JComboBox<?>) find(panel, "triggerMatchMode")).getSelectedIndex());
+            assertEquals(StepTriggerRule.MatchMode.ANY, ((dev.nquangit.corestra.ui.component.SegmentedControl<?>) find(panel, "triggerMatchMode")).getSelected());
+            assertTrue(((dev.nquangit.corestra.ui.component.WrappedText) find(panel, "triggerSummary")).getText().contains("any of 2 rules"));
 
             findCheckbox(panel, "Enable auto-trigger for this step").doClick();
             assertEquals(StepTriggerRule.MatchMode.ANY, controller.selectedStep().triggerRule().matchMode(),
@@ -293,5 +293,29 @@ class TriggerPanelTest {
             JCheckBox found = findCheckbox(child, label); if (found != null) return found;
         }
         return null;
+    }
+    private static javax.swing.AbstractButton toolChip(TriggerPanel panel, String label) {
+        for (var c : panel.toolChips.getComponents())
+            if (c instanceof javax.swing.AbstractButton b && label.equals(b.getText())) return b;
+        throw new AssertionError("No tool chip " + label);
+    }
+
+    @Test void summaryDescribesStepsActorToolsAndRules() {
+        var base = FlowisePerformanceTest.flow("sum");
+        var first = base.steps().getFirst();
+        var third = StepListPanel.copyOf(first, "s3");
+        var rule = new StepTriggerRule(true, List.of("PROXY", "REPEATER"), List.of(
+                new StepTriggerRule.MatchCriterion(StepTriggerRule.MatchCriterion.MatchType.METHOD, "", "^POST$"),
+                new StepTriggerRule.MatchCriterion(StepTriggerRule.MatchCriterion.MatchType.PATH, "", "^/api/")),
+                StepTriggerRule.ExecutionScope.FULL_FLOW, "", false, List.of(), null, StepTriggerRule.MatchMode.ALL);
+        var second = StepListPanel.copyOf(first, "s2").withTriggerRule(rule);
+        var flow = new FlowDefinition(base.id(), base.name(), "", true, List.of(first, second, third), null, null, null);
+        assertEquals("Runs steps 1–3 as alice when Proxy/Repeater sends a request matching all 2 rules.",
+                TriggerPanel.summary(flow, second, "alice"));
+        var matched = new StepTriggerRule(true, List.of(), List.of(), StepTriggerRule.ExecutionScope.MATCHED_STEP, "", true,
+                List.of(), null, StepTriggerRule.MatchMode.ANY);
+        assertEquals("Runs steps 1–2 with the triggering request's session when any Burp tool sends any request.",
+                TriggerPanel.summary(flow, second.withTriggerRule(matched), ""));
+        assertTrue(TriggerPanel.summary(flow, first, "").startsWith("Off"));
     }
 }
