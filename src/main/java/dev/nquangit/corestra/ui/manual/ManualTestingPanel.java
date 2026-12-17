@@ -24,6 +24,7 @@ import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.flowise.*;
+import dev.nquangit.corestra.actions.HotkeyAction;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
@@ -100,6 +101,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JTextField status = new JTextField("Copy a Flowise flow or create a manual flow. Requests are sent only by Run buttons.");
     private final DefaultTableModel variables = new DefaultTableModel(new String[]{"Variable", "Value"}, 0);
     private final JTable variableTable = new JTable(variables);
+    private ManualVariablesView variablesView;
     private final Map<LaneKey, ManualTestRunner.State> states = new HashMap<>();
     private final Map<LaneKey, ManualRunProgress> progressByLane = new HashMap<>();
     private final JLabel progressLabel = new JLabel("Run progress");
@@ -107,10 +109,26 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final AtomicReference<Thread> activeThread = new AtomicReference<>();
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final List<JButton> idleButtons = new ArrayList<>();
-    private final JButton stop = iconButton(StyledButton.danger("Stop"), RunIcon.STOP, "");
+    /** One Run ⇄ Stop button: its label, look and action always follow {@link #running} (see {@link #applyRunState}). */
+    private final StyledButton runStop = StyledButton.primary("Run");
+    private final StyledButton runMenuButton = StyledButton.primary("▾");
+    private final StyledButton rangeButton = StyledButton.neutral("Run all");
+    private final StyledButton rangeMenuButton = StyledButton.neutral("▾");
+    private boolean stopping;
+    private long lastRunStopClick;
+    static final String RANGE_PREF = "corestra.manual.rangeAction";
+
+    /** The multi-request runs merged into one split button; the last one picked becomes the button's action. */
+    enum Range {
+        ALL(2, "Run all", RunIcon.PLAY_ALL, "Run all requests", HotkeyAction.MANUAL_RUN_ALL),
+        FROM(1, "Run from", RunIcon.PLAY_FROM, "Run from the selected request to the end", HotkeyAction.MANUAL_RUN_FROM),
+        TO(3, "Run to", RunIcon.PLAY_TO, "Run from the first request to the selected one", HotkeyAction.MANUAL_RUN_TO_HERE);
+        final int mode; final String label; final RunIcon icon; final String tip; final HotkeyAction key;
+        Range(int mode, String label, RunIcon icon, String tip, HotkeyAction key) { this.mode = mode; this.label = label; this.icon = icon; this.tip = tip; this.key = key; }
+        static Range parse(String name) { for (Range r : values()) if (r.name().equals(name)) return r; return ALL; }
+    }
+    private Range range = Range.ALL;
     /** Run toolbar buttons and their short labels; the labels are hidden when the toolbar is too narrow. */
-    private final Map<JButton, String> toolbarLabels = new java.util.LinkedHashMap<>();
-    private int fullToolbarWidth;
     /** Tooltips that name a hotkey; re-run when the user changes hotkeys. */
     private final List<Runnable> keyHints = new ArrayList<>();
     private final Runnable keyHintRefresh = () -> SwingUtilities.invokeLater(() -> keyHints.forEach(Runnable::run));
@@ -172,7 +190,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         flowList = new ManualFlowListPanel(new FlowActions(), id -> lanes(id).stream()
                 .map(l -> progressByLane.get(new LaneKey(id, l.id()))).map(p -> p == null ? null : p.overall()).toList());
         hinted(flowList.filterField(), "Filter manual flows by name. Switch flow from anywhere in this tab", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_QUICK_SWITCH);
-        hinted(stop, "Stop the run (a request already sent cannot be recalled)", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_CANCEL);
         stepLayer = new JLayer<>(steps);
         add(toolbar(), BorderLayout.NORTH);
         JPanel stepPane = new JPanel(new BorderLayout()); stepPane.add(stepLayer, BorderLayout.CENTER);
@@ -278,7 +295,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 SwingUtilities.invokeLater(() -> { if (totpWaits > 0 && --totpWaits == 0) { totpSendNow.setVisible(false); revalidate(); } });
             }
         });
-        stop.setEnabled(false); stop.addActionListener(e -> cancel());
+        runStop.setName("manualRunStop");
+        runStop.addActionListener(e -> runStopClicked());
+        keyHints.add(this::applyRunState); keyHints.add(this::applyRange); // tooltips carry the current hotkeys
+        applyRunState();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("permanentFocusOwner", focusSaver);
         getActionMap().put("manualSave", new AbstractAction() {
             @Override public void actionPerformed(java.awt.event.ActionEvent e) { guarded(() -> saveNow()).run(); }
@@ -305,36 +325,88 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         apply.run(); keyHints.add(apply);
     }
 
-    /** A run button: icon + short label; the single primary (orange) one is plain Run. */
-    private JButton runButton(JButton button, RunIcon icon, String tooltip, dev.nquangit.corestra.actions.HotkeyAction key, Runnable action) {
-        JButton b = iconButton(button, icon, tooltip); idleButtons.add(b); hinted(b, tooltip, key);
-        toolbarLabels.put(b, b.getText());
-        b.addActionListener(e -> guarded(action).run()); return b;
+    /** Two buttons drawn as one split button (main action + small ▾). */
+    private static JPanel split(JButton main, JButton caret) {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 1, 0));
+        p.setOpaque(false);
+        caret.setMargin(new Insets(2, 4, 2, 4));
+        p.add(main); p.add(caret);
+        return p;
     }
 
-    /** Whether the run buttons drop their labels: the labelled group would leave the actor chips less than ~160 px. */
-    static boolean compactToolbar(int available, int labelledRunWidth, int eastWidth) {
-        return available > 0 && available < labelledRunWidth + eastWidth + 160;
+    private void runStopClicked() {
+        long now = System.currentTimeMillis();
+        if (now - lastRunStopClick < 400) return; // a double-click must not start a run and stop it at once
+        lastRunStopClick = now;
+        if (running) { if (!stopping) cancel(); }
+        else guarded(() -> run(0)).run();
+    }
+
+    /** Label, look, tooltip and enabled state of Run ⇄ Stop, derived only from {@link #running} and {@link #stopping}. */
+    private void applyRunState() {
+        String label = !running ? "Run" : stopping ? "Stopping…" : "Stop";
+        runStop.setPreferredSize(null);
+        int width = 0;
+        for (String text : List.of("Run", "Stop", "Stopping…")) { runStop.setText(text); width = Math.max(width, runStop.getPreferredSize().width); }
+        runStop.setText(label);
+        runStop.setIcon(running ? (stopping ? null : RunIcon.STOP) : RunIcon.PLAY);
+        Dimension pref = runStop.getPreferredSize();
+        runStop.setPreferredSize(new Dimension(Math.max(width, pref.width), pref.height)); // the bar never jumps
+        runStop.setDanger(running);
+        runStop.setEnabled(!stopping);
+        String tip = running ? "Stop the run (a request already sent cannot be recalled)" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_CANCEL)
+                : "Run the selected request" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RUN_SELECTED);
+        runStop.setToolTipText(tip);
+        runStop.getAccessibleContext().setAccessibleName(label);
+    }
+
+    private void applyRange() {
+        rangeButton.setText(range.label);
+        rangeButton.setIcon(range.icon); rangeButton.setDisabledIcon(range.icon);
+        hintedOnce(rangeButton, range.tip, range.key);
+    }
+
+    private void hintedOnce(JComponent c, String text, HotkeyAction key) { c.setToolTipText(text + dev.nquangit.corestra.actions.Hotkeys.hint(key)); }
+
+    private void showRunMenu() {
+        if (running) return;
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(menuItem("Run selected request" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RUN_SELECTED), () -> run(0)));
+        menu.add(menuItem("Render (prepare, don't send)" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RENDER), () -> run(4)));
+        menu.show(runMenuButton, 0, runMenuButton.getHeight());
+    }
+
+    private void showRangeMenu() {
+        if (running) return;
+        JPopupMenu menu = new JPopupMenu();
+        for (Range r : Range.values()) {
+            JMenuItem item = menuItem((r == range ? "✓ " : "    ") + r.label + dev.nquangit.corestra.actions.Hotkeys.hint(r.key), () -> {
+                range = r; prefs.setString(RANGE_PREF, r.name()); applyRange(); run(r.mode);
+            });
+            item.setToolTipText(r.tip);
+            menu.add(item);
+        }
+        menu.show(rangeMenuButton, 0, rangeMenuButton.getHeight());
     }
 
     /** Run group (WEST), actor chips on one line with a "+N" overflow menu (CENTER), Options (EAST, never cut off). */
     private JPanel toolbar() {
         JPanel all = new JPanel(new BorderLayout(4, 0));
         JPanel run = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        run.add(runButton(StyledButton.primary("Run"), RunIcon.PLAY, "Run the selected request", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_SELECTED, () -> run(0)));
-        run.add(runButton(StyledButton.neutral("Run from"), RunIcon.PLAY_FROM, "Run from the selected request to the end", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_FROM, () -> run(1)));
-        run.add(runButton(StyledButton.neutral("Run to"), RunIcon.PLAY_TO, "Run from the first request to the selected one", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_TO_HERE, () -> run(3)));
-        run.add(runButton(StyledButton.neutral("Run all"), RunIcon.PLAY_ALL, "Run all requests", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RUN_ALL, () -> run(2)));
-        toolbarLabels.put(stop, stop.getText());
-        run.add(stop);
-        JButton render = StyledButton.neutral("Render");
-        render.setName("manualRender");
-        hinted(render, "Send every enabled request before the selected one, then prepare the selected request with every variable,"
-                + " rule and session applied and stop without sending it", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_RENDER);
-        render.addActionListener(e -> guarded(() -> run(4)).run());
-        idleButtons.add(render); run.add(render);
+        runMenuButton.setName("manualRunMenu");
+        runMenuButton.setToolTipText("More: run the selected request, or render it without sending");
+        runMenuButton.addActionListener(e -> showRunMenu());
+        run.add(split(runStop, runMenuButton));
+        range = Range.parse(prefs.getString(RANGE_PREF));
+        rangeButton.setName("manualRange");
+        rangeButton.addActionListener(e -> guarded(() -> run(range.mode)).run());
+        rangeMenuButton.setName("manualRangeMenu");
+        rangeMenuButton.setToolTipText("Choose which requests to run; the choice stays on the button");
+        rangeMenuButton.addActionListener(e -> showRangeMenu());
+        idleButtons.add(rangeButton); idleButtons.add(rangeMenuButton); idleButtons.add(runMenuButton);
+        applyRange();
+        run.add(split(rangeButton, rangeMenuButton));
         JButton reset = iconButton(StyledButton.neutral("Reset"), RunIcon.RESET, "Reset runtime of every actor: clear variables, session binding and progress (templates and rules are kept)");
-        toolbarLabels.put(reset, reset.getText());
         idleButtons.add(reset); reset.addActionListener(e -> guarded(this::resetRuntime).run()); run.add(reset);
         runMode.setName("manualRunMode");
         runMode.setToolTipText("One by one: each actor runs the whole range in turn. In parallel: all actors at once. Selected actor only: just the selected chip.");
@@ -347,16 +419,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         optionsButton.setToolTipText("Rule tool, extra origins and keep-variables options for this runtime");
         JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 2)); east.add(optionsButton);
         all.add(east, BorderLayout.EAST);
-        all.addComponentListener(new java.awt.event.ComponentAdapter() {
-            @Override public void componentResized(java.awt.event.ComponentEvent e) {
-                boolean labelled = toolbarLabels.keySet().stream().anyMatch(b -> !b.getText().isEmpty());
-                if (labelled) fullToolbarWidth = run.getPreferredSize().width;
-                boolean compact = compactToolbar(all.getWidth(), fullToolbarWidth, east.getPreferredSize().width);
-                if (compact == !labelled) return;
-                toolbarLabels.forEach((b, label) -> b.setText(compact ? "" : label));
-                all.revalidate();
-            }
-        });
         return all;
     }
 
@@ -456,11 +518,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private boolean inEditor(Component c) { return c == target || SwingUtilities.isDescendingFrom(c, request.uiComponent()); }
 
     private JPanel variablePanel() {
-        variableTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN); variableTable.getColumnModel().getColumn(0).setPreferredWidth(190);
+        variableTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
         variableTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        variableTable.setToolTipText("Ctrl+C copies the selected row's {{placeholder}}, Ctrl+Shift+C its value");
+        variablesView = new ManualVariablesView(variableTable, variables);
         RowActions.on(variableTable)
-                .add("Add variable", guarded(() -> variables.addRow(new String[]{"", ""})))
+                .add("Add variable", guarded(() -> { variablesView.clearFilter(); variables.addRow(new String[]{"", ""}); }))
                 .copy("Copy placeholder", row -> { String key = Objects.toString(variables.getValueAt(row, 0), "").strip(); return key.isEmpty() ? null : "{{" + key + "}}"; })
                 .copyValue("Copy value", row -> Objects.toString(variables.getValueAt(row, 1), ""))
                 .clipboard(text -> clipboard.accept(text))
@@ -471,9 +533,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JPanel lane = new JPanel(new BorderLayout(6, 0));
         lane.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 4));
         laneSummary.setName("manualLaneSummary");
-        lane.add(laneSummary, BorderLayout.CENTER); lane.add(copyVariables, BorderLayout.EAST);
+        JPanel laneEast = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        laneEast.add(variablesView.filterField()); laneEast.add(copyVariables);
+        lane.add(laneSummary, BorderLayout.CENTER); lane.add(laneEast, BorderLayout.EAST);
         panel.add(lane, BorderLayout.NORTH);
-        panel.add(EmptyHint.wrap(variableTable, "No runtime variables. Double-click the actor chip to choose an Auth / Data profile, or right-click to add one."), BorderLayout.CENTER);
+        panel.add(variablesView.withDetail(EmptyHint.wrap(variableTable, "No runtime variables. Double-click the actor chip to choose an Auth / Data profile, or right-click to add one.")), BorderLayout.CENTER);
         variables.addTableModelListener(e -> updateSuggestions());
         earlierVariables.setVisible(false);
         panel.add(earlierVariables, BorderLayout.SOUTH); return panel;
@@ -767,7 +831,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             if (o.outcome() == null) text = "Stopped: " + o.failure().getMessage();
             else {
                 states.put(key, o.outcome().state());
-                if (key.equals(displayedKey())) showVariables(o.outcome().state().variables());
+                if (key.equals(displayedKey())) {
+                    Map<String, String> before = tableValues(), after = o.outcome().state().variables();
+                    showVariables(after); variablesView.markChanges(before, after);
+                }
                 var records = o.outcome().result().stepRecords();
                 boolean failedSteps = records.stream().anyMatch(r -> !r.success());
                 boolean rendered = !records.isEmpty() && records.getLast().failureType() == ExecutionFailureType.RENDERED;
@@ -917,7 +984,18 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         applyInjectRules.setEnabled(valid && !running && !closed);
     }
 
-    private void showVariables(Map<String, String> values) { variables.setRowCount(0); values.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> variables.addRow(new String[]{e.getKey(), e.getValue()})); }
+    /** Rows ordered by source (credentials, auth, data, session, then other variables), then key; clears the changed marks. */
+    private void showVariables(Map<String, String> values) {
+        if (variablesView != null) variablesView.clearChanges();
+        variables.setRowCount(0); values.entrySet().stream().sorted(ManualVariablesView.ORDER).forEach(e -> variables.addRow(new String[]{e.getKey(), e.getValue()}));
+    }
+
+    /** What the table shows now, without validating (for the changed-by-run marks). */
+    private Map<String, String> tableValues() {
+        Map<String, String> out = new HashMap<>();
+        for (int row = 0; row < variables.getRowCount(); row++) out.put(Objects.toString(variables.getValueAt(row, 0), "").strip(), Objects.toString(variables.getValueAt(row, 1), ""));
+        return out;
+    }
     private void showResponse() {
         var key = displayedKey();
         var entries = log.snapshot().stream().filter(e -> Objects.equals(e.flowId(), displayedFlow) && Objects.equals(e.stepId(), displayedStep)
@@ -1323,12 +1401,14 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         running = value; idleButtons.forEach(b -> b.setEnabled(!value)); flowList.setEditable(!value);
         laneBar.setEditable(!value); runMode.setEnabled(!value);
         // Requests stay selectable and the response actor switchable during a run (view only); the list itself is locked.
-        target.setEnabled(!value); targetButton.setEnabled(!value); variableTable.setEnabled(!value); steps.setLocked(value); stop.setEnabled(value);
+        target.setEnabled(!value); targetButton.setEnabled(!value); variableTable.setEnabled(!value); steps.setLocked(value);
+        if (!value) stopping = false;
+        applyRunState();
         refreshInjectionGate();
         showProgress();
         // Editing the native template is allowed while a run uses its immutable snapshot; it is saved before the next run.
     }
-    private void cancel() { cancelled.set(true); Thread thread = activeThread.get(); if (thread != null) thread.interrupt(); status("Stopping… waiting for the current send to return; no further manual request will be sent."); }
+    private void cancel() { stopping = true; applyRunState(); cancelled.set(true); Thread thread = activeThread.get(); if (thread != null) thread.interrupt(); status("Stopping… waiting for the current send to return; no further manual request will be sent."); }
     /** Rejects project cleanup/import while a request may still be in flight. */
     public void assertIdle() { if (running) throw new IllegalStateException("Stop the active Manual Testing run and wait for it to finish first"); if (closed) throw new IllegalStateException("Manual Testing is closed"); }
     /** Clears runtime and draft configuration during explicit project cleanup. */

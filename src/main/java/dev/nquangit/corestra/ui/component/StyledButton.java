@@ -29,12 +29,14 @@ public final class StyledButton extends JButton {
 
     private static final int ARC = 6; // diameter: radius ~3-4 px
 
-    private final Kind kind;
+    private final Kind baseKind;
+    private Kind kind;
     private Font boldSource;
     private Font bold;
 
     private StyledButton(String text, Kind kind) {
         super(text);
+        this.baseKind = kind;
         this.kind = kind;
         setOpaque(false);
         setContentAreaFilled(false);
@@ -44,6 +46,14 @@ public final class StyledButton extends JButton {
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         setMargin(kind == Kind.ICON ? new Insets(0, 0, 0, 0) : new Insets(2, 10, 2, 10));
         putClientProperty("JComponent.minimumWidth", 0);
+    }
+
+    /** Switches to the red danger look (e.g. Run becoming Stop while a run is active) and back to the original look. */
+    public void setDanger(boolean danger) {
+        Kind next = danger ? Kind.DANGER : baseKind;
+        if (next == kind) return;
+        kind = next;
+        repaint();
     }
 
     /** Filled orange: the one main action of a screen (Run flow, Save, Start). */
