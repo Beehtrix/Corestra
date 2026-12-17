@@ -206,7 +206,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         authActions.setToolTipText("Login, refresh, validate, keep-alive or expire this user's session (saves first)");
         authActions.setEnabled(existing != null);
         authActions.addActionListener(event -> {
-            if (!drawer.saveNow(authActions)) return;
+            if (!drawer.saveIfChanged(authActions)) return;
             controller.authProfile(savedId[0]).ifPresent(profile -> actionMenu(profile, () -> {
                 if (clearState(profile)) reopen(handle[0], savedId[0], "Auth variables");
             }, () -> reopen(handle[0], savedId[0], "Auth variables"))

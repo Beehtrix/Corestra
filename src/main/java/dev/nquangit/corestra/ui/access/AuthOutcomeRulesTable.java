@@ -242,7 +242,10 @@ public final class AuthOutcomeRulesTable extends JPanel {
             });
             operator.addActionListener(e -> {
                 if (updating) return;
-                Cells next = cells(c -> c);
+                // Keep the value across the text field / IN-list switch (the old editor holds it).
+                String kept = this.row.cells().value();
+                Cells next = cells(c -> new Cells(c.enabled(), c.group(), c.type(), c.selector(), c.operator(), kept,
+                        c.negate(), c.ignoreCase(), c.appliesTo()));
                 show(next);
                 fire(next);
             });

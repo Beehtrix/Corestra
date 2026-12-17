@@ -184,7 +184,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 return exception.getMessage();
             }
         }, form::setLocked);
-        form.testLogin(controller, savedId, () -> drawer[0].saveNow(form.header()));
+        form.testLogin(controller, savedId, () -> drawer[0].saveIfChanged(form.header()));
         Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Provider" : existing.name())
                 .header(form.header(), drawer[0].statePill())
                 .sections(form.sections())

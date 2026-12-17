@@ -98,6 +98,12 @@ final class RecordDrawer {
         return saveNow(feedbackAnchor, false);
     }
 
+    /** Saves pending changes before an action (Test login, Auth actions); silent when nothing changed. */
+    boolean saveIfChanged(Component feedbackAnchor) {
+        commitAll();
+        return !dirty.getAsBoolean() || saveNow(feedbackAnchor, true);
+    }
+
     /** Like {@link #saveNow(Component)}; {@code force} saves even an unchanged record (e.g. "Create"). */
     boolean saveNow(Component feedbackAnchor, boolean force) {
         commitAll();
