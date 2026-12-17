@@ -64,7 +64,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
         DataProfileFormPanel form = new DataProfileFormPanel(controller, existing == null
                 ? null
                 : DataProfileFormModel.from(existing));
-        while (FormDialogs.showForm(this, form, existing == null ? "Add Data Profile" : "Edit Data Profile")) {
+        while (FormDialogs.showForm(this, form, existing == null ? "Add Data Profile" : "Edit Data Profile", "access.dataProfile")) {
             try {
                 controller.saveDataProfile(existing == null ? "" : existing.id(), form.toModel());
                 refresh();

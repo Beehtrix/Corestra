@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthRuleOptions;
 import dev.nquangit.corestra.access.auth.AuthRuleScope;
@@ -97,11 +98,11 @@ public final class AuthOutcomeRulesTable extends JPanel {
         table = AccessTables.table(model, "Right-click to add a rule");
         table.getColumnModel().getColumn(GROUP).setCellEditor(new DefaultCellEditor(new JComboBox<>(
                 IntStream.rangeClosed(0, AuthRuleOptions.MAX_GROUP).boxed().toArray(Integer[]::new))));
-        table.getColumnModel().getColumn(TYPE).setCellEditor(new DefaultCellEditor(new JComboBox<>(TYPES)));
+        table.getColumnModel().getColumn(TYPE).setCellEditor(new DefaultCellEditor(EnumLabels.combo(TYPES)));
         table.getColumnModel().getColumn(OPERATOR).setCellEditor(new DefaultCellEditor(
-                new JComboBox<>(StepConditionOperator.values())));
+                EnumLabels.combo(StepConditionOperator.values())));
         table.getColumnModel().getColumn(APPLIES_TO).setCellEditor(new DefaultCellEditor(
-                new JComboBox<>(AuthRuleScope.values())));
+                EnumLabels.combo(AuthRuleScope.values())));
         int[] widths = {55, 50, 105, 150, 110, 200, 40, 75, 85};
         for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         ConditionalCells.install(table, GROUP, row -> true, (row, value) -> groupOf(row) == 0 ? "alone" : "AND " + groupOf(row),

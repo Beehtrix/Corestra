@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.project;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceDocument;
@@ -16,6 +17,7 @@ import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.session.SessionProfileRepository;
 import dev.nquangit.corestra.session.SessionSchedulerService;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 import dev.nquangit.corestra.watch.WatchDefinition;
@@ -97,7 +99,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             "Copy requests sent by Flowise and Manual Testing runs to Burp Organizer");
     private final JTextField proxyHostField = new JTextField();
     private final JTextField proxyPortField = new JTextField();
-    private final JComboBox<ExportMode> accessExportModeCombo = new JComboBox<>(
+    private final JComboBox<ExportMode> accessExportModeCombo = EnumLabels.combo(
             new ExportMode[]{ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS});
     private boolean refreshingSettingsControls;
     private List<FlowDefinition> countedFlows;
@@ -232,9 +234,11 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     /** Burp Settings-style layout: project pages, then extension pages added by {@link #addExtensionPage}. */
     private JComponent buildContent() {
         sidebar.addPage(PROJECT_GROUP, "Details", "Name, owner and notes of this project", buildFormSection(), true);
-        JPanel sending = new JPanel(new BorderLayout(0, 8));
-        sending.add(buildSettingsSection(), BorderLayout.NORTH);
-        sending.add(buildOrganizerSection(), BorderLayout.CENTER);
+        JComponent sending = Section.stack(
+                Section.of("HTTP send mode", "How Flowise and Manual Testing send requests: through Burp, or through a Proxy listener.",
+                        buildSettingsSection()),
+                Section.of("Organizer evidence", "Copy requests sent by Flowise and Manual Testing to the Burp Organizer inbox.",
+                        buildOrganizerSection()));
         sidebar.addPage(PROJECT_GROUP, "Sending & evidence", "How Corestra sends requests, and what it copies to Burp Organizer",
                 sending, false);
         sidebar.addPage(PROJECT_GROUP, "Import / Export", "Move projects and flows between Burp projects", buildTransferSection(), false);
@@ -316,7 +320,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         proxy.add(new JLabel("Port:"));
         proxy.add(proxyPortField);
         JPanel section = new JPanel(new GridLayout(0, 1, 0, 4));
-        section.setBorder(BorderFactory.createTitledBorder("HTTP send mode"));
         section.add(mode);
         section.add(proxy);
         return section;
@@ -333,7 +336,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             touchProject();
         });
         JPanel section = new JPanel(new BorderLayout());
-        section.setBorder(BorderFactory.createTitledBorder("Organizer evidence"));
         section.add(organizerLogBox, BorderLayout.CENTER);
         return section;
     }

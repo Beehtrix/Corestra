@@ -251,6 +251,7 @@ public final class ManualSwapDialog extends JPanel {
         if (area.isEmpty()) area = screen;
         dialog.setSize(Math.min(dialog.getWidth(), area.width - 40), Math.min(dialog.getHeight(), area.height - 60));
         dialog.setLocationRelativeTo(parent);
+        dev.nquangit.corestra.ui.component.FormDialogs.rememberSize(dialog, "manual.breakpoint");
         if (opened != null) opened.accept(dialog);
         dialog.setVisible(true);
         return answer.get();

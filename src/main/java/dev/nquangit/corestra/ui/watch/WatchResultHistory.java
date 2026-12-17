@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.watch;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.watch.WatchResult;
 import dev.nquangit.corestra.watch.WatchSnapshot;
 
@@ -39,8 +40,14 @@ public final class WatchResultHistory {
      *
      * @param receivedAtMillis time it was received
      * @param result           result
+     * @param source           where the watched request came from, e.g. "Repeater" or "Manual · Alice"
      */
-    public record Entry(long receivedAtMillis, WatchResult result) {
+    public record Entry(long receivedAtMillis, WatchResult result, String source) {
+    }
+
+    /** Adds a result from a Repeater request. */
+    public void add(long receivedAtMillis, WatchResult result) {
+        add(receivedAtMillis, result, "Repeater");
     }
 
     /**
@@ -48,9 +55,10 @@ public final class WatchResultHistory {
      *
      * @param receivedAtMillis receive time
      * @param result           result
+     * @param source           where the watched request came from
      */
-    public void add(long receivedAtMillis, WatchResult result) {
-        entries.addFirst(new Entry(receivedAtMillis, result));
+    public void add(long receivedAtMillis, WatchResult result, String source) {
+        entries.addFirst(new Entry(receivedAtMillis, result, source));
         while (entries.size() > capacity) {
             entries.removeLast();
         }
@@ -120,7 +128,7 @@ public final class WatchResultHistory {
         List<Object[]> rows = new ArrayList<>();
         for (WatchResult.Row row : result.rows()) {
             rows.add(new Object[]{row.key(), nullText(row.beforeRaw()), nullText(row.afterRaw()),
-                    delta(row.delta()), row.verdict().name(), row.explanation()});
+                    delta(row.delta()), EnumLabels.label(row.verdict()), row.explanation()});
         }
         return rows;
     }

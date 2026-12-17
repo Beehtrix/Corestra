@@ -8,7 +8,7 @@ import java.awt.Dimension;
 import java.awt.Insets;
 
 /** Read-only plain text guidance that wraps to the available width without interpreting markup. */
-public final class WrappedText extends JTextArea {
+public class WrappedText extends JTextArea {
     private final int preferredWidth;
 
     /** Creates guidance with a moderate preferred width and native newline handling. */

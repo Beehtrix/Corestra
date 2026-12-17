@@ -5,17 +5,14 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 import dev.nquangit.corestra.ui.access.AccessUiController;
-import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.CollapsibleTabs;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JScrollPane;
-import javax.swing.JSplitPane;
 import java.awt.BorderLayout;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -46,7 +43,7 @@ public final class FlowWorkspacePanel extends JPanel {
     // The step editor always keeps at least two thirds of the width, even on a 1280px Burp window.
     static final double MAX_SIDEBAR_RATIO = 1 / 3.0;
     private final JTabbedPane detailTabs;
-    private final JSplitPane rightSplit;
+    private final CollapsibleTabs rightSplit;
     private final StableSidebarSplitPane mainSplit;
     private final FlowEditorLogPanel editorLog;
 
@@ -91,10 +88,9 @@ public final class FlowWorkspacePanel extends JPanel {
         detailTabs = buildDetailTabs(controller, api, reqResp, accessController,
                 Objects.requireNonNull(executionLog, "executionLog"));
 
-        rightSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, reqResp, detailTabs);
+        rightSplit = new CollapsibleTabs(reqResp, detailTabs);
         rightSplit.setName("flowRequestDetailSplit");
         rightSplit.setResizeWeight(1.0);
-        rightSplit.setOneTouchExpandable(true);
         rightSplit.setDividerSize(7);
         rightSplit.setBorder(BorderFactory.createEmptyBorder());
         rightSplit.addComponentListener(new ComponentAdapter() {
@@ -103,7 +99,9 @@ public final class FlowWorkspacePanel extends JPanel {
             @Override
             public void componentResized(ComponentEvent event) {
                 if (!positioned && rightSplit.getHeight() > 0) {
-                    rightSplit.setDividerLocation(defaultDetailDividerLocation(rightSplit.getHeight()));
+                    if (rightSplit.mode() == CollapsibleTabs.Mode.NORMAL) {
+                        rightSplit.setDividerLocation(defaultDetailDividerLocation(rightSplit.getHeight()));
+                    }
                     positioned = true;
                 }
             }
@@ -116,15 +114,26 @@ public final class FlowWorkspacePanel extends JPanel {
                 FlowSettingsPanel.withStepDetail(controller, editorLog, new FlowSettingsPanel(controller, accessController)), SIDEBAR_WIDTH);
         mainSplit.setMaxSidebarRatio(MAX_SIDEBAR_RATIO);
         mainSplit.setName("flowRequestListSplit");
+        stepList.addHeaderControl(mainSplit.collapseButton());
+        rightSplit.bindToggleKey(this);
 
         add(mainSplit, BorderLayout.CENTER);
     }
 
     // Preserve per-flow view preferences without retaining another native editor workspace.
-    record ViewState(int detailTab, int detailDivider, boolean logVisible) { }
+    record ViewState(int detailTab, int detailDivider, boolean logVisible, CollapsibleTabs.Mode detailMode) {
+        ViewState {
+            if (detailMode == null) detailMode = CollapsibleTabs.Mode.NORMAL;
+        }
+
+        ViewState(int detailTab, int detailDivider, boolean logVisible) {
+            this(detailTab, detailDivider, logVisible, CollapsibleTabs.Mode.NORMAL);
+        }
+    }
 
     ViewState viewState() {
-        return new ViewState(detailTabs.getSelectedIndex(), rightSplit.getDividerLocation(), editorLog.isLogVisible());
+        return new ViewState(detailTabs.getSelectedIndex(), rightSplit.normalDividerLocation(), editorLog.isLogVisible(),
+                rightSplit.mode());
     }
 
     void restoreViewState(ViewState state) {
@@ -132,7 +141,9 @@ public final class FlowWorkspacePanel extends JPanel {
         editorLog.showLog(state != null && state.logVisible());
         if (state != null) {
             rightSplit.setDividerLocation(state.detailDivider());
+            rightSplit.setMode(state.detailMode());
         } else {
+            rightSplit.setMode(CollapsibleTabs.Mode.NORMAL);
             if (rightSplit.getHeight() > 0) rightSplit.setDividerLocation(defaultDetailDividerLocation(rightSplit.getHeight()));
         }
     }
@@ -174,44 +185,62 @@ public final class FlowWorkspacePanel extends JPanel {
         return tabs;
     }
 
-    private static JPanel buildNotesPanel(FlowWorkspaceController controller) {
+    /** Notes of the selected step; saved on focus loss, Ctrl+S (customizable) and before the selection changes. */
+    static JPanel buildNotesPanel(FlowWorkspaceController controller) {
         JTextArea notes = new JTextArea();
         notes.setLineWrap(true);
         notes.setWrapStyleWord(true);
         notes.setEditable(true);
+        String[] shownStepId = {null}; // the step whose notes the editor holds
 
         controller.addFlowChangeListener(() -> {
             FlowStep step = controller.selectedStep();
-            String text = step != null ? step.notes() : "";
+            String id = step == null ? null : step.id();
+            if (!Objects.equals(id, shownStepId[0])) {
+                String previous = shownStepId[0];
+                shownStepId[0] = id;
+                saveNotes(controller, previous, notes.getText()); // a selection change must not drop typed notes
+            } else if (notes.isFocusOwner()) {
+                return; // keep what is being typed; it is saved on focus loss
+            }
+            FlowStep current = controller.selectedStep();
+            String text = current != null ? Objects.requireNonNullElse(current.notes(), "") : "";
             if (!notes.getText().equals(text)) notes.setText(text);
         });
-
-        StyledButton saveBtn = StyledButton.primary("Save Notes");
-        saveBtn.setToolTipText("Persist the notes text to the selected step");
-        saveBtn.addActionListener(e -> {
-            FlowStep step = controller.selectedStep();
-            FlowDefinition active = controller.activeFlow();
-            if (step == null || active == null) return;
-            FlowStep updated = step.withNotes(notes.getText());
-            List<FlowStep> steps = new ArrayList<>(active.steps());
-            for (int i = 0; i < steps.size(); i++) {
-                if (steps.get(i).id().equals(updated.id())) { steps.set(i, updated); break; }
+        notes.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override public void focusLost(java.awt.event.FocusEvent event) {
+                if (!event.isTemporary()) saveNotes(controller, shownStepId[0], notes.getText());
             }
-            controller.updateFlow(new FlowDefinition(active.id(), active.name(), active.description(),
-                    active.enabled(), steps, active.rules(), active.aggregation(), active.triggerConfig()));
-            controller.setSelectedStep(updated);
         });
-
-        JPanel btnBar = new JPanel();
-        btnBar.setLayout(new BoxLayout(btnBar, BoxLayout.X_AXIS));
-        btnBar.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-        btnBar.add(saveBtn);
-        btnBar.add(Box.createHorizontalGlue());
+        notes.getActionMap().put("saveNotes", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) {
+                saveNotes(controller, shownStepId[0], notes.getText());
+            }
+        });
+        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(notes, javax.swing.JComponent.WHEN_FOCUSED,
+                dev.nquangit.corestra.actions.HotkeyAction.NOTES_SAVE, "saveNotes");
+        notes.setToolTipText("Saved automatically when you leave the notes"
+                + dev.nquangit.corestra.actions.Hotkeys.hint(dev.nquangit.corestra.actions.HotkeyAction.NOTES_SAVE));
 
         JPanel panel = new JPanel(new BorderLayout());
         panel.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         panel.add(new JScrollPane(notes), BorderLayout.CENTER);
-        panel.add(btnBar, BorderLayout.SOUTH);
         return panel;
+    }
+
+    /** Stores {@code text} as the notes of step {@code stepId} (any flow); no-op when unchanged or gone. */
+    static void saveNotes(FlowWorkspaceController controller, String stepId, String text) {
+        if (stepId == null) return;
+        for (FlowDefinition flow : controller.flows()) {
+            for (FlowStep step : flow.steps()) {
+                if (!step.id().equals(stepId)) continue;
+                if (Objects.requireNonNullElse(step.notes(), "").equals(text)) return;
+                List<FlowStep> steps = new ArrayList<>(flow.steps());
+                steps.replaceAll(s -> s.id().equals(stepId) ? s.withNotes(text) : s);
+                controller.updateFlow(new FlowDefinition(flow.id(), flow.name(), flow.description(),
+                        flow.enabled(), steps, flow.rules(), flow.aggregation(), flow.triggerConfig()));
+                return;
+            }
+        }
     }
 }

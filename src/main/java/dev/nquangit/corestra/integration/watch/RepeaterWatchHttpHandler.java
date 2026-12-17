@@ -23,6 +23,7 @@ import dev.nquangit.corestra.integration.HttpMessageSnapshots;
 import dev.nquangit.corestra.integration.RequestLogText;
 import dev.nquangit.corestra.watch.WatchDefinition;
 import dev.nquangit.corestra.watch.WatchEngine;
+import dev.nquangit.corestra.watch.WatchProbeContexts;
 import dev.nquangit.corestra.watch.WatchResult;
 import dev.nquangit.corestra.watch.WatchSnapshot;
 
@@ -87,6 +88,7 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
     private final long pendingTtlMillis;
     private final AtomicBoolean closed = new AtomicBoolean();
     private final ConcurrentHashMap<Integer, PendingWatch> pending = new ConcurrentHashMap<>();
+    private volatile WatchProbeContexts probeContexts;
 
     /**
      * Creates the coordinator.
@@ -123,6 +125,11 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
         if (pendingTtlMillis < 1L) throw new IllegalArgumentException("pendingTtlMillis must be positive");
         this.maxPending = maxPending;
         this.pendingTtlMillis = pendingTtlMillis;
+    }
+
+    /** Remembers each matched request's variables and header lines here (for "Test probe"); null = off. */
+    public void setProbeContexts(WatchProbeContexts contexts) {
+        probeContexts = contexts;
     }
 
     @Override
@@ -225,6 +232,11 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
         if (definition == null) return null;
         Extracted extracted = extractVariables(definition, request);
         List<String> inherited = inheritedHeaders(definition, request);
+        WatchProbeContexts contexts = probeContexts;
+        if (contexts != null) {
+            contexts.remember(definition.id(), extracted.variables, request.headers().stream()
+                    .map(header -> header.name() + ": " + header.value()).toList(), "Repeater");
+        }
         WatchSnapshot before = engine.capture(definition, extracted.variables, inherited);
         if (before == null) before = WatchSnapshot.failed(clock.millis(), 0, "BEFORE capture returned nothing");
         logBefore(definition.name(), before, RequestLogText.of(request));

@@ -118,7 +118,7 @@ final class TargetRuleForm extends JPanel {
     static TargetRule show(Component parent, FlowDefinition flow, FlowStep stepOrNull, TargetRule existingOrNull) {
         TargetRuleForm form = new TargetRuleForm(flow, stepOrNull, existingOrNull);
         String title = existingOrNull == null ? "Add target rule" : "Edit target rule";
-        while (FormDialogs.showForm(parent, form, title)) {
+        while (FormDialogs.showForm(parent, form, title, "flowise.targetRule")) {
             TargetRule rule = form.ruleValue();
             String error = rule.validate();
             if (error == null) return rule;

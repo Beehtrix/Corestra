@@ -109,7 +109,7 @@ public final class TransformGroupsDialog {
         form.add(new JScrollPane(transforms), BorderLayout.CENTER);
         form.add(ValueTransformHelp.controls(transforms), BorderLayout.SOUTH);
         String title = index < 0 ? "New transform group" : "Edit group " + initialName;
-        while (FormDialogs.showForm(parent, form, title)) {
+        while (FormDialogs.showForm(parent, form, title, "flowise.transformGroup")) {
             String error = validate(name.getText().strip(), RuleEditorDialog.transformLines(transforms.getText()), groups, index);
             if (error == null) {
                 String chosen = name.getText().strip();

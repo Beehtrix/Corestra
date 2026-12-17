@@ -194,6 +194,10 @@ public final class CorestraBootstrap {
         registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpReplayGuard::reset);
         registry.registerCloseable(() -> dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(0));
         registry.registerCloseable(() -> dev.nquangit.corestra.integration.ResponseDebugHeaders.setEnabled(false));
+        // Dialog sizes the user chose, per dialog kind, shared by every project (Burp user preferences).
+        dev.nquangit.corestra.ui.component.FormDialogs.installSizeStore(api.persistence().preferences()::getString,
+                api.persistence().preferences()::setString);
+        registry.registerCloseable(() -> dev.nquangit.corestra.ui.component.FormDialogs.installSizeStore(null, null));
         registry.registerCloseable(dev.nquangit.corestra.http.transform.JwtExpiry::reset);
         // Evidence of user-started Flowise/Manual runs: Organizer Inbox, Notes tagged per flow (no collection API in Montoya).
         dev.nquangit.corestra.flow.execution.OrganizerLog.install((request, response, notes, omitBody) ->
@@ -388,13 +392,18 @@ public final class CorestraBootstrap {
         MontoyaWatchProbeClient watchProbeClient = new MontoyaWatchProbeClient(api, trafficOrigin);
         registry.registerCloseable(watchProbeClient);
         WatchEngine watchEngine = new DefaultWatchEngine(watchProbeClient);
+        // "Test probe" reuses the variables/headers of the last live request each watch matched (memory only).
+        var watchProbeContexts = new dev.nquangit.corestra.watch.WatchProbeContexts();
         WatchPanel watchPanel = new WatchPanel(watchRepository, api,
-                definition -> watchEngine.capture(definition, java.util.Map.of(), java.util.List.of()));
+                definition -> watchProbeContexts.test(watchEngine, definition));
         registry.registerCloseable(watchPanel);
         // Manual Testing is built earlier; its transport late-binds the Watch hook (off until the user enables it).
         var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
+        manualWatch.setProbeContexts(watchProbeContexts);
         manualTransport.setWatchHook(manualWatch);
-        manualPanel.installWatch(manualWatch);
+        var manualWatchPanel = manualPanel.installWatch(manualWatch);
+        manualWatch.addListener(result -> javax.swing.SwingUtilities.invokeLater(() -> watchPanel.showResult(
+                result.result(), "Manual · " + manualWatchPanel.laneLabel(result.laneKey()))));
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
         rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);
@@ -548,6 +557,7 @@ public final class CorestraBootstrap {
         RepeaterWatchHttpHandler repeaterWatchHttpHandler = new RepeaterWatchHttpHandler(
                 watchRepository::load, watchEngine, extractionService, autoTriggerHttpHandler,
                 trafficOrigin, watchPanel::showResult, errorLog.sink(CorestraLog.Area.WATCH, CorestraLog.Level.WARN));
+        repeaterWatchHttpHandler.setProbeContexts(watchProbeContexts);
         registry.registerCloseable(repeaterWatchHttpHandler);
         api.http().registerHttpHandler(repeaterWatchHttpHandler);
 

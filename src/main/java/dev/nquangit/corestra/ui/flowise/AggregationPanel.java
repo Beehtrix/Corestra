@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -60,7 +61,7 @@ public final class AggregationPanel extends JPanel {
         flowEnabledBox     = new JCheckBox("Enable this flow");
         sessionHandlingBox = new JCheckBox("Register as session-handling prerequisite");
         includeInAggBox    = new JCheckBox("Include this step's response in aggregation result");
-        modeCombo          = new JComboBox<>(AggregationPlan.Mode.values());
+        modeCombo          = EnumLabels.combo(AggregationPlan.Mode.values());
         finalStepCombo     = new JComboBox<>();
         varsField          = new JTextField();
         varsLabel          = new JLabel("Variables (comma-separated):");

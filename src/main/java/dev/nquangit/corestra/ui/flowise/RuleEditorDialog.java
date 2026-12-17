@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.interaction.InteractiveInputConfig;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -188,7 +189,7 @@ public final class RuleEditorDialog extends JDialog {
         });
         setLocationRelativeTo(owner);
         setResizable(true);
-        dev.nquangit.corestra.ui.component.FormDialogs.autoFit(this);
+        dev.nquangit.corestra.ui.component.FormDialogs.autoFit(this, "flowise.ruleEditor");
     }
 
     // -------------------------------------------------------------------------
@@ -209,9 +210,9 @@ public final class RuleEditorDialog extends JDialog {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Extract Rule", 24);
         JCheckBox enabledBox = new JCheckBox("Enabled", existing == null || existing.enabled());
         JComboBox<ExtractRule.SourceSide> sourceSideCombo =
-                new JComboBox<>(ExtractRule.SourceSide.values());
+                EnumLabels.combo(ExtractRule.SourceSide.values());
         JComboBox<ExtractRule.ExtractorType> extractorTypeCombo =
-                new JComboBox<>(ExtractRule.ExtractorType.selectableValues());
+                EnumLabels.combo(ExtractRule.ExtractorType.selectableValues());
         JTextField selectorField = new JTextField(existing != null ? existing.sourceSelector() : "", 24);
         selectorField.setName("extractSelector");
         selectorField.setToolTipText("Dot path: data.token (no $); JSON Pointer: pointer:/data/token; JSONPath: $.data.token, $[..], $..token.");
@@ -220,13 +221,13 @@ public final class RuleEditorDialog extends JDialog {
                 + "JSONPath query: $.data.token — starts with $; also supports $[...] and $..token.", 440);
         jsonHelp.setName("jsonSelectorHelp");
         JLabel jsonModeLabel = new JLabel("JSONPath results:");
-        JComboBox<ExtractRule.JsonResultMode> jsonMode = new JComboBox<>(ExtractRule.JsonResultMode.values());
+        JComboBox<ExtractRule.JsonResultMode> jsonMode = EnumLabels.combo(ExtractRule.JsonResultMode.values());
         jsonMode.setName("jsonResultMode");
         jsonMode.setSelectedItem(existing == null ? ExtractRule.JsonResultMode.SINGLE : existing.jsonResultMode());
         jsonMode.setToolTipText("Require one match stops on ambiguity. First deliberately picks the first match. All returns a JSON array. Applies only to rooted JSONPath queries.");
         JTextField variableField = new JTextField(existing != null ? existing.targetVariableName() : "", 24);
         JComboBox<ExtractRule.RegexSource> regexSourceCombo =
-                new JComboBox<>(ExtractRule.RegexSource.values());
+                EnumLabels.combo(ExtractRule.RegexSource.values());
         JSpinner regexGroupSpinner = new JSpinner(new SpinnerNumberModel(
                 explicitRegexGroup(existing), 0, 100, 1));
         JTextArea transformsArea = new JTextArea(
@@ -471,14 +472,14 @@ public final class RuleEditorDialog extends JDialog {
             Consumer<InjectRule> onSave) {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Inject Rule", 24);
         JCheckBox enabledBox = new JCheckBox("Enabled", existing == null || existing.enabled());
-        JComboBox<InjectRule.Target> targetCombo = new JComboBox<>(InjectRule.Target.values());
+        JComboBox<InjectRule.Target> targetCombo = EnumLabels.combo(InjectRule.Target.values());
         targetCombo.setName("injectTarget");
         JTextField selectorField = new JTextField(existing != null ? existing.targetSelector() : "", 24);
         selectorField.setName("injectSelector");
         JLabel selectorLabel = new JLabel("Selector:");
         selectorLabel.setLabelFor(selectorField);
         JComboBox<InjectRule.ValueSourceType> sourceTypeCombo =
-                new JComboBox<>(InjectRule.ValueSourceType.values());
+                EnumLabels.combo(InjectRule.ValueSourceType.values());
         sourceTypeCombo.setName("injectSourceType");
         InjectionVariableCatalog variableCatalog = new InjectionVariableCatalog(accessController);
         List<InjectionVariableCatalog.VariableOption> variableOptions = variableCatalog.options(flow, step);
@@ -534,7 +535,7 @@ public final class RuleEditorDialog extends JDialog {
         JScrollPane transformsScroll = new JScrollPane(transformsArea);
         JPanel transformControls = ValueTransformHelp.controls(transformsArea);
         JComboBox<InjectRule.WriteStrategy> strategyCombo =
-                new JComboBox<>(InjectRule.WriteStrategy.values());
+                EnumLabels.combo(InjectRule.WriteStrategy.values());
         JLabel sourceKeyLabel = new JLabel("Variable key:");
         JLabel staticValueLabel = new JLabel("Static value:");
         sourceKeyCombo.setToolTipText(variableOptions.isEmpty()

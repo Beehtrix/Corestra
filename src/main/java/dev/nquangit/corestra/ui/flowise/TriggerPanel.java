@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -72,7 +73,7 @@ public final class TriggerPanel extends JPanel {
             new String[]{"Match rule"}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
-    private final JTable criteriaTable = new JTable(criteriaModel);
+    private final JTable criteriaTable = EnumLabels.install(new JTable(criteriaModel));
     private final JComboBox<String> matchModeCombo = new JComboBox<>(new String[]{"All rules must match", "Any rule matches"});
     private final JLabel criteriaHint = new JLabel(" ");
 
@@ -332,7 +333,7 @@ public final class TriggerPanel extends JPanel {
     private Optional<MatchCriterion> showCriterionDialog(MatchCriterion existing) {
         CriterionForm form = new CriterionForm(existing);
         String title = existing == null ? "Add match rule" : "Edit match rule";
-        while (FormDialogs.showForm(this, form.panel, title)) {
+        while (FormDialogs.showForm(this, form.panel, title, "flowise.triggerCriterion")) {
             Optional<MatchCriterion> result = form.read();
             if (result.isPresent()) return result;
         }

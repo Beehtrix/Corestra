@@ -38,5 +38,22 @@ class StableSidebarSplitPaneTest {
             layout(split, 305); assertEquals(100, sidebar.getWidth());
         });
     }
+    @Test void collapsesToANarrowStripAndRestoresThePreviousWidth() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JPanel sidebar = new JPanel(), content = new JPanel();
+            var split = new StableSidebarSplitPane(sidebar, content, 380);
+            layout(split, 1200); split.setDividerLocation(420); layout(split, 1200);
+            split.setSidebarCollapsed(true); layout(split, 1200);
+            assertTrue(split.isSidebarCollapsed());
+            assertNotSame(sidebar, split.getLeftComponent());
+            assertEquals(StableSidebarSplitPane.COLLAPSED_WIDTH, split.getLeftComponent().getWidth());
+            layout(split, 1600); assertEquals(StableSidebarSplitPane.COLLAPSED_WIDTH, split.getLeftComponent().getWidth());
+            split.setSidebarCollapsed(false); layout(split, 1200);
+            assertSame(sidebar, split.getLeftComponent()); assertEquals(420, sidebar.getWidth());
+            split.setSidebarCollapsed(true); layout(split, 1200);
+            split.setDividerLocation(300); layout(split, 1200); // dragging the strip out restores at the dragged width
+            assertFalse(split.isSidebarCollapsed()); assertEquals(300, sidebar.getWidth());
+        });
+    }
     private static void layout(JSplitPane split, int width) { split.setSize(width, 600); split.doLayout(); }
 }

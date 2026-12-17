@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.flow.FlowDefinition;
@@ -154,7 +155,7 @@ final class TriggerInputsPanel extends JPanel {
         for (var rule : rules) model.addRow(new Object[]{!exclusions.contains(rule.id()),
                 rule.name() + (rule.enabled() ? "" : " [disabled]"), rule.target() + " / " + rule.targetSelector(),
                 rule.valueSourceType() == dev.nquangit.corestra.flow.rule.InjectRule.ValueSourceType.VARIABLE
-                        ? rule.valueSourceKey() : rule.valueSourceType().name()});
+                        ? rule.valueSourceKey() : EnumLabels.label(rule.valueSourceType())});
         JTable table = new JTable(model);
         table.setFillsViewportHeight(true);
         TableReviewPanel content = new TableReviewPanel(this,

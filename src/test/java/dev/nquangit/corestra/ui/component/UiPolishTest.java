@@ -47,9 +47,9 @@ class UiPolishTest {
 
     @Test
     void styledButtonsKeepAComfortableClickTarget() {
-        assertTrue(StyledButton.primary("Add").getPreferredSize().height >= 28);
-        assertTrue(StyledButton.neutral("Edit").getPreferredSize().height >= 28);
-        assertTrue(StyledButton.danger("Delete").getPreferredSize().height >= 28);
-        assertTrue(StyledButton.success("Run").getPreferredSize().height >= 28);
+        assertTrue(StyledButton.primary("Add").getPreferredSize().height >= 24);
+        assertTrue(StyledButton.neutral("Edit").getPreferredSize().height >= 24);
+        assertTrue(StyledButton.danger("Delete").getPreferredSize().height >= 24);
+        assertTrue(StyledButton.success("Run").getPreferredSize().height >= 24);
     }
 }

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.WrappedText;
@@ -40,9 +41,9 @@ final class LiveExtractRulesTable extends JPanel {
         };
         table = AccessTables.table(model, "Right-click to add a rule. Example: RESPONSE · COOKIE · session → session");
         table.getColumnModel().getColumn(1)
-                .setCellEditor(new DefaultCellEditor(new JComboBox<>(ExtractRule.SourceSide.values())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExtractRule.SourceSide.values())));
         table.getColumnModel().getColumn(2)
-                .setCellEditor(new DefaultCellEditor(new JComboBox<>(ExtractRule.ExtractorType.values())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExtractRule.ExtractorType.values())));
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
         RowActions.on(table)
                 .add("Add rule", () -> addRow(ExtractRule.ExtractorType.COOKIE))
