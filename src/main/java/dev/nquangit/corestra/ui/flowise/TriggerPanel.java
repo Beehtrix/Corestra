@@ -1,36 +1,39 @@
 package dev.nquangit.corestra.ui.flowise;
 
-import dev.nquangit.corestra.ui.component.EnumLabels;
-import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StepTriggerRule;
 import dev.nquangit.corestra.flow.StepTriggerRule.MatchCriterion;
 import dev.nquangit.corestra.flow.StepTriggerRule.MatchCriterion.MatchType;
+import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.ui.component.ChipField;
+import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.SegmentedControl;
+import dev.nquangit.corestra.ui.component.TableHeaderBar;
+import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
-import javax.swing.ButtonGroup;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
-import javax.swing.SwingConstants;
-import javax.swing.UIManager;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
@@ -40,16 +43,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /**
- * Step-level auto-trigger configuration panel.
- *
- * <p>Shows the auto-trigger rule for the currently selected step. All controls auto-save
- * on change — there is no Apply button. A {@code refreshing} flag prevents listener loops.</p>
- *
- * <p>When no step is selected the panel is disabled and shows a placeholder label.
- * Match rules are displayed in a table managed through {@link RowActions} (right-click, double-click, Delete).</p>
+ * Step-level auto-trigger configuration in four sections — When (tools, match mode, match rules), What runs (steps),
+ * As whom (profiles, session of the triggering request), Where (extra session origins) — under a one-line summary.
+ * Every control auto-saves; a {@code refreshing} flag prevents listener loops.
  */
 public final class TriggerPanel extends JPanel {
 
@@ -60,76 +60,77 @@ public final class TriggerPanel extends JPanel {
             {"Intruder", "INTRUDER"},
             {"Target",   "TARGET"},
             {"Logger",   "LOGGER"},
-            {"Extensions / Extender", "EXTENSIONS"},
+            {"Extensions", "EXTENSIONS"},
     };
 
     private final FlowWorkspaceController controller;
+    private final AccessUiController access;
     private final TriggerInputsPanel inputPanel;
 
-    private final JLabel stepNameLabel = new JLabel("No step selected", SwingConstants.LEFT);
+    private final WrappedText summary = new WrappedText(" ", 640);
     private final JCheckBox enabledBox = new JCheckBox("Enable auto-trigger for this step");
-    private final Map<String, JCheckBox> toolBoxes = new LinkedHashMap<>();
-    private final DefaultTableModel criteriaModel = new DefaultTableModel(
-            new String[]{"Match rule"}, 0) {
+    final ChipField toolChips = ChipField.toggle(IntStream.range(0, TOOL_ENTRIES.length).mapToObj(i -> TOOL_ENTRIES[i][0]).toList());
+    private final DefaultTableModel criteriaModel = new DefaultTableModel(new String[]{"Match rule"}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final JTable criteriaTable = EnumLabels.install(new JTable(criteriaModel));
-    private final JComboBox<String> matchModeCombo = new JComboBox<>(new String[]{"All rules must match", "Any rule matches"});
-    private final JLabel criteriaHint = new JLabel(" ");
+    private final SegmentedControl<StepTriggerRule.MatchMode> matchMode = new SegmentedControl<StepTriggerRule.MatchMode>()
+            .addSegment(StepTriggerRule.MatchMode.ALL, "All rules", "Every match rule must match (AND)")
+            .addSegment(StepTriggerRule.MatchMode.ANY, "Any rule", "At least one match rule matches (OR)");
 
     private boolean refreshing = false;
     private String displayedFlowId;
     private String displayedStepId;
 
-    // Scope controls
-    private final JRadioButton scopeMatchedBtn  = new JRadioButton("Up to this step");
-    private final JRadioButton scopeSpecificBtn = new JRadioButton("Up to step:");
-    private final JRadioButton scopeFullBtn     = new JRadioButton("Full flow");
+    private final SegmentedControl<StepTriggerRule.ExecutionScope> scope = new SegmentedControl<StepTriggerRule.ExecutionScope>()
+            .addSegment(StepTriggerRule.ExecutionScope.MATCHED_STEP, "Up to this step", "Earlier steps, then this step on the live request")
+            .addSegment(StepTriggerRule.ExecutionScope.STOP_AT_STEP, "Up to step…", "Continue after this step until the chosen step")
+            .addSegment(StepTriggerRule.ExecutionScope.FULL_FLOW, "Full flow", "Continue to the last step");
     private final JComboBox<ScopeStepEntry> scopeStepCombo = new JComboBox<>();
     private final JLabel scopeWarningLabel = new JLabel(" ");
-    private final JCheckBox inheritSessionBox = new JCheckBox("Use session from triggering request for the entire execution");
-    private final JTextField sessionOriginsField = new JTextField(32);
+    private final JCheckBox inheritSessionBox = new JCheckBox("Use the session of the triggering request for the whole run");
+    final ChipField sessionOrigins = ChipField.free("Exact origin, e.g. https://api.example.test:443, then Enter").splitOnWhitespace(true);
 
-    /**
-     * Creates a trigger panel wired to the supplied controller.
-     *
-     * @param controller the workspace controller that owns step selection state
-     */
     public TriggerPanel(FlowWorkspaceController controller) {
         this(controller, null);
     }
 
     /** Creates a trigger editor with optional shared profile sources. */
-    public TriggerPanel(FlowWorkspaceController controller, dev.nquangit.corestra.ui.access.AccessUiController access) {
+    public TriggerPanel(FlowWorkspaceController controller, AccessUiController access) {
         super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller, "controller");
+        this.access = access;
         this.inputPanel = new TriggerInputsPanel(access, this::saveTrigger);
 
-        for (String[] e : TOOL_ENTRIES) {
-            JCheckBox cb = new JCheckBox(e[0]);
-            cb.setOpaque(false); cb.setFocusPainted(false);
-            toolBoxes.put(e[1], cb);
-        }
-        toolBoxes.get("EXTENSIONS").setToolTipText("Requests reported by Burp as Extensions; Corestra's own sends are excluded. Enable explicitly and keep host/path criteria specific.");
-
+        toolChips.setName("triggerTools");
+        toolChips.setToolTipText("No tool = never triggers. Extensions must be enabled explicitly (Corestra's own sends are excluded); keep host/path rules specific.");
         criteriaTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         criteriaTable.setFillsViewportHeight(true);
         criteriaTable.getTableHeader().setReorderingAllowed(false);
-        criteriaTable.setPreferredScrollableViewportSize(new Dimension(0, 100));
+        criteriaTable.setPreferredScrollableViewportSize(new Dimension(0, 90));
         criteriaTable.setName("triggerCriteria");
-        criteriaTable.setToolTipText("Right-click to add, edit, duplicate or remove; double-click to edit");
-        RowActions.on(criteriaTable)
+        TableHeaderBar criteriaBar = RowActions.on(criteriaTable)
                 .add("Add match rule", this::addCriterion)
                 .edit(this::editCriterion)
                 .item("Duplicate", this::duplicateCriterion)
                 .remove(this::removeCriterion)
                 .clearAll("match rules", this::clearAllCriteria)
-                .install();
+                .install().headerBar("Match rules");
+        criteriaBar.addTrailing(matchMode);
+        matchMode.setName("triggerMatchMode");
+        summary.setName("triggerSummary");
 
-        JScrollPane content = new JScrollPane(buildContent());
-        content.setBorder(BorderFactory.createEmptyBorder());
-        content.getVerticalScrollBar().setUnitIncrement(16);
-        add(content, BorderLayout.CENTER);
+        JComponent content = Section.stack(
+                summaryStrip(),
+                Section.of("When", "Which Burp tools and requests start this step.", whenBody(criteriaBar)),
+                Section.of("What runs", null, whatBody()),
+                Section.of("As whom", "Optional profile inputs; no login or session is injected automatically.", asWhomBody()),
+                Section.of("Where", "Extra origins that may share the triggering session (empty = its own origin only).", sessionOrigins));
+        content.setBorder(BorderFactory.createEmptyBorder(4, 8, 8, 8));
+        JScrollPane scroll = new JScrollPane(content);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        add(scroll, BorderLayout.CENTER);
         wireListeners();
         controller.addFlowChangeListener(this::refresh);
         refresh();
@@ -139,115 +140,60 @@ public final class TriggerPanel extends JPanel {
     // Layout
     // ─────────────────────────────────────────────────────────────────────────
 
-    private JPanel buildContent() {
-        JPanel p = new JPanel();
-        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-        p.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
-
-        Font base = UIManager.getFont("Label.font");
-        stepNameLabel.setForeground(UIManager.getColor("Label.disabledForeground"));
-        if (base != null) stepNameLabel.setFont(base.deriveFont(Font.ITALIC, base.getSize2D() - 0.5f));
-        stepNameLabel.setAlignmentX(LEFT_ALIGNMENT);
-        p.add(stepNameLabel);
-        p.add(Box.createVerticalStrut(6));
-
-        enabledBox.setOpaque(false); enabledBox.setFocusPainted(false);
-        enabledBox.setAlignmentX(LEFT_ALIGNMENT);
-        p.add(enabledBox);
-        p.add(Box.createVerticalStrut(10));
-
-        JLabel toolsLabel = dimLabel("Source tools:");
-        toolsLabel.setToolTipText("No selection = never triggers; Extensions must be enabled explicitly");
-        p.add(toolsLabel);
-        p.add(Box.createVerticalStrut(3));
-        // Four per row so the tool list wraps instead of forcing a wide panel.
-        JPanel toolRow = new JPanel(new java.awt.GridLayout(0, 4, 6, 0));
-        toolRow.setOpaque(false); toolRow.setAlignmentX(LEFT_ALIGNMENT);
-        toolRow.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
-        for (JCheckBox cb : toolBoxes.values()) toolRow.add(cb);
-        toolRow.setMaximumSize(new Dimension(560, toolRow.getPreferredSize().height));
-        p.add(toolRow);
-        p.add(Box.createVerticalStrut(10));
-
-        p.add(dimLabel("When triggered, execute:"));
-        p.add(Box.createVerticalStrut(3));
-        p.add(buildScopeRow());
-        p.add(Box.createVerticalStrut(2));
-        scopeWarningLabel.setForeground(new Color(0xF59E0B));
-        scopeWarningLabel.setAlignmentX(LEFT_ALIGNMENT);
-        Font warnFont = UIManager.getFont("Label.font");
-        if (warnFont != null) scopeWarningLabel.setFont(warnFont.deriveFont(warnFont.getSize2D() - 1f));
-        p.add(scopeWarningLabel);
-        p.add(Box.createVerticalStrut(10));
-
-        p.add(inputPanel);
-        p.add(Box.createVerticalStrut(10));
-
-        inheritSessionBox.setOpaque(false);
-        inheritSessionBox.setAlignmentX(LEFT_ALIGNMENT);
-        inheritSessionBox.setToolTipText("Pins the initiating Session Profile and tool across all executed steps; session changes stop the run");
-        p.add(inheritSessionBox);
-        p.add(Box.createVerticalStrut(3));
-        p.add(dimLabel("Extra session origins (comma-separated):"));
-        sessionOriginsField.setMaximumSize(new Dimension(Integer.MAX_VALUE, sessionOriginsField.getPreferredSize().height));
-        sessionOriginsField.setAlignmentX(LEFT_ALIGNMENT);
-        sessionOriginsField.setToolTipText("Empty = initiating origin only. Exact origins, e.g. https://api.example.test:443. Press Enter to save.");
-        p.add(sessionOriginsField);
-        p.add(Box.createVerticalStrut(10));
-
-        JPanel matchHeader = new JPanel();
-        matchHeader.setLayout(new BoxLayout(matchHeader, BoxLayout.X_AXIS));
-        matchHeader.setOpaque(false); matchHeader.setAlignmentX(LEFT_ALIGNMENT);
-        matchHeader.add(dimLabel("Match rules:"));
-        matchHeader.add(Box.createHorizontalStrut(6));
-        matchModeCombo.setName("triggerMatchMode");
-        matchModeCombo.setMaximumSize(matchModeCombo.getPreferredSize());
-        matchHeader.add(matchModeCombo);
-        matchHeader.add(Box.createHorizontalGlue());
-        p.add(matchHeader);
-        p.add(Box.createVerticalStrut(3));
-
-        JScrollPane scroll = new JScrollPane(criteriaTable);
-        scroll.setAlignmentX(LEFT_ALIGNMENT);
-        scroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, 130));
-        p.add(scroll);
-        p.add(Box.createVerticalStrut(2));
-        criteriaHint.setName("triggerCriteriaHint");
-        criteriaHint.setForeground(UIManager.getColor("Label.disabledForeground"));
-        criteriaHint.setAlignmentX(LEFT_ALIGNMENT);
-        p.add(criteriaHint);
-
-        return p;
+    private JComponent summaryStrip() {
+        JPanel strip = new JPanel(new BorderLayout(10, 0));
+        strip.setOpaque(false);
+        enabledBox.setOpaque(false);
+        strip.add(enabledBox, BorderLayout.WEST);
+        summary.setForeground(UiPalette.muted());
+        strip.add(summary, BorderLayout.CENTER);
+        return strip;
     }
 
-    private JLabel dimLabel(String text) {
-        Font base = UIManager.getFont("Label.font");
-        JLabel lbl = new JLabel(text);
-        if (base != null) lbl.setFont(base.deriveFont(base.getSize2D() - 0.5f));
-        lbl.setForeground(UIManager.getColor("Label.disabledForeground"));
-        lbl.setAlignmentX(LEFT_ALIGNMENT);
-        return lbl;
+    private JComponent whenBody(TableHeaderBar criteriaBar) {
+        JPanel tools = new JPanel(new BorderLayout(8, 0));
+        tools.setOpaque(false);
+        tools.add(new JLabel("Tools"), BorderLayout.WEST);
+        tools.add(toolChips, BorderLayout.CENTER);
+        JPanel criteria = new JPanel(new BorderLayout(0, 2));
+        criteria.setOpaque(false);
+        criteria.add(criteriaBar, BorderLayout.NORTH);
+        JComponent table = EmptyHint.wrap(criteriaTable, "No match rules: every request from the selected tools matches.",
+                EmptyHint.action("+ Add match rule", this::addCriterion));
+        table.setPreferredSize(new Dimension(0, 110));
+        criteria.add(table, BorderLayout.CENTER);
+        JPanel body = new JPanel(new BorderLayout(0, 6));
+        body.setOpaque(false);
+        body.add(tools, BorderLayout.NORTH);
+        body.add(criteria, BorderLayout.CENTER);
+        return body;
     }
 
-    private JPanel buildScopeRow() {
-        ButtonGroup bg = new ButtonGroup();
-        bg.add(scopeMatchedBtn); bg.add(scopeSpecificBtn); bg.add(scopeFullBtn);
-        scopeMatchedBtn.setOpaque(false);  scopeMatchedBtn.setFocusPainted(false);
-        scopeSpecificBtn.setOpaque(false); scopeSpecificBtn.setFocusPainted(false);
-        scopeFullBtn.setOpaque(false);     scopeFullBtn.setFocusPainted(false);
-
+    private JComponent whatBody() {
         JPanel row = new JPanel();
         row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS));
-        row.setOpaque(false); row.setAlignmentX(LEFT_ALIGNMENT);
-        row.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
-        row.add(scopeMatchedBtn);
-        row.add(Box.createHorizontalStrut(8));
-        row.add(scopeSpecificBtn);
-        row.add(Box.createHorizontalStrut(4));
+        row.setOpaque(false);
+        row.add(scope);
+        row.add(Box.createHorizontalStrut(6));
+        scopeStepCombo.setMaximumSize(new Dimension(260, scopeStepCombo.getPreferredSize().height));
         row.add(scopeStepCombo);
-        row.add(Box.createHorizontalStrut(8));
-        row.add(scopeFullBtn);
-        return row;
+        row.add(Box.createHorizontalGlue());
+        scopeWarningLabel.setForeground(UiPalette.Tone.WARN.foreground());
+        JPanel body = new JPanel(new BorderLayout(0, 2));
+        body.setOpaque(false);
+        body.add(row, BorderLayout.NORTH);
+        body.add(scopeWarningLabel, BorderLayout.SOUTH);
+        return body;
+    }
+
+    private JComponent asWhomBody() {
+        inheritSessionBox.setOpaque(false);
+        inheritSessionBox.setToolTipText("Pins the initiating Session Profile and tool across all executed steps; session changes stop the run");
+        JPanel body = new JPanel(new BorderLayout(0, 4));
+        body.setOpaque(false);
+        body.add(inputPanel, BorderLayout.CENTER);
+        body.add(inheritSessionBox, BorderLayout.SOUTH);
+        return body;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -255,20 +201,13 @@ public final class TriggerPanel extends JPanel {
     // ─────────────────────────────────────────────────────────────────────────
 
     private void wireListeners() {
-        // enabledBox and tool checkboxes save the trigger rule (enabled flag + tool filter).
-        // Criteria are saved directly by add/edit/remove actions.
-        inheritSessionBox.addActionListener(e -> { sessionOriginsField.setEnabled(inheritSessionBox.isSelected()); saveTrigger(); });
-        sessionOriginsField.addActionListener(e -> saveTrigger());
-        sessionOriginsField.addFocusListener(new java.awt.event.FocusAdapter() {
-            @Override public void focusLost(java.awt.event.FocusEvent event) { saveTrigger(); }
-        });
+        inheritSessionBox.addActionListener(e -> { sessionOrigins.setEnabled(inheritSessionBox.isSelected()); saveTrigger(); });
+        sessionOrigins.addChangeListener(values -> saveTrigger());
         enabledBox.addActionListener(e -> saveTrigger());
-        for (JCheckBox cb : toolBoxes.values()) cb.addActionListener(e -> saveTrigger());
-        scopeMatchedBtn.addActionListener(e -> { scopeStepCombo.setEnabled(false); saveTrigger(); });
-        scopeSpecificBtn.addActionListener(e -> { scopeStepCombo.setEnabled(true); saveTrigger(); });
-        scopeFullBtn.addActionListener(e -> { scopeStepCombo.setEnabled(false); saveTrigger(); });
+        toolChips.addChangeListener(values -> saveTrigger());
+        scope.addChangeListener(value -> { scopeStepCombo.setEnabled(value == StepTriggerRule.ExecutionScope.STOP_AT_STEP); saveTrigger(); });
         scopeStepCombo.addActionListener(e -> saveTrigger());
-        matchModeCombo.addActionListener(e -> saveTrigger());
+        matchMode.addChangeListener(value -> saveTrigger());
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -378,7 +317,7 @@ public final class TriggerPanel extends JPanel {
                 methodBoxes.put(method, box);
                 methodPanel.add(box);
             }
-            errorLabel.setForeground(new Color(0xDC2626));
+            errorLabel.setForeground(UiPalette.Tone.BAD.foreground());
 
             GridBagConstraints lc = new GridBagConstraints();
             lc.anchor = GridBagConstraints.WEST; lc.insets = new Insets(3, 0, 3, 8); lc.gridx = 0;
@@ -452,6 +391,7 @@ public final class TriggerPanel extends JPanel {
         }
     }
 
+
     // ─────────────────────────────────────────────────────────────────────────
     // Refresh
     // ─────────────────────────────────────────────────────────────────────────
@@ -469,105 +409,121 @@ public final class TriggerPanel extends JPanel {
             inputPanel.refresh(hasStep ? active : null, hasStep ? step : null);
             enabledBox.setEnabled(hasStep);
             inheritSessionBox.setEnabled(hasStep);
-            sessionOriginsField.setEnabled(hasStep && inheritSessionBox.isSelected());
-            toolBoxes.values().forEach(cb -> cb.setEnabled(hasStep));
-            matchModeCombo.setEnabled(hasStep);
+            toolChips.setEnabled(hasStep);
+            matchMode.setEnabled(hasStep);
             criteriaTable.setEnabled(hasStep);
+            scope.setEnabled(hasStep);
 
             if (!hasStep) {
-                stepNameLabel.setText(active != null
-                        ? "Select a step to configure its trigger" : "No flow selected");
+                summary.setText(active != null ? "Select a step to configure its trigger." : "No flow selected.");
                 enabledBox.setSelected(false);
-                inheritSessionBox.setSelected(false); sessionOriginsField.setText("");
-                toolBoxes.values().forEach(cb -> cb.setSelected(false));
+                inheritSessionBox.setSelected(false);
+                sessionOrigins.setValues(List.of());
+                sessionOrigins.setEnabled(false);
+                toolChips.setValues(List.of());
                 criteriaModel.setRowCount(0);
-                criteriaHint.setText(" ");
-                scopeMatchedBtn.setSelected(true);
+                scope.setSelected(StepTriggerRule.ExecutionScope.MATCHED_STEP);
                 scopeStepCombo.removeAllItems();
                 scopeStepCombo.setEnabled(false);
                 scopeWarningLabel.setText(" ");
-                scopeMatchedBtn.setEnabled(false);
-                scopeSpecificBtn.setEnabled(false);
-                scopeFullBtn.setEnabled(false);
                 return;
             }
 
-            stepNameLabel.setText("Step: " + step.name());
             StepTriggerRule rule = step.triggerRule();
             enabledBox.setSelected(rule.enabled());
             inheritSessionBox.setSelected(rule.inheritSession());
-            sessionOriginsField.setText(String.join(", ", rule.sessionOrigins()));
-            sessionOriginsField.setEnabled(rule.inheritSession());
+            if (!sessionOrigins.getValues().equals(rule.sessionOrigins())) sessionOrigins.setValues(rule.sessionOrigins());
+            sessionOrigins.setEnabled(rule.inheritSession());
 
             List<String> allowed = rule.allowedToolTypes();
-            toolBoxes.forEach((type, cb) ->
-                    cb.setSelected("EXTENSIONS".equals(type)
-                            ? allowed.contains(type) || allowed.contains("EXTENDER")
-                            : allowed.isEmpty() || allowed.contains(type)));
-
-            // Re-enable scope controls for a valid step.
-            scopeMatchedBtn.setEnabled(true);
-            scopeSpecificBtn.setEnabled(true);
-            scopeFullBtn.setEnabled(true);
-
-            // Populate scope combo with steps at or after the selected step.
-            List<FlowStep> allSteps = active.steps();
-            int matchedIdx = -1;
-            for (int i = 0; i < allSteps.size(); i++) {
-                if (allSteps.get(i).id().equals(step.id())) { matchedIdx = i; break; }
+            List<String> chosen = new ArrayList<>();
+            for (String[] entry : TOOL_ENTRIES) {
+                boolean on = "EXTENSIONS".equals(entry[1])
+                        ? allowed.contains(entry[1]) || allowed.contains("EXTENDER")
+                        : allowed.isEmpty() || allowed.contains(entry[1]);
+                if (on) chosen.add(entry[0]);
             }
+            toolChips.setValues(chosen);
+
+            List<FlowStep> allSteps = active.steps();
+            int matchedIdx = indexOf(active, step.id());
             scopeStepCombo.removeAllItems();
-            Map<String, Long> nameCounts = allSteps.stream().collect(java.util.stream.Collectors.groupingBy(
-                    s -> s.name().strip(), java.util.stream.Collectors.counting()));
+            Map<String, Long> nameCounts = allSteps.stream().collect(Collectors.groupingBy(s -> s.name().strip(), Collectors.counting()));
             for (int i = matchedIdx; i >= 0 && i < allSteps.size(); i++) {
                 scopeStepCombo.addItem(new ScopeStepEntry(allSteps.get(i).id(), stepLabel(allSteps.get(i), i, nameCounts)));
             }
-
-            // Set scope radio and combo from saved rule.
-            StepTriggerRule.ExecutionScope savedScope = rule.scope();
-            String savedStopId = rule.stopAtStepId();
-            switch (savedScope) {
-                case MATCHED_STEP -> { scopeMatchedBtn.setSelected(true); scopeStepCombo.setEnabled(false); }
-                case FULL_FLOW    -> { scopeFullBtn.setSelected(true);    scopeStepCombo.setEnabled(false); }
-                case STOP_AT_STEP -> {
-                    scopeSpecificBtn.setSelected(true); scopeStepCombo.setEnabled(true);
-                    for (int i = 0; i < scopeStepCombo.getItemCount(); i++) {
-                        if (scopeStepCombo.getItemAt(i).id.equals(savedStopId)) {
-                            scopeStepCombo.setSelectedIndex(i); break;
-                        }
-                    }
+            scope.setSelected(rule.scope());
+            scopeStepCombo.setEnabled(rule.scope() == StepTriggerRule.ExecutionScope.STOP_AT_STEP);
+            if (rule.scope() == StepTriggerRule.ExecutionScope.STOP_AT_STEP) {
+                for (int i = 0; i < scopeStepCombo.getItemCount(); i++) {
+                    if (scopeStepCombo.getItemAt(i).id.equals(rule.stopAtStepId())) { scopeStepCombo.setSelectedIndex(i); break; }
                 }
             }
+            // Reorder warning: the stop step moved before the matched step.
+            boolean reorderWarning = rule.scope() == StepTriggerRule.ExecutionScope.STOP_AT_STEP
+                    && !rule.stopAtStepId().isEmpty()
+                    && IntStream.range(0, scopeStepCombo.getItemCount()).noneMatch(i -> scopeStepCombo.getItemAt(i).id.equals(rule.stopAtStepId()));
+            scopeWarningLabel.setText(reorderWarning ? "⚠ The stop step is no longer reachable; runs fall back to \"Up to this step\"." : " ");
 
-            // Reorder warning: savedStopId present but not in combo (step moved before match).
-            boolean reorderWarning = savedScope == StepTriggerRule.ExecutionScope.STOP_AT_STEP
-                    && !savedStopId.isEmpty()
-                    && IntStream.range(0, scopeStepCombo.getItemCount())
-                            .noneMatch(i -> scopeStepCombo.getItemAt(i).id.equals(savedStopId));
-            scopeWarningLabel.setText(reorderWarning
-                    ? "⚠ Stop step is no longer reachable — will fall back to \"Up to this step\""
-                    : " ");
-
-            matchModeCombo.setSelectedIndex(rule.matchMode() == StepTriggerRule.MatchMode.ANY ? 1 : 0);
+            matchMode.setSelected(rule.matchMode());
             criteriaModel.setRowCount(0);
-            for (MatchCriterion c : rule.criteria()) {
-                criteriaModel.addRow(new Object[]{c.describe()});
-            }
-            criteriaHint.setText(rule.criteria().isEmpty()
-                    ? "No rules: matches every request. Right-click to add." : " ");
+            for (MatchCriterion c : rule.criteria()) criteriaModel.addRow(new Object[]{c.describe()});
+            summary.setText(summary(active, step, actorName(rule)));
         } finally {
             refreshing = false;
         }
+    }
+
+    private String actorName(StepTriggerRule rule) {
+        String id = rule.inputBindings().authProfileId();
+        if (access == null || id == null || id.isBlank()) return "";
+        return access.authProfile(id).map(profile -> profile.name()).orElse("");
+    }
+
+    private static int indexOf(FlowDefinition flow, String stepId) {
+        for (int i = 0; i < flow.steps().size(); i++) if (flow.steps().get(i).id().equals(stepId)) return i;
+        return -1;
+    }
+
+    /**
+     * One sentence describing the trigger, e.g. "Runs steps 1–3 as alice when Proxy/Repeater sends a request matching
+     * all 2 rules."
+     */
+    static String summary(FlowDefinition flow, FlowStep step, String actor) {
+        StepTriggerRule rule = step.triggerRule();
+        if (!rule.enabled()) return "Off: this step never starts automatically.";
+        List<String> tools = rule.allowedToolTypes();
+        if (tools.contains(StepTriggerRule.NO_TOOLS)) return "Never fires: no source tool is selected.";
+        String who = tools.isEmpty() ? "any Burp tool" : tools.stream().map(TriggerPanel::toolLabel).collect(Collectors.joining("/"));
+        int matched = indexOf(flow, step.id());
+        int stop = switch (rule.scope()) {
+            case MATCHED_STEP -> matched;
+            case FULL_FLOW -> flow.steps().size() - 1;
+            case STOP_AT_STEP -> {
+                int index = indexOf(flow, rule.stopAtStepId());
+                yield index >= matched ? index : matched;
+            }
+        };
+        String steps = stop <= 0 ? "step 1" : "steps 1–" + (stop + 1);
+        String as = rule.inheritSession() ? " with the triggering request's session"
+                : actor == null || actor.isBlank() ? "" : " as " + actor;
+        int count = rule.criteria().size();
+        String match = count == 0 ? "any request"
+                : count == 1 ? "a request matching 1 rule"
+                : "a request matching " + (rule.matchMode() == StepTriggerRule.MatchMode.ANY ? "any of " : "all ") + count + " rules";
+        return "Runs " + steps + as + " when " + who + " sends " + match + ".";
+    }
+
+    private static String toolLabel(String type) {
+        if ("EXTENDER".equals(type)) return "Extensions";
+        for (String[] entry : TOOL_ENTRIES) if (entry[1].equals(type)) return entry[0];
+        return type;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Save
     // ─────────────────────────────────────────────────────────────────────────
 
-    /**
-     * Saves the enabled flag and tool filter from the UI controls.
-     * Criteria changes go through {@link #commitCriteria} directly.
-     */
     private void saveTrigger() {
         if (refreshing) return;
         FlowStep step = controller.selectedStep();
@@ -576,30 +532,24 @@ public final class TriggerPanel extends JPanel {
         if (!Objects.equals(displayedFlowId, active.id()) || !Objects.equals(displayedStepId, step.id())) return;
         if (active.steps().stream().noneMatch(s -> s.id().equals(step.id()))) return;
 
+        List<String> chosen = toolChips.getValues();
         List<String> selectedTools = new ArrayList<>();
-        toolBoxes.forEach((type, cb) -> { if (cb.isSelected()) selectedTools.add(type); });
+        for (String[] entry : TOOL_ENTRIES) if (chosen.contains(entry[0])) selectedTools.add(entry[1]);
         // Empty legacy filters retain "all ordinary tools"; Extensions requires an explicit opt-in.
         List<String> allowedTools = selectedTools.isEmpty() ? List.of(StepTriggerRule.NO_TOOLS)
                 : selectedTools.size() == TOOL_ENTRIES.length - 1 && !selectedTools.contains("EXTENSIONS")
                 ? List.of() : List.copyOf(selectedTools);
 
-        StepTriggerRule.ExecutionScope scope = scopeMatchedBtn.isSelected()
-                ? StepTriggerRule.ExecutionScope.MATCHED_STEP
-                : scopeFullBtn.isSelected()
-                        ? StepTriggerRule.ExecutionScope.FULL_FLOW
-                        : StepTriggerRule.ExecutionScope.STOP_AT_STEP;
+        StepTriggerRule.ExecutionScope chosenScope = Objects.requireNonNullElse(scope.getSelected(), StepTriggerRule.ExecutionScope.MATCHED_STEP);
         ScopeStepEntry selectedStop = (ScopeStepEntry) scopeStepCombo.getSelectedItem();
-        String stopAtStepId = (scope == StepTriggerRule.ExecutionScope.STOP_AT_STEP && selectedStop != null)
-                ? selectedStop.id : "";
+        String stopAtStepId = chosenScope == StepTriggerRule.ExecutionScope.STOP_AT_STEP && selectedStop != null ? selectedStop.id : "";
 
         StepTriggerRule current = step.triggerRule();
         StepTriggerRule updated;
         try {
-            List<String> origins = java.util.Arrays.stream(sessionOriginsField.getText().split(","))
-                    .map(String::strip).filter(value -> !value.isEmpty()).toList();
-            updated = new StepTriggerRule(enabledBox.isSelected(), allowedTools, current.criteria(), scope,
-                    stopAtStepId, inheritSessionBox.isSelected(), origins, inputPanel.bindings(),
-                    matchModeCombo.getSelectedIndex() == 1 ? StepTriggerRule.MatchMode.ANY : StepTriggerRule.MatchMode.ALL);
+            updated = new StepTriggerRule(enabledBox.isSelected(), allowedTools, current.criteria(), chosenScope,
+                    stopAtStepId, inheritSessionBox.isSelected(), sessionOrigins.getValues(), inputPanel.bindings(),
+                    Objects.requireNonNullElse(matchMode.getSelected(), StepTriggerRule.MatchMode.ALL));
         } catch (IllegalArgumentException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid session origin", JOptionPane.ERROR_MESSAGE);
             return;
@@ -613,9 +563,7 @@ public final class TriggerPanel extends JPanel {
         if (active == null) return;
         FlowStep updated = step.withTriggerRule(newRule);
         List<FlowStep> steps = new ArrayList<>(active.steps());
-        for (int i = 0; i < steps.size(); i++) {
-            if (steps.get(i).id().equals(updated.id())) { steps.set(i, updated); break; }
-        }
+        steps.replaceAll(s -> s.id().equals(updated.id()) ? updated : s);
         controller.updateFlow(new FlowDefinition(
                 active.id(), active.name(), active.description(), active.enabled(),
                 steps, active.rules(), active.aggregation(), active.triggerConfig()));

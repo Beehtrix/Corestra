@@ -62,10 +62,16 @@ class FlowSettingsPanelTest {
 
             assertTrue(controller.flowSettingsSelected());
             assertNull(controller.selectedStep());
-            assertTrue(visible(detail, "flowSettingsPanel"));
+            assertTrue(controller.flowSettingsShown(), "the overlay is requested");
+            assertEquals(1, detail.getComponentCount(), "the step detail stays in place; settings open as an overlay");
             controller.setSelectedStep(controller.activeFlow().steps().get(1));
             assertFalse(controller.flowSettingsSelected());
-            assertFalse(visible(detail, "flowSettingsPanel"));
+            assertFalse(controller.flowSettingsShown());
+            FlowStep kept = controller.selectedStep();
+            controller.showFlowSettings(true);
+            assertTrue(controller.flowSettingsShown());
+            assertEquals(kept, controller.selectedStep(), "opening the overlay keeps the step detail behind it");
+            controller.showFlowSettings(false);
             controller.selectFlowSettings();
             controller.setActiveFlow(controller.activeFlow());
             assertFalse(controller.flowSettingsSelected(), "switching flow returns to the first step");
@@ -140,8 +146,19 @@ class FlowSettingsPanelTest {
         return null;
     }
 
-    private static boolean visible(Container cards, String name) {
-        Component panel = find(cards, name);
-        return panel != null && panel.isVisible();
+
+    @Test void flowPageSavesEnableAndSessionPrerequisiteSwitchesAndListsFourOverlayPages() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            FlowSettingsPanel panel = new FlowSettingsPanel(controller, null);
+            panel.showFlowSwitches();
+            assertEquals(List.of("Shared rules", "Default variables", "Target", "Flow"),
+                    panel.drawerSections().stream().map(dev.nquangit.corestra.ui.component.Drawer.Section::name).toList());
+            assertTrue(panel.flowEnabledBox.isSelected());
+            panel.flowEnabledBox.doClick();
+            assertFalse(controller.activeFlow().enabled());
+            panel.sessionHandlingBox.doClick();
+            assertTrue(controller.activeFlow().triggerConfig().sessionHandlingIntegrationEnabled());
+            assertFalse(controller.activeFlow().enabled(), "each switch keeps the other");
+        });
     }
 }

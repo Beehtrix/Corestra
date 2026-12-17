@@ -13,6 +13,7 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import java.awt.BorderLayout;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
@@ -99,15 +100,15 @@ final class TargetRuleForm extends JPanel {
         addRow(row++, "SNI", sni);
         addWide(row++, new WrappedText("Custom SNI needs the Montoya send mode.", 620));
 
-        errorLabel.setForeground(UiTheme.pick(new Color(0xB42318), new Color(0xFFB4AB)));
+        errorLabel.setForeground(dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground());
         addWide(row++, errorLabel);
         preview.setEditable(false);
         preview.setLineWrap(true);
         preview.setWrapStyleWord(true);
         preview.setName("targetRulePreview");
-        JPanel previewPanel = new JPanel(new GridBagLayout());
-        previewPanel.setBorder(BorderFactory.createTitledBorder("Preview"));
-        previewPanel.add(new JScrollPane(preview), constraints(0, 0, 1, 1, 1));
+        JPanel previewPanel = new JPanel(new BorderLayout(0, 4));
+        previewPanel.add(dev.nquangit.corestra.ui.component.Section.header("Preview", null), BorderLayout.NORTH);
+        previewPanel.add(new JScrollPane(preview), BorderLayout.CENTER);
         addWide(row, previewPanel);
 
         wireListeners();

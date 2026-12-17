@@ -18,6 +18,7 @@ import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.TableHeaderBar;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 
@@ -125,7 +126,7 @@ public final class RuleSummaryPanel extends JPanel {
             return text;
         });
 
-        RowActions.on(extractTable).add("Add extract rule", this::addExtractRule).edit(this::editSelectedExtractRule)
+        RowActions extractRows = RowActions.on(extractTable).add("Add extract rule", this::addExtractRule).edit(this::editSelectedExtractRule)
                 .copy("Copy placeholder", row -> cellText(extractModel, row, 6).isBlank() ? null : "{{" + cellText(extractModel, row, 6) + "}}")
                 .copyValue("Copy selector", row -> cellText(extractModel, row, 4))
                 .item("Copy rule(s) to clipboard", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copySelectedRules(true)).group(MenuGroup.CLIPBOARD)
@@ -135,7 +136,7 @@ public final class RuleSummaryPanel extends JPanel {
                 .add("Auto-extract from response…", this::suggestExtractRules).group(MenuGroup.SUGGEST)
                 .remove(this::removeSelectedExtractRule)
                 .clearAll("extract rules", this::clearAllExtractRules).install();
-        RowActions.on(injectTable).add("Add inject rule", this::addInjectRule).edit(this::editSelectedInjectRule)
+        RowActions injectRows = RowActions.on(injectTable).add("Add inject rule", this::addInjectRule).edit(this::editSelectedInjectRule)
                 .item("Copy rule(s) to clipboard", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copySelectedRules(false)).group(MenuGroup.CLIPBOARD)
                 .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> pasteRules(false)).group(MenuGroup.CLIPBOARD)
                 .item("Copy rule(s) to steps…", () -> copySelectedToSteps(false)).group(MenuGroup.CLIPBOARD)
@@ -144,10 +145,10 @@ public final class RuleSummaryPanel extends JPanel {
                 .remove(this::removeSelectedInjectRule)
                 .clearAll("inject rules", this::clearAllInjectRules).install();
 
-        JPanel extractSection = buildSection("Extract Rules", extractTable, this::suggestExtractRules,
-                "No extract rules. Right-click to add, or Auto to pick fields from the response.");
-        JPanel injectSection = buildSection("Inject Rules", injectTable, this::suggestInjectRules,
-                "No inject rules. Right-click to add, or Suggest to correlate earlier steps.");
+        JPanel extractSection = buildSection(extractRows.headerBar("Extract rules"), true, extractTable, this::addExtractRule, this::suggestExtractRules,
+                "No extract rules.");
+        JPanel injectSection = buildSection(injectRows.headerBar("Inject rules"), false, injectTable, this::addInjectRule, this::suggestInjectRules,
+                "No inject rules.");
 
         // Equal preferred widths → resetToPreferredSizes() places divider at available/2.
         // resizeWeight(0.5) keeps it 50/50 when the outer layout redistributes space.
@@ -196,26 +197,21 @@ public final class RuleSummaryPanel extends JPanel {
         return table;
     }
 
-    private static JPanel buildSection(String title, JTable table, Runnable onSuggest, String emptyHint) {
+    private static JPanel buildSection(TableHeaderBar header, boolean extract, JTable table, Runnable onAdd, Runnable onSuggest,
+                                       String emptyHint) {
         JPanel section = new JPanel(new BorderLayout(0, 2));
-        section.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-
-        JLabel titleLabel = new JLabel(title, SwingConstants.LEFT);
-        titleLabel.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 0));
-        titleLabel.setToolTipText("Right-click the table to add, edit, copy or remove; double-click or Enter edits; Delete removes; Ctrl+Alt+C copies the selected rules, Ctrl+V pastes rules");
-
-        boolean extract = title.equals("Extract Rules");
+        section.setBorder(BorderFactory.createEmptyBorder(2, 6, 4, 6));
+        header.setToolTipText("Right-click or ⋯ to add, edit, copy or remove; double-click or Enter edits; Delete removes; "
+                + "Ctrl+Alt+C copies the selected rules, Ctrl+V pastes rules");
         StyledButton suggestBtn = StyledButton.neutral(extract ? "Auto extract" : "Suggest");
         suggestBtn.setToolTipText(extract ? "Analyze the displayed response and choose fields to extract; no request is sent"
                 : "Suggest extract/inject rules by matching values captured from earlier steps, and by extractor names");
         suggestBtn.addActionListener(event -> onSuggest.run());
-
-        JPanel header = new JPanel(new BorderLayout());
-        header.add(titleLabel, BorderLayout.CENTER);
-        header.add(suggestBtn, BorderLayout.EAST);
-
+        header.addTrailing(suggestBtn);
         section.add(header, BorderLayout.NORTH);
-        section.add(EmptyHint.wrap(table, emptyHint), BorderLayout.CENTER);
+        section.add(EmptyHint.wrap(table, emptyHint,
+                EmptyHint.action(extract ? "+ Add extract rule" : "+ Add inject rule", onAdd),
+                EmptyHint.action(extract ? "Auto extract" : "Suggest", onSuggest)), BorderLayout.CENTER);
         return section;
     }
 
@@ -271,10 +267,10 @@ public final class RuleSummaryPanel extends JPanel {
         List<String> extract = effective.extractRules().stream().filter(rule -> !step.extractRules().contains(rule))
                 .map(rule -> rule.name() + " → " + rule.targetVariableName()).toList();
         if (inject.isEmpty() && extract.isEmpty()) return "";
-        return "From Flow settings (edit via ⚙ Flow settings): "
-                + (inject.isEmpty() ? "" : "inject before this step's rules: " + String.join(", ", inject))
-                + (inject.isEmpty() || extract.isEmpty() ? "" : "; ")
-                + (extract.isEmpty() ? "" : "extract after this step's extractors: " + String.join(", ", extract));
+        return "⚙ Flow settings also apply — "
+                + (inject.isEmpty() ? "" : "inject: " + String.join(", ", inject))
+                + (inject.isEmpty() || extract.isEmpty() ? "" : " · ")
+                + (extract.isEmpty() ? "" : "extract: " + String.join(", ", extract));
     }
 
     /** How an inject rule's value reads in rule tables. */

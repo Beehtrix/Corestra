@@ -26,7 +26,7 @@ import java.util.Objects;
  * <p>Layout:
  * <ul>
  *   <li><b>Left:</b> {@link StepListPanel} — ordered, drag-and-drop step list with enable/disable, rename and Send via; at most a third of the width.</li>
- *   <li><b>Strip:</b> {@link FlowEditorLogPanel} Editor / Flow Log toggles plus {@link RequestSendModeControl}.</li>
+ *   <li><b>Top:</b> {@link FlowToolbar}: run buttons, Run Context, Send via and the Editor / Flow Log switch.</li>
  *   <li><b>Right:</b> vertically split detail area:
  *     <ul>
  *       <li><b>Top:</b> {@link RequestResponsePanel} — Burp-native request/response editors.</li>
@@ -107,17 +107,22 @@ public final class FlowWorkspacePanel extends JPanel {
             }
         });
 
-        // Send via shares the Editor/Flow Log strip instead of taking its own row.
-        editorLog = new FlowEditorLogPanel(rightSplit, new FlowLogPanel(controller, executionLog, api),
-                new RequestSendModeControl(controller));
-        mainSplit = new StableSidebarSplitPane(stepList,
-                FlowSettingsPanel.withStepDetail(controller, editorLog, new FlowSettingsPanel(controller, accessController)), SIDEBAR_WIDTH);
+        // The flow toolbar hosts Send via and the Editor / Flow Log switch, so the editor area keeps its full height.
+        editorLog = new FlowEditorLogPanel(rightSplit, new FlowLogPanel(controller, executionLog, api), null, false);
+        FlowSettingsPanel settings = new FlowSettingsPanel(controller, accessController);
+        settings.showFlowSwitches();
+        mainSplit = new StableSidebarSplitPane(stepList, FlowSettingsPanel.withStepDetail(controller, editorLog, settings), SIDEBAR_WIDTH);
         mainSplit.setMaxSidebarRatio(MAX_SIDEBAR_RATIO);
         mainSplit.setName("flowRequestListSplit");
-        stepList.addHeaderControl(mainSplit.collapseButton());
         rightSplit.bindToggleKey(this);
 
-        add(mainSplit, BorderLayout.CENTER);
+        AddStepActions addStep = new AddStepActions(controller, api);
+        stepList.setAddAction("Paste raw request…", () -> addStep.pasteRaw(this));
+        stepList.addAddAction("From Proxy history…", () -> addStep.fromProxyHistory(this));
+
+        add(mainSplit, BorderLayout.CENTER); // first child: tests and callers read the split at index 0
+        add(new FlowToolbar(controller, accessController, mainSplit.collapseButton(),
+                new RequestSendModeControl(controller), editorLog.viewSwitch()), BorderLayout.NORTH);
     }
 
     // Preserve per-flow view preferences without retaining another native editor workspace.
@@ -172,15 +177,9 @@ public final class FlowWorkspacePanel extends JPanel {
         tabs.addTab("Target", new StepTargetPanel(controller));
         tabs.addTab("Conditions & Actions", new ConditionActionPanel(controller));
         tabs.addTab("Execution", new ExecutionPanel(controller, accessController));
-        tabs.addTab("Auto Trigger Flow", new TriggerPanel(controller, accessController));
+        tabs.addTab("Auto Trigger", new TriggerPanel(controller, accessController));
         tabs.addTab("Aggregation", new AggregationPanel(controller));
         tabs.addTab("Notes", buildNotesPanel(controller));
-
-        // Slightly smaller font for the detail tab strip to visually subordinate it
-        java.awt.Font tabFont = tabs.getFont();
-        if (tabFont != null) {
-            tabs.setFont(tabFont.deriveFont(tabFont.getSize2D() - 1f));
-        }
 
         return tabs;
     }

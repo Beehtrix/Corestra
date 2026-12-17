@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.SegmentedControl;
+
 import javax.swing.*;
 import java.awt.*;
 
@@ -7,7 +9,9 @@ import java.awt.*;
 public final class FlowEditorLogPanel extends JPanel {
     private final CardLayout layout = new CardLayout();
     private final JPanel cards = new JPanel(layout);
-    private final JToggleButton editor = new JToggleButton("Editor"), history = new JToggleButton("Flow Log");
+    private final SegmentedControl<Boolean> view = new SegmentedControl<Boolean>()
+            .addSegment(false, "Editor", "Edit the selected request, its response and rules")
+            .addSegment(true, "Flow Log", "Use the full workspace to browse actual sent requests and received responses");
 
     /** Reuses the supplied editor and log at full available height. */
     public FlowEditorLogPanel(JComponent editorPanel, FlowLogPanel logPanel) {
@@ -16,33 +20,36 @@ public final class FlowEditorLogPanel extends JPanel {
 
     /** Same, with an extra control (e.g. Send via) on the right of the compact view strip. */
     public FlowEditorLogPanel(JComponent editorPanel, FlowLogPanel logPanel, JComponent trailing) {
-        super(new BorderLayout());
-        JPanel toggles = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
-        toggles.setOpaque(false);
-        ButtonGroup group = new ButtonGroup();
-        Font font = UIManager.getFont("Label.font");
-        for (JToggleButton button : new JToggleButton[]{editor, history}) {
-            group.add(button); toggles.add(button);
-            button.putClientProperty("JButton.buttonType", "toolBarButton");
-            button.setMargin(new Insets(1, 6, 1, 6)); button.setFocusPainted(false);
-            if (font != null) button.setFont(font.deriveFont(font.getSize2D() - 1f));
-        }
-        editor.setToolTipText("Edit the selected request, its response and rules");
-        history.setToolTipText("Use the full workspace to browse actual sent requests and received responses");
-        JPanel strip = new JPanel(new BorderLayout(8, 0));
-        strip.setBorder(BorderFactory.createEmptyBorder(1, 2, 1, 4));
-        strip.add(toggles, BorderLayout.WEST);
-        if (trailing != null) strip.add(trailing, BorderLayout.EAST);
-        cards.add(editorPanel, "editor"); cards.add(logPanel, "log");
-        editor.addActionListener(e -> showLog(false)); history.addActionListener(e -> showLog(true));
-        add(strip, BorderLayout.NORTH); add(cards, BorderLayout.CENTER); showLog(false);
+        this(editorPanel, logPanel, trailing, true);
     }
 
+    /**
+     * @param showStrip false when the caller hosts {@link #viewSwitch()} (and its own trailing controls) elsewhere,
+     *                  e.g. in the Flowise flow toolbar
+     */
+    public FlowEditorLogPanel(JComponent editorPanel, FlowLogPanel logPanel, JComponent trailing, boolean showStrip) {
+        super(new BorderLayout());
+        view.setName("editorLogSwitch");
+        cards.add(editorPanel, "editor"); cards.add(logPanel, "log");
+        view.addChangeListener(log -> layout.show(cards, log ? "log" : "editor"));
+        if (showStrip) {
+            JPanel strip = new JPanel(new BorderLayout(8, 0));
+            strip.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 4));
+            strip.add(view, BorderLayout.WEST);
+            if (trailing != null) strip.add(trailing, BorderLayout.EAST);
+            add(strip, BorderLayout.NORTH);
+        }
+        add(cards, BorderLayout.CENTER); showLog(false);
+    }
+
+    /** The Editor / Flow Log switch, for callers that place it in their own toolbar. */
+    public SegmentedControl<Boolean> viewSwitch() { return view; }
+
     /** Returns whether the full-height history view is active. */
-    public boolean isLogVisible() { return history.isSelected(); }
+    public boolean isLogVisible() { return Boolean.TRUE.equals(view.getSelected()); }
 
     /** Changes views without modifying the selected request or any unsaved editor content. */
     public void showLog(boolean visible) {
-        (visible ? history : editor).setSelected(true); layout.show(cards, visible ? "log" : "editor");
+        view.setSelected(visible); layout.show(cards, visible ? "log" : "editor");
     }
 }

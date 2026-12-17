@@ -164,10 +164,8 @@ final class ValueTransformHelp {
             output.setText(result.success() ? result.value() : "");
         });
         JPanel values = new JPanel(new java.awt.GridLayout(2, 1, 0, 6));
-        JScrollPane samplePane = new JScrollPane(sample);
-        samplePane.setBorder(BorderFactory.createTitledBorder("Sample input"));
-        JScrollPane outputPane = new JScrollPane(output);
-        outputPane.setBorder(BorderFactory.createTitledBorder("Transformed output"));
+        JPanel samplePane = labelled("Sample input", new JScrollPane(sample));
+        JPanel outputPane = labelled("Transformed output", new JScrollPane(output));
         values.add(samplePane);
         values.add(outputPane);
         JPanel actions = new JPanel(new BorderLayout(4, 4));
@@ -182,5 +180,12 @@ final class ValueTransformHelp {
         panel.add(values, BorderLayout.CENTER);
         panel.add(actions, BorderLayout.SOUTH);
         MessageDialogs.showMessageDialog(transforms, panel, "Value transforms", JOptionPane.PLAIN_MESSAGE);
+    }
+
+    private static JPanel labelled(String title, java.awt.Component content) {
+        JPanel panel = new JPanel(new BorderLayout(0, 2));
+        panel.add(dev.nquangit.corestra.ui.component.Section.header(title, null), BorderLayout.NORTH);
+        panel.add(content, BorderLayout.CENTER);
+        return panel;
     }
 }
