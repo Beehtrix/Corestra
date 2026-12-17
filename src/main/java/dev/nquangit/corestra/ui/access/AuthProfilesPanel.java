@@ -73,6 +73,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         return () -> {
             if (editingEnabled) {
                 action.run();
+            } else {
+                dev.nquangit.corestra.ui.component.Toast.show(table, AuthenticationPanel.LOCKED);
             }
         };
     }
@@ -187,6 +189,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     void setEditingEnabled(boolean enabled) {
         editingEnabled = enabled;
+        table.setEnabled(enabled); // greyed while locked; actions explain why they are ignored
     }
 
     private void showEditError(RuntimeException exception) {

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
@@ -95,7 +96,7 @@ public final class ResponseExtractionDialog {
                 if (isCancelled() || !dialog.isDisplayable()) return;
                 try {
                     var result = get(); candidates.addAll(result.candidates());
-                    for (var c : candidates) model.addRow(new Object[]{false, c.type().name(), c.selector(), c.preview(), c.variable()});
+                    for (var c : candidates) model.addRow(new Object[]{false, EnumLabels.label(c.type()), c.selector(), c.preview(), c.variable()});
                     notes.setText(candidates.size() + " suggestion(s). " + String.join("\n", result.notes()));
                     save.setEnabled(!candidates.isEmpty());
                 } catch (Exception failed) { notes.setText("Could not analyze this response. Existing rules are unchanged."); }

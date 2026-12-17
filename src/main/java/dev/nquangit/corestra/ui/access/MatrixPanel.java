@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -118,7 +119,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 return columnIndex == 5 ? Boolean.class : Object.class;
             }
         };
-        table = new JTable(tableModel);
+        table = EnumLabels.install(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(7));
         RowActions.on(table)
@@ -449,17 +450,35 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         if (!config.dryRun() && !confirmRaceRun(testCase, config)) {
             return;
         }
-        try {
-            RaceRunResult result = controller.runRace(config);
-            refresh();
-            MessageDialogs.showMessageDialog(
-                    this,
-                    new RaceResultPanel(result),
-                    "Race Result",
-                    JOptionPane.INFORMATION_MESSAGE);
-        } catch (RuntimeException exception) {
-            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Race Run Failed", JOptionPane.ERROR_MESSAGE);
-        }
+        setRunningState(true);
+        stopButton.setEnabled(false); // race runs cannot be stopped midway
+        progressLabel.setText(config.dryRun() ? "Rendering race..." : "Running race...");
+        new SwingWorker<RaceRunResult, Void>() {
+            @Override
+            protected RaceRunResult doInBackground() {
+                return controller.runRace(config);
+            }
+
+            @Override
+            protected void done() {
+                setRunningState(false);
+                try {
+                    RaceRunResult result = get();
+                    progressLabel.setText("Race finished");
+                    refresh();
+                    MessageDialogs.showMessageDialog(
+                            MatrixPanel.this,
+                            new RaceResultPanel(result),
+                            "Race Result",
+                            JOptionPane.INFORMATION_MESSAGE);
+                } catch (Exception exception) {
+                    progressLabel.setText("Race failed");
+                    refresh();
+                    MessageDialogs.showMessageDialog(MatrixPanel.this, rootMessage(exception), "Race Run Failed",
+                            JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
     private boolean confirmRaceRun(AccessTestCase testCase, RaceRunConfig config) {
@@ -685,8 +704,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         private final JCheckBox dryRun = new JCheckBox("Dry-run / render only", false);
         private final JCheckBox postChecks = new JCheckBox("Run post-checks after batch", true);
         private final JCheckBox teardown = new JCheckBox("Run teardown after batch", true);
-        private final JComboBox<RaceScenarioMode> scenarioMode = new JComboBox<>(RaceScenarioMode.values());
-        private final JComboBox<RaceAuthMode> authMode = new JComboBox<>(RaceAuthMode.values());
+        private final JComboBox<RaceScenarioMode> scenarioMode = EnumLabels.combo(RaceScenarioMode.values());
+        private final JComboBox<RaceAuthMode> authMode = EnumLabels.combo(RaceAuthMode.values());
         private final JLabel total = new JLabel();
 
         RaceOptionsPanel(AccessTestCase testCase) {
@@ -759,7 +778,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                         Math.max(0L, worker.finishedAtEpochMillis() - worker.releasedAtEpochMillis()),
                         worker.reason()});
             }
-            JTable table = new JTable(model);
+            JTable table = EnumLabels.install(new JTable(model));
             table.setFillsViewportHeight(true);
             add(summary, BorderLayout.NORTH);
             add(new JScrollPane(table), BorderLayout.CENTER);
@@ -858,21 +877,21 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
     private static final class MatrixGenerationOptionsPanel extends JPanel {
         private final JComboBox<MatrixGenerationStrategy> strategy =
-                new JComboBox<>(MatrixGenerationStrategy.values());
+                EnumLabels.combo(MatrixGenerationStrategy.values());
         private final JComboBox<ExpectedResult> adminExpected =
-                new JComboBox<>(new ExpectedResult[]{ExpectedResult.REVIEW, ExpectedResult.ALLOW});
+                EnumLabels.combo(new ExpectedResult[]{ExpectedResult.REVIEW, ExpectedResult.ALLOW});
         private final JComboBox<ExpectedResult> roleEscalationExpected =
-                new JComboBox<>(new ExpectedResult[]{ExpectedResult.REVIEW, ExpectedResult.DENY});
+                EnumLabels.combo(new ExpectedResult[]{ExpectedResult.REVIEW, ExpectedResult.DENY});
         private final JComboBox<ExpectedResult> crossTenantExpected =
-                new JComboBox<>(new ExpectedResult[]{ExpectedResult.DENY, ExpectedResult.REVIEW});
+                EnumLabels.combo(new ExpectedResult[]{ExpectedResult.DENY, ExpectedResult.REVIEW});
         private final JComboBox<ExpectedResult> crossBranchExpected =
-                new JComboBox<>(new ExpectedResult[]{ExpectedResult.DENY, ExpectedResult.REVIEW});
+                EnumLabels.combo(new ExpectedResult[]{ExpectedResult.DENY, ExpectedResult.REVIEW});
         private final JComboBox<ExpectedResult> makerSelfExpected =
-                new JComboBox<>(new ExpectedResult[]{ExpectedResult.DENY, ExpectedResult.REVIEW});
+                EnumLabels.combo(new ExpectedResult[]{ExpectedResult.DENY, ExpectedResult.REVIEW});
         private final JComboBox<ExpectedResult> checkerApprovalExpected =
-                new JComboBox<>(new ExpectedResult[]{ExpectedResult.REVIEW, ExpectedResult.ALLOW, ExpectedResult.DENY});
+                EnumLabels.combo(new ExpectedResult[]{ExpectedResult.REVIEW, ExpectedResult.ALLOW, ExpectedResult.DENY});
         private final JComboBox<ExpectedResult> defaultReviewExpected =
-                new JComboBox<>(new ExpectedResult[]{ExpectedResult.REVIEW, ExpectedResult.DENY, ExpectedResult.ALLOW});
+                EnumLabels.combo(new ExpectedResult[]{ExpectedResult.REVIEW, ExpectedResult.DENY, ExpectedResult.ALLOW});
         private final JTextField tenantKey = new JTextField("tenantId", 10);
         private final JTextField branchKey = new JTextField("branchId", 10);
         private final JTextField makerRole = new JTextField("MAKER", 10);
@@ -1029,11 +1048,11 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     return String.class;
                 }
             };
-            JTable previewTable = new JTable(model);
+            JTable previewTable = EnumLabels.install(new JTable(model));
             previewTable.setFillsViewportHeight(true);
             previewTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             previewTable.getColumnModel().getColumn(5)
-                    .setCellEditor(new DefaultCellEditor(new JComboBox<>(ExpectedResult.values())));
+                    .setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExpectedResult.values())));
             for (GeneratedMatrixRow generatedRow : this.rows) {
                 AccessTestCase row = generatedRow.row();
                 model.addRow(new Object[]{
@@ -1107,25 +1126,25 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     private static final class MatrixRowFormPanel extends JPanel {
         private final List<FlowDefinition> flows;
         private final JTextField name = new JTextField(24);
-        private final JComboBox<AccessTargetType> targetType = new JComboBox<>(AccessTargetType.values());
+        private final JComboBox<AccessTargetType> targetType = EnumLabels.combo(AccessTargetType.values());
         private final JComboBox<AccessUi.Option> template;
         private final JComboBox<AccessUi.Option> flowTarget;
         private final JComboBox<AccessUi.Option> auth;
         private final JComboBox<AccessUi.Option> data;
         private final JTextField environment = new JTextField(12);
-        private final JComboBox<ExpectedResult> expected = new JComboBox<>(ExpectedResult.values());
+        private final JComboBox<ExpectedResult> expected = EnumLabels.combo(ExpectedResult.values());
         private final JComboBox<AccessUi.Option> evaluationProfile;
         private final JCheckBox enabled = new JCheckBox("Enabled", true);
-        private final JComboBox<SetupMode> setupMode = new JComboBox<>(SetupMode.values());
+        private final JComboBox<SetupMode> setupMode = EnumLabels.combo(SetupMode.values());
         private final JComboBox<AccessUi.Option> setupFlow;
         private final JComboBox<AccessUi.Option> untilBeforeStep = new JComboBox<>();
-        private final JComboBox<SetupAuthBinding> setupAuthBinding = new JComboBox<>(SetupAuthBinding.values());
+        private final JComboBox<SetupAuthBinding> setupAuthBinding = EnumLabels.combo(SetupAuthBinding.values());
         private final JComboBox<AccessUi.Option> setupAuthProfile;
-        private final JComboBox<ScenarioPolicy> scenarioPolicy = new JComboBox<>(ScenarioPolicy.values());
+        private final JComboBox<ScenarioPolicy> scenarioPolicy = EnumLabels.combo(ScenarioPolicy.values());
         private final JComboBox<AccessUi.Option> scenarioInstance;
-        private final JComboBox<TeardownMode> teardownMode = new JComboBox<>(TeardownMode.values());
+        private final JComboBox<TeardownMode> teardownMode = EnumLabels.combo(TeardownMode.values());
         private final JComboBox<AccessUi.Option> teardownFlow;
-        private final JComboBox<TeardownAuthBinding> teardownAuthBinding = new JComboBox<>(TeardownAuthBinding.values());
+        private final JComboBox<TeardownAuthBinding> teardownAuthBinding = EnumLabels.combo(TeardownAuthBinding.values());
         private final JComboBox<AccessUi.Option> teardownAuthProfile;
         private final JCheckBox teardownRunOnSuccess = new JCheckBox("Run on success", true);
         private final JCheckBox teardownRunOnFailure = new JCheckBox("Run on failure");
@@ -1303,9 +1322,9 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     return columnIndex == 1 ? Boolean.class : Object.class;
                 }
             };
-            table = new JTable(model);
+            table = EnumLabels.install(new JTable(model));
             table.getColumnModel().getColumn(3)
-                    .setCellEditor(new DefaultCellEditor(new JComboBox<>(PostCheckAuthBinding.values())));
+                    .setCellEditor(new DefaultCellEditor(EnumLabels.combo(PostCheckAuthBinding.values())));
             table.getColumnModel().getColumn(TEMPLATE).setCellEditor(optionEditor(templates));
             table.getColumnModel().getColumn(AUTH_PROFILE).setCellEditor(optionEditor(authProfiles));
             table.getColumnModel().getColumn(DATA_PROFILE).setCellEditor(optionEditor(dataProfiles));

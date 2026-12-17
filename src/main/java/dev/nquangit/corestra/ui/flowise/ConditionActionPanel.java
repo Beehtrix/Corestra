@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -64,7 +65,7 @@ public final class ConditionActionPanel extends JPanel {
         super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller, "controller");
         this.model = readOnlyModel();
-        this.table = new JTable(model);
+        this.table = EnumLabels.install(new JTable(model));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setFillsViewportHeight(true);
         table.getTableHeader().setReorderingAllowed(false);
@@ -203,7 +204,7 @@ public final class ConditionActionPanel extends JPanel {
     private static final class RuleDialog {
         private final JTextField name = new JTextField(24);
         private final JCheckBox enabled = new JCheckBox("Enabled");
-        private final JComboBox<ConditionMatchPolicy> matchPolicy = new JComboBox<>(ConditionMatchPolicy.values());
+        private final JComboBox<ConditionMatchPolicy> matchPolicy = EnumLabels.combo(ConditionMatchPolicy.values());
         private final ConditionTable conditions;
         private final ActionTable actions;
         private final String id;
@@ -314,7 +315,7 @@ public final class ConditionActionPanel extends JPanel {
                 if (!applies(row, 6) && bool(row, 6)) super.setValueAt(false, row, 6);
             }
         };
-        private final JTable table = new JTable(model);
+        private final JTable table = EnumLabels.install(new JTable(model));
 
         /** Selector only for named lookups; value and Case only where the operator compares (Case not for regex/numbers). */
         private boolean applies(int row, int column) {
@@ -331,9 +332,9 @@ public final class ConditionActionPanel extends JPanel {
             super(new BorderLayout());
             table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             table.setFillsViewportHeight(true);
-            table.getColumnModel().getColumn(1).setCellEditor(new DefaultCellEditor(new JComboBox<>(StepConditionSource.values())));
-            table.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(new JComboBox<>(StepConditionOperator.values())));
-            table.getColumnModel().getColumn(4).setCellEditor(new DefaultCellEditor(new JComboBox<>(ConditionValueSource.values())));
+            table.getColumnModel().getColumn(1).setCellEditor(new DefaultCellEditor(EnumLabels.combo(StepConditionSource.values())));
+            table.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(EnumLabels.combo(StepConditionOperator.values())));
+            table.getColumnModel().getColumn(4).setCellEditor(new DefaultCellEditor(EnumLabels.combo(ConditionValueSource.values())));
             hideIdColumn(table, 8);
             ConditionalCells.install(table, 2, row -> applies(row, 2), null,
                     row -> switch (enumValue(row, 1, StepConditionSource.class, StepConditionSource.RESPONSE_STATUS)) {
@@ -478,7 +479,7 @@ public final class ConditionActionPanel extends JPanel {
             this.table = new ActionJTable(model, flowOptions);
             table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             table.setFillsViewportHeight(true);
-            table.getColumnModel().getColumn(1).setCellEditor(new DefaultCellEditor(new JComboBox<>(StepActionType.values())));
+            table.getColumnModel().getColumn(1).setCellEditor(new DefaultCellEditor(EnumLabels.combo(StepActionType.values())));
             hideIdColumn(table, 3);
             ConditionalCells.install(table, 2, this::parametersEditable, (row, value) -> {
                 String text = Objects.toString(value, "").strip();

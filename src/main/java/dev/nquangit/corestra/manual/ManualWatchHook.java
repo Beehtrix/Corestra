@@ -14,6 +14,7 @@ import dev.nquangit.corestra.integration.watch.RepeaterWatchHttpHandler;
 import dev.nquangit.corestra.integration.watch.WatchScopeMatcher;
 import dev.nquangit.corestra.watch.WatchDefinition;
 import dev.nquangit.corestra.watch.WatchEngine;
+import dev.nquangit.corestra.watch.WatchProbeContexts;
 import dev.nquangit.corestra.watch.WatchResult;
 import dev.nquangit.corestra.watch.WatchSnapshot;
 
@@ -58,6 +59,7 @@ public final class ManualWatchHook {
     private volatile boolean enabled;
     private volatile Function<String, String> laneResolver = Function.identity();
     private volatile String probeAs = "";
+    private volatile WatchProbeContexts probeContexts;
 
     /** Creates a disabled hook over the Watch repository contents and engine. */
     public ManualWatchHook(Supplier<List<WatchDefinition>> definitions, WatchEngine engine, ExtractionService extraction) {
@@ -75,6 +77,8 @@ public final class ManualWatchHook {
     public void setProbeAs(String ownerLaneKey) { probeAs = ownerLaneKey == null ? "" : ownerLaneKey.strip(); }
     /** Returns the owner lane key, or "" when each lane probes as itself. */
     public String probeAs() { return probeAs; }
+    /** Remembers each matched send's variables and probe header lines here (for "Test probe"); null = off. */
+    public void setProbeContexts(WatchProbeContexts contexts) { probeContexts = contexts; }
     /** Adds a result listener (called on the sending thread). */
     public void addListener(Consumer<Result> listener) { listeners.add(Objects.requireNonNull(listener)); }
     /** Removes a result listener. */
@@ -120,7 +124,10 @@ public final class ManualWatchHook {
         WatchSnapshot before;
         try {
             variables = variables(definition, request, notes);
-            inherited = inherit(definition, probeLines(lane, origin, ownLines, notes));
+            List<String> lines = probeLines(lane, origin, ownLines, notes);
+            inherited = WatchProbeContexts.inherited(definition, lines);
+            WatchProbeContexts contexts = probeContexts;
+            if (contexts != null) contexts.remember(definition.id(), variables, lines, "Manual Testing");
             before = engine.capture(definition, variables, inherited);
             if (before == null) before = WatchSnapshot.failed(System.currentTimeMillis(), 0, "BEFORE capture returned nothing");
         } catch (RuntimeException failure) {
@@ -190,15 +197,6 @@ public final class ManualWatchHook {
         }
         notes.add("probed with the headers of owner lane '" + owner + "' (its last request to " + origin + ")");
         return ownerLines;
-    }
-
-    private static List<String> inherit(WatchDefinition definition, List<String> lines) {
-        Set<String> names = new LinkedHashSet<>();
-        for (String name : definition.probe().inheritHeaders()) names.add(name.toLowerCase(Locale.ROOT));
-        return lines.stream().filter(line -> {
-            int colon = line.indexOf(':');
-            return colon > 0 && names.contains(line.substring(0, colon).strip().toLowerCase(Locale.ROOT));
-        }).toList();
     }
 
     private String lane(String runId) {

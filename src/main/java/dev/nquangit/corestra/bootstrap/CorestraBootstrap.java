@@ -392,13 +392,18 @@ public final class CorestraBootstrap {
         MontoyaWatchProbeClient watchProbeClient = new MontoyaWatchProbeClient(api, trafficOrigin);
         registry.registerCloseable(watchProbeClient);
         WatchEngine watchEngine = new DefaultWatchEngine(watchProbeClient);
+        // "Test probe" reuses the variables/headers of the last live request each watch matched (memory only).
+        var watchProbeContexts = new dev.nquangit.corestra.watch.WatchProbeContexts();
         WatchPanel watchPanel = new WatchPanel(watchRepository, api,
-                definition -> watchEngine.capture(definition, java.util.Map.of(), java.util.List.of()));
+                definition -> watchProbeContexts.test(watchEngine, definition));
         registry.registerCloseable(watchPanel);
         // Manual Testing is built earlier; its transport late-binds the Watch hook (off until the user enables it).
         var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
+        manualWatch.setProbeContexts(watchProbeContexts);
         manualTransport.setWatchHook(manualWatch);
-        manualPanel.installWatch(manualWatch);
+        var manualWatchPanel = manualPanel.installWatch(manualWatch);
+        manualWatch.addListener(result -> javax.swing.SwingUtilities.invokeLater(() -> watchPanel.showResult(
+                result.result(), "Manual · " + manualWatchPanel.laneLabel(result.laneKey()))));
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
         rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);
@@ -552,6 +557,7 @@ public final class CorestraBootstrap {
         RepeaterWatchHttpHandler repeaterWatchHttpHandler = new RepeaterWatchHttpHandler(
                 watchRepository::load, watchEngine, extractionService, autoTriggerHttpHandler,
                 trafficOrigin, watchPanel::showResult, errorLog.sink(CorestraLog.Area.WATCH, CorestraLog.Level.WARN));
+        repeaterWatchHttpHandler.setProbeContexts(watchProbeContexts);
         registry.registerCloseable(repeaterWatchHttpHandler);
         api.http().registerHttpHandler(repeaterWatchHttpHandler);
 

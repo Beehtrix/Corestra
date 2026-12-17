@@ -28,7 +28,8 @@ public enum HotkeyAction {
     PASTE_RULES("rules.paste", "Paste rules", "Flowise rules", Kind.LOCAL, MenuShortcut.VALUE + "+V"),
     MOVE_UP("list.moveUp", "Move up", "Lists", Kind.LOCAL, "Alt+Up"),
     MOVE_DOWN("list.moveDown", "Move down", "Lists", Kind.LOCAL, "Alt+Down"),
-    TOGGLE_DETAILS("workspace.toggleDetails", "Collapse / restore detail tabs", "Flowise & Manual Testing", Kind.LOCAL, "Ctrl+Alt+D");
+    TOGGLE_DETAILS("workspace.toggleDetails", "Collapse / restore detail tabs", "Flowise & Manual Testing", Kind.LOCAL, "Ctrl+Alt+D"),
+    NOTES_SAVE("flowise.notes.save", "Save step notes (also saved on focus loss)", "Flowise", Kind.LOCAL, "Ctrl+S");
 
     /** Hotkey registration scope. */
     public enum Kind { BURP, GLOBAL, LOCAL }

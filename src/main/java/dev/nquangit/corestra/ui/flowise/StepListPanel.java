@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
@@ -1401,7 +1402,7 @@ public final class StepListPanel extends JPanel {
     private static final class MatrixTargetPanel extends JPanel {
         private final JComboBox<ComboItem> auth = new JComboBox<>();
         private final JComboBox<ComboItem> data = new JComboBox<>();
-        private final JComboBox<ExpectedResult> expected = new JComboBox<>(ExpectedResult.values());
+        private final JComboBox<ExpectedResult> expected = EnumLabels.combo(ExpectedResult.values());
 
         private MatrixTargetPanel(AccessUiController controller) {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
