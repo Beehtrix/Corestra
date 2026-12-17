@@ -7,6 +7,7 @@ import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EnabledToggle;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Section;
 
@@ -54,6 +55,13 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
                 .clearAll("data profiles", this::deleteAllProfiles)
                 .install();
 
+        EnabledToggle.install(table, 2, "Data Profile", () -> true, "",
+                modelRow -> controller.dataProfile((String) tableModel.getValueAt(modelRow, 3)).map(profile ->
+                        EnabledToggle.row(profile.name(), profile.enabled(),
+                                () -> DisableConsequences.dataProfile(profile.id(), controller.testCases()),
+                                enabled -> controller.saveDataProfile(profile.id(),
+                                        DataProfileFormModel.from(profile).withEnabled(enabled)))),
+                this::refresh);
         add(actions.headerBar("Data profiles"), BorderLayout.NORTH);
         add(EmptyHint.wrap(table, "No data profiles. Each holds the object ids one actor owns ({{data.*}}).",
                 EmptyHint.action("+ Add data profile", () -> showEditor(null))), BorderLayout.CENTER);

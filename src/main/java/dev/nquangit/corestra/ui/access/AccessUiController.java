@@ -620,6 +620,18 @@ public final class AccessUiController {
         sessionActions = Objects.requireNonNull(actions, "actions");
     }
 
+    private volatile java.util.function.Function<String, List<String>> linkedSessionNames = ignored -> List.of();
+
+    /** Installs the lookup: Auth Profile id → names of the enabled Session Handler profiles linked to it. */
+    public void setLinkedSessionNames(java.util.function.Function<String, List<String>> lookup) {
+        linkedSessionNames = Objects.requireNonNull(lookup, "lookup");
+    }
+
+    /** Names of the enabled Session Handler profiles linked to {@code authProfileId} (empty before bootstrap). */
+    public List<String> linkedSessionNames(String authProfileId) {
+        return linkedSessionNames.apply(authProfileId);
+    }
+
     /** The installed session actions, or empty before bootstrap installs them. */
     public java.util.Optional<SessionActions> sessionActions() {
         return java.util.Optional.ofNullable(sessionActions);

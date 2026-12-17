@@ -130,6 +130,12 @@ final class AuthProviderFormModel {
                 provider.failureRules(), provider.keepAlive(), provider.liveExtractRules(), provider.liveResend());
     }
 
+    AuthProviderFormModel withEnabled(boolean value) {
+        return new AuthProviderFormModel(name, description, value, loginFlowId, refreshFlowId, validateFlowId,
+                fallbackPolicy, targetRetryPolicy, stateTtlSeconds, injectionRules, successRules, failureRules,
+                keepAlive, liveExtractRules, liveResend);
+    }
+
     AuthProvider toAuthProvider(String id) {
         return new AuthProvider(
                 id,

@@ -298,6 +298,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (right-click menu, double-click/Enter = edit, Delete = remove) plus a one-line empty hint.
   Record tables offer Duplicate (`util.Duplicates` for unique "(copy)" names/placement); Auth/Data
   Profiles also "Duplicate as blank template" (keys kept, values cleared, saved disabled).
+  Enabled columns toggle in place via `ui.component.EnabledToggle.install` (click/Space; off asks with consequences from
+  `ui.access.DisableConsequences`; drawers keep one header Enabled checkbox, `confirmUntick`).
 - Names (flow tabs, steps) rename inline via `ui.component.InlineEditor` (Enter/focus-out commit, Esc cancel).
 - Flow groups (Repeater-style): `flow.FlowGroup` in `ProjectSettings.flowGroups` (FlowDefinition unchanged); pure ops + tab
   layout in `flow.FlowGroups` (`layout` → Label/Tab entries, collapsed group keeps the active flow). `FlowTabsPanel` maps tab

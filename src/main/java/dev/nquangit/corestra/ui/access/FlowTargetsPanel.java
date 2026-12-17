@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EnabledToggle;
 
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
 import dev.nquangit.corestra.access.flow.FlowMatrixRowsFromFlowRequest;
@@ -88,6 +89,13 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                 .remove("Delete", () -> selectedTarget().ifPresent(this::deleteTarget))
                 .clearAll("flow targets", this::deleteAllTargets)
                 .install();
+        EnabledToggle.install(table, 6, "flow target", () -> true, "",
+                modelRow -> controller.flowTargets().stream()
+                        .filter(target -> target.id().equals(tableModel.getValueAt(modelRow, 7))).findFirst()
+                        .map(target -> EnabledToggle.row(target.name(), target.enabled(),
+                                () -> DisableConsequences.flowTarget(target.id(), controller.testCases()),
+                                enabled -> controller.saveFlowTarget(target.withEnabled(enabled)))),
+                this::refresh);
         preview.setEditable(false);
         preview.setLineWrap(true);
         preview.setWrapStyleWord(true);

@@ -98,6 +98,11 @@ final class AuthProfileFormModel {
                 profile.totpReuse());
     }
 
+    AuthProfileFormModel withEnabled(boolean value) {
+        return new AuthProfileFormModel(name, role, providerId, value, credentials, variables, headers, cookies,
+                expiresAtEpochMillis, lastUpdatedAtEpochMillis, totpReuse);
+    }
+
     AuthProfile toAuthProfile(String id) {
         return new AuthProfile(
                 id,
