@@ -109,7 +109,18 @@ class DefaultWatchEngineTest {
 
         scripted.clear();
         scripted.add(ok("{}"));
-        assertTrue(engine.capture(bankWatch(noSettle()).withObservations(List.of()), Map.of(), List.of()).failed());
+        WatchSnapshot noObservations = engine.capture(bankWatch(noSettle()).withObservations(List.of()), Map.of(), List.of());
+        assertTrue(noObservations.failed());
+        assertEquals("{}", noObservations.probeBody(), "the console diffs the body even without observations");
+    }
+
+    @Test
+    void snapshotsKeepTheProbeBodyCapped() {
+        scripted.add(ok(bankAccounts("1", "2")));
+        assertEquals(bankAccounts("1", "2"), engine.capture(bankWatch(noSettle()), AMOUNT, List.of()).probeBody());
+        String huge = "x".repeat(WatchSnapshot.MAX_BODY_CHARS + 10);
+        assertEquals(WatchSnapshot.MAX_BODY_CHARS, new WatchSnapshot(0, 200, Map.of(), List.of(), huge).probeBody().length());
+        assertEquals("", new WatchSnapshot(0, 200, Map.of(), List.of(), huge).withoutBody().probeBody());
     }
 
     @Test

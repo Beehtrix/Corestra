@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.watch;
 
+import burp.api.montoya.http.message.requests.HttpRequest;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.watch.WatchResult;
 import dev.nquangit.corestra.watch.WatchSnapshot;
@@ -13,36 +14,104 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
- * Bounded, newest-first list of received Watch results plus the text formatting the panel shows.
- * Not thread-safe: the panel only touches it on the EDT.
+ * Bounded, newest-first list of Watch observations (passive results from Repeater / Manual Testing, console
+ * baselines, checks and polls) plus the text formatting the panel shows. Memory only, never persisted.
+ *
+ * <p>Bounds: {@code capacity} entries <em>per watch</em> (oldest of that watch dropped), and at most
+ * {@link #BODY_BUDGET_CHARS} characters of probe bodies over all entries: beyond it the oldest entries keep
+ * their values but lose their bodies. Not thread-safe: the panel only touches it on the EDT.</p>
  */
 public final class WatchResultHistory {
-    /** Default number of results kept. */
+    /** Default number of observations kept per watch. */
     public static final int DEFAULT_CAPACITY = 200;
+    /** Probe body characters kept over all entries (bodies of older entries are dropped first). */
+    public static final long BODY_BUDGET_CHARS = 16L * 1024 * 1024;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     private final int capacity;
+    private final long bodyBudget;
     private final Deque<Entry> entries = new ArrayDeque<>();
+    private long nextSeq = 1;
 
     /**
      * Creates a history.
      *
-     * @param capacity maximum entries (at least 1)
+     * @param capacity maximum entries per watch (at least 1)
      */
     public WatchResultHistory(int capacity) {
+        this(capacity, BODY_BUDGET_CHARS);
+    }
+
+    WatchResultHistory(int capacity, long bodyBudgetChars) {
         this.capacity = Math.max(1, capacity);
+        this.bodyBudget = Math.max(0, bodyBudgetChars);
+    }
+
+    /** How an observation was made. */
+    public enum Kind {
+        /** A watched Repeater or manual send (BEFORE/AFTER around it). */
+        PASSIVE,
+        /** Console "Snapshot baseline". */
+        BASELINE,
+        /** Console "Check now". */
+        CHECK,
+        /** Console polling. */
+        POLL
     }
 
     /**
-     * One received result.
+     * The live request behind a passive observation (memory only).
      *
+     * @param summary   e.g. {@code POST https://bank/api/transfer}; "" when none
+     * @param request   the request as sent, or null (then "Open in Repeater" is unavailable)
+     * @param variables request variables extracted from it
+     */
+    public record Trigger(String summary, HttpRequest request, Map<String, String> variables) {
+        /** No request. */
+        public static final Trigger NONE = new Trigger("", null, Map.of());
+
+        public Trigger {
+            summary = summary == null ? "" : summary;
+            variables = variables == null ? Map.of() : Map.copyOf(variables);
+        }
+    }
+
+    /**
+     * One observation; {@code result.after()} is the observed snapshot, {@code result.before()} what it was
+     * compared with when it was made (the BEFORE capture, the baseline or the previous point).
+     *
+     * @param seq              unique, increasing id
      * @param receivedAtMillis time it was received
      * @param result           result
-     * @param source           where the watched request came from, e.g. "Repeater" or "Manual · Alice"
+     * @param source           where it came from, e.g. "Repeater", "Manual · Alice", "Check now"
+     * @param kind             how it was made
+     * @param trigger          the live request behind it, or {@link Trigger#NONE}
      */
-    public record Entry(long receivedAtMillis, WatchResult result, String source) {
+    public record Entry(long seq, long receivedAtMillis, WatchResult result, String source, Kind kind, Trigger trigger) {
+        public Entry {
+            trigger = trigger == null ? Trigger.NONE : trigger;
+        }
+
+        /** The observed snapshot. */
+        public WatchSnapshot snapshot() {
+            return result.after();
+        }
+
+        Entry withoutBodies() {
+            WatchResult r = result;
+            WatchResult stripped = new WatchResult(r.watchId(), r.watchName(), r.status(), r.rows(), r.settled(),
+                    r.settleMillis(), r.before() == null ? null : r.before().withoutBody(),
+                    r.after() == null ? null : r.after().withoutBody(), r.notes());
+            return new Entry(seq, receivedAtMillis, stripped, source, kind, trigger);
+        }
+
+        long bodyChars() {
+            return (result.before() == null ? 0 : result.before().probeBody().length())
+                    + (result.after() == null ? 0 : result.after().probeBody().length());
+        }
     }
 
     /** Adds a result from a Repeater request. */
@@ -51,17 +120,47 @@ public final class WatchResultHistory {
     }
 
     /**
-     * Adds a result at the front, dropping the oldest beyond capacity.
+     * Adds a passive result at the front.
      *
      * @param receivedAtMillis receive time
      * @param result           result
      * @param source           where the watched request came from
      */
     public void add(long receivedAtMillis, WatchResult result, String source) {
-        entries.addFirst(new Entry(receivedAtMillis, result, source));
-        while (entries.size() > capacity) {
-            entries.removeLast();
+        add(receivedAtMillis, result, source, Kind.PASSIVE, Trigger.NONE);
+    }
+
+    /**
+     * Adds an observation at the front, then applies the per-watch and body bounds.
+     *
+     * @return the stored entry
+     */
+    public Entry add(long receivedAtMillis, WatchResult result, String source, Kind kind, Trigger trigger) {
+        Entry entry = new Entry(nextSeq++, receivedAtMillis, result, source, kind, trigger);
+        entries.addFirst(entry);
+        int sameWatch = 0;
+        long bodies = 0;
+        List<Entry> kept = new ArrayList<>(entries.size());
+        for (Entry e : entries) {
+            if (Objects.equals(e.result().watchId(), result.watchId()) && ++sameWatch > capacity) continue;
+            bodies += e.bodyChars();
+            kept.add(bodies > bodyBudget ? e.withoutBodies() : e);
         }
+        entries.clear();
+        entries.addAll(kept);
+        return entry;
+    }
+
+    /**
+     * Observations of one watch, oldest first (timeline order).
+     *
+     * @param watchId watch id
+     * @return entries
+     */
+    public List<Entry> forWatch(String watchId) {
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : entries) if (Objects.equals(e.result().watchId(), watchId)) out.addFirst(e);
+        return out;
     }
 
     /** Removes all entries. */

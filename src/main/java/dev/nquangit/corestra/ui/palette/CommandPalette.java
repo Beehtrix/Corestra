@@ -16,7 +16,7 @@ import java.util.Objects;
 import java.util.function.Predicate;
 
 /**
- * The command palette (Ctrl+Shift+P by default): a {@link ChooserPopup} over {@link CommandRegistry#options()}; every
+ * The command palette (Ctrl+Alt+K by default; Ctrl+Shift+P is Burp's "switch to Proxy"): a {@link ChooserPopup} over {@link CommandRegistry#options()}; every
  * word typed must match the group, label or detail. Also holds the small navigation helpers commands use to reach
  * panels they do not own (tab by title, row by value, button by label).
  */

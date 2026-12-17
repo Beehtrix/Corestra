@@ -30,7 +30,8 @@ public enum HotkeyAction {
     MOVE_DOWN("list.moveDown", "Move down", "Lists", Kind.LOCAL, "Alt+Down"),
     TOGGLE_DETAILS("workspace.toggleDetails", "Collapse / restore detail tabs", "Flowise & Manual Testing", Kind.LOCAL, "Ctrl+Alt+D"),
     NOTES_SAVE("flowise.notes.save", "Save step notes (also saved on focus loss)", "Flowise", Kind.LOCAL, "Ctrl+S"),
-    COMMAND_PALETTE("palette.open", "Open command palette (go to / run)", "Corestra tab", Kind.LOCAL, "Ctrl+Shift+P");
+    COMMAND_PALETTE("palette.open", "Open command palette (go to / run)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+K"),
+    WATCH_CHECK_NOW("watch.checkNow", "Check now (capture the probe and compare)", "Watch", Kind.LOCAL, "F5");
 
     /** Hotkey registration scope. */
     public enum Kind { BURP, GLOBAL, LOCAL }

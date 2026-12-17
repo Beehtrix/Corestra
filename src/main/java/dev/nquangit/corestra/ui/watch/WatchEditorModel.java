@@ -210,6 +210,27 @@ public final class WatchEditorModel {
     }
 
     /**
+     * Observation for "Watch this JSON path" in the console diff: a JSON_SELECTOR named after the path's last
+     * field (made unique among {@code existingNames}), NUMBER when the sample value is a plain number.
+     *
+     * @param id            id
+     * @param selector      JSON selector (see {@link WatchBodyDiff#selector})
+     * @param sample        current value at the path, or null
+     * @param existingNames names already used by observations
+     * @return observation
+     */
+    public static WatchObservation jsonObservation(String id, String selector, String sample, List<String> existingNames) {
+        java.util.regex.Matcher field = java.util.regex.Pattern.compile("([A-Za-z_$][A-Za-z0-9_$-]*)(?:'])?(?:\\[[^\\]]*])*$")
+                .matcher(selector);
+        String base = field.find() && !field.group(1).startsWith("$") ? field.group(1) : "value";
+        String name = base;
+        for (int n = 2; existingNames.contains(name); n++) name = base + "_" + n;
+        boolean number = sample != null && sample.strip().matches("-?\\d+(\\.\\d+)?([eE][+-]?\\d+)?");
+        return new WatchObservation(id, name, WatchObservation.Source.JSON_SELECTOR, selector, "", "", "",
+                number ? WatchObservation.ValueType.NUMBER : WatchObservation.ValueType.TEXT, WatchNumberFormat.automatic());
+    }
+
+    /**
      * Returns a new expectation row.
      *
      * @param id id
