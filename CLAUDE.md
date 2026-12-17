@@ -47,7 +47,9 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
 4. **Manual Testing** — editable request templates (`{{var}}`) run with session selection.
 
 Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Authentication, Session Handler,
-Access Testing, Watch, Global Retry, Log, Project (+ Manual Testing).
+Access Testing, Watch, Global Retry, Log, Project (+ Manual Testing). The root is wrapped in `ui.component.OverlayHost`
+(drawers) and installs the command palette (`ui.palette`, `HotkeyAction.COMMAND_PALETTE` Ctrl+Alt+K, window-wide while
+Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
 - **Log** tab (`ui.log.LogPanel`) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
@@ -245,7 +247,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   the linked provider's failure rules + `targetRetryPolicy` (or a standalone profile's failure rules + policy),
   re-authenticates once per generation with a 30 s failure cooldown, and `CorestraSessionHttpHandler` resends the
   request once via a Corestra-origin sender. User-defined `access.auth.LiveResendPolicy` (`AuthProvider.liveResend`,
-  `SessionAuthConfig.liveResend`; UI `ui.component.LiveResendFields`; absent = GET/HEAD/OPTIONS + logout/signout/revoke
+  `SessionAuthConfig.liveResend`; UI `ui.component.LiveTrafficPanel` (method chips, one pattern row each, Test path;
+`ui.component.PathPatterns` joins rows into the single stored regex and splits it back, so the schema is unchanged); absent = GET/HEAD/OPTIONS + logout/signout/revoke
   path regex): `ignores(path)` → no re-login, no resend (+ WARN when a session is injected into one); resend (also
   ALREADY_REAUTHENTICATED) only when `allowsResend(method)`. Live traffic only — Access runs ignore it.
 - On-demand actions: `session.SessionAction` (LOGIN/REFRESH/VALIDATE/KEEP_ALIVE run one flow, no fallback, via
@@ -334,7 +337,24 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   name/criterion changes). One Session profile per Auth Profile (`saveProfile` refuses a second link; duplicates start unlinked). Flowise flow tab "Create Auth Provider from Flow…"
   → `ui.access.AuthProviderEditor.createFromFlow` (flow preselected as login flow; Access `TemplateRenderer` keeps a lone `}}` literal); the marker is stripped in `RoutingHttpClient` and
   `CorestraSessionHttpHandler` so it never reaches the target.
-- Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits,
+- UI kit (`ui.component`, gallery `ComponentGalleryMain` / `UiKitDemoMain` in test sources): colours only via `UiPalette`
+  (accent, `Tone` OK/BAD/WARN/INFO/MUTED, surfaces) or `UiTheme.pick`; `StyledButton.primary` (filled orange, one per screen),
+  `neutral`/`success`/`danger` (bordered), `ghost`, `icon`; `Section`, `SegmentedControl`, `StatusPill`, `Toast` (stacked,
+  bottom-right), `TableHeaderBar` (`RowActions.install().headerBar(title)`), `EnumLabels` (never show raw enum names),
+  `ChipField`/`ChipValues`, `RegexField` (+ `RegexTester`), `ConditionGroups` (OR of AND cards; Global Retry, auth outcome rules).
+  `EmptyHint.wrap(table, hint, actions…)` = hint + up to 3 buttons below the header; it replaces the table's own painted hint.
+- Detail panes: `CollapsibleTabs` (⤢ maximize / ▾ collapse, double-click a tab, `HotkeyAction.TOGGLE_DETAILS` Ctrl+Alt+D);
+  sidebars collapse to a 28 px strip (`StableSidebarSplitPane`).
+- Overlays: `Drawer.open(anchor, Spec)` → `Handle` inside the root `OverlayHost` (one drawer at a time, hidden while another
+  root tab is shown, Esc/Close run the close veto). Record editors use `ui.access.RecordDrawer` (Auth Provider/Profile:
+  save on close, Ctrl+S `DRAWER_SAVE`, invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
+  Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
+  from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
+- Watch tab: Definition / Console / History; `ui.watch.WatchConsole` (Snapshot baseline, Check now `WATCH_CHECK_NOW` F5,
+  `WatchPoller` 5 s/30 s/1 min, compare vs baseline/previous/pick 2 via `WatchCompare`/`WatchBodyDiff`). Probes reuse the
+  last live request context per watch (`watch.WatchProbeContexts`); `WatchSnapshot.probeBody` is capped at 256 KB.
+- Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits, never shrinks a size the
+  user chose; pass a `sizeKey` to remember it in pref `corestra.dialog.size.<key>`,
   `autoFit` refits when fields show/hide: height follows content, width only grows),
   compact multi-field rows; target a ~1280x720 Burp window. Never show UUIDs: show names, and
   disambiguate duplicates with a position/suffix (`ui.component.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).

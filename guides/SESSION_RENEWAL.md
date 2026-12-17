@@ -91,13 +91,18 @@ thật với điều kiện **do bạn cấu hình**; không có điều kiện 
   Các policy `*_AND_RETRY_ONCE` refresh/login rồi có thể gửi lại request lỗi **một lần** bằng
   session mới; Burp nhận response của lần gửi lại. `NO_RETRY` giữ nguyên response.
 - **Profile standalone:** tab General → **Live re-login on failure match:** và Failure Rules riêng.
-- **Live resend** (hàng dưới Target retry của Auth Provider; phần re-login của profile
+- **Live traffic** (drawer Auth Provider → mục **Re-login & resend**; phần re-login của profile
   standalone) do bạn quyết định:
-  - **Methods**: method được gửi lại sau re-login (mặc định `GET, HEAD, OPTIONS`; `*` = mọi
-    method; để trống = không bao giờ gửi lại, vẫn login lại và Burp nhận response gốc).
-  - **Never re-login / resend paths (regex)**: tìm trong path kèm query (mặc định
-    `(?i)(log|sign)[-_]?(out|off)|revoke`; để trống = tắt). Request khớp không bao giờ kích hoạt
-    re-login và không bao giờ được gửi lại; chèn session vào request này sẽ có WARN trong tab Log.
+  - **Re-login on live failure**: Off / Re-login only / Re-login + resend. Off đặt Target retry
+    policy về No retry — Access Testing và race run cũng dùng policy này.
+  - **Resend after re-login**: bấm chip method để bật/tắt (nút nhanh: Safe methods, All, Never);
+    mặc định GET, HEAD, OPTIONS. Không chọn method nào = không bao giờ gửi lại, vẫn login lại và
+    Burp nhận response gốc.
+  - **Never re-login or resend for these paths**: mỗi dòng một pattern (Regex · không phân biệt hoa
+    thường, Contains, Prefix, Advanced regex), so với path kèm query, có ô bật/tắt và nút ⚗ Test
+    riêng; **Reset to defaults** trả lại các dòng logout/sign-off/revoke. Gõ path vào **Test path**
+    để xem pattern nào khớp. Request khớp không bao giờ kích hoạt re-login và không bao giờ được
+    gửi lại; chèn session vào request này sẽ có WARN trong tab Log.
   - Gửi lại POST hay logout có thể đổi dữ liệu hoặc giết luôn session vừa lấy. Chỉ thêm `POST`
     khi app dùng POST cho request đọc (ví dụ GraphQL). Quy tắc chỉ áp cho traffic sống qua
     Session Handler, không áp cho Access Testing.
@@ -108,5 +113,5 @@ Intruder/Scanner bắn dồn vào endpoint login (và khóa tài khoản). Mọi
 flow, gửi lại hay lý do không gửi) ghi vào tab **Log** dưới trace `L-<message id>` của request. Trang lỗi không bao giờ được dùng làm nguồn cho extraction rule.
 
 Với form có context như mục trên (302 về trang login vì hidden field cũ), chỉ bật gửi lại khi
-operation chịu được việc gửi hai lần. Bỏ method khỏi **Live resend → Methods** để chỉ
+operation chịu được việc gửi hai lần. Bỏ chip method trong **Live traffic → Resend after re-login** để chỉ
 login lại cho request kế tiếp mà không gửi lại. `NO_RETRY` thì không login lại.
