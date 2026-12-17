@@ -125,7 +125,7 @@ final class ManualVariablesView {
     private final JLabel detailTitle = new JLabel(" ");
     private final JTextArea detail = new JTextArea();
     private final Map<String, String> previous = new HashMap<>();
-    private boolean userSizedKey, headerPressed;
+    private boolean userSizedKey, headerPressed, refreshQueued;
     private int fittedWidth = -1;
 
     ManualVariablesView(JTable table, DefaultTableModel model) {
@@ -150,7 +150,13 @@ final class ManualVariablesView {
                 if (fittedWidth >= 0 && table.getColumnModel().getColumn(0).getWidth() != fittedWidth) userSizedKey = true; // the user dragged the key edge
             }
         });
-        model.addTableModelListener(e -> { fitKeyColumn(); showSelected(); });
+        // This listener runs before JTable and its sorter see the change (listeners fire newest first), so the view
+        // still has the old rows here: refresh after Swing has finished with the event, once per burst of changes.
+        model.addTableModelListener(e -> {
+            if (refreshQueued) return;
+            refreshQueued = true;
+            javax.swing.SwingUtilities.invokeLater(() -> { refreshQueued = false; fitKeyColumn(); showSelected(); });
+        });
         table.addComponentListener(new ComponentAdapter() {
             @Override public void componentResized(ComponentEvent e) { fitKeyColumn(); }
         });
@@ -234,6 +240,7 @@ final class ManualVariablesView {
             return;
         }
         int row = table.convertRowIndexToModel(view);
+        if (row < 0 || row >= model.getRowCount()) return;
         String key = Objects.toString(model.getValueAt(row, 0), ""), value = Objects.toString(model.getValueAt(row, 1), "");
         detailTitle.setText(key.isEmpty() ? "(new variable)" : key);
         detail.setText(inspect(key, value, previous.get(key)));
