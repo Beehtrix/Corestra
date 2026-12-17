@@ -4,7 +4,6 @@ import dev.nquangit.corestra.manual.ManualLane;
 import dev.nquangit.corestra.manual.ManualRunProgress;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiTheme;
-import dev.nquangit.corestra.ui.component.WrapLayout;
 
 import javax.swing.*;
 import java.awt.*;
@@ -17,8 +16,9 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Toolbar chips, one per actor lane, wrapping onto a second line when they do not fit: click selects, double-click or
- * Enter edits, × or Delete removes (asks first), right-click for more; ＋ adds a lane.
+ * Toolbar chips, one per actor lane, always on one line: when they do not fit, chips first drop their session text
+ * (still in the tooltip), then the chips that still do not fit move to a "+N ▾" menu; the selected chip always stays
+ * visible. Click selects, double-click or Enter edits, × or Delete removes (asks first), right-click for more; ＋ adds a lane.
  */
 final class LaneBar extends JPanel {
     /** What the bar asks the workspace to do; the workspace calls {@link #setLanes} back after any change. */
@@ -44,6 +44,8 @@ final class LaneBar extends JPanel {
 
     private final Actions actions;
     private final JButton add = StyledButton.neutral("＋");
+    private final JButton overflow = StyledButton.neutral("");
+    private final JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
     private final List<Chip> chips = new ArrayList<>();
     private List<ManualLane> rendered = List.of();
     private List<String> renderedText = List.of();
@@ -52,8 +54,12 @@ final class LaneBar extends JPanel {
     private Map<String, ManualRunProgress> summaries = Map.of();
 
     LaneBar(Actions actions) {
-        super(new WrapLayout(FlowLayout.LEFT, 3, 2));
         this.actions = actions;
+        setLayout(new OneLine());
+        separator.setPreferredSize(new Dimension(2, 20));
+        overflow.setName("laneOverflow");
+        overflow.setToolTipText("More actors");
+        overflow.addActionListener(e -> showOverflow());
         setOpaque(false);
         getAccessibleContext().setAccessibleName("Actors");
         add.setName("laneAdd");
@@ -74,8 +80,6 @@ final class LaneBar extends JPanel {
         }
         rendered = List.copyOf(lanes); renderedText = List.copyOf(text);
         removeAll(); chips.clear(); count = lanes.size();
-        JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
-        separator.setPreferredSize(new Dimension(2, 20));
         add(separator);
         for (int i = 0; i < lanes.size(); i++) {
             Chip chip = new Chip(lanes.get(i), color(i), describe.apply(lanes.get(i)), tooltip.apply(lanes.get(i)), lanes.size());
@@ -84,8 +88,120 @@ final class LaneBar extends JPanel {
             chips.add(chip); add(chip);
         }
         add(add);
+        add(overflow);
         applyEditable();
         revalidate(); repaint();
+    }
+
+    /** Lists the chips that did not fit; picking one selects it, which brings it back onto the bar. */
+    private void showOverflow() {
+        JPopupMenu popup = new JPopupMenu();
+        for (int i = 0; i < chips.size(); i++) {
+            Chip chip = chips.get(i);
+            if (chip.isVisible()) continue;
+            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(chip.lane.name() + " · " + chip.session, 60),
+                    new Dot(chip.accent));
+            item.setToolTipText(chip.getToolTipText());
+            item.setEnabled(editable);
+            item.addActionListener(e -> actions.select(chip.lane.id()));
+            popup.add(item);
+        }
+        popup.show(overflow, 0, overflow.getHeight());
+    }
+
+    /**
+     * Which chips a one-line bar shows. {@code full}/{@code compact} are the chip widths with and without session text;
+     * {@code available} is the width left for chips (gaps included per chip), {@code overflowWidth} the "+N" button.
+     */
+    record Fit(boolean compact, boolean[] visible) {
+        int hidden() { int n = 0; for (boolean v : visible) if (!v) n++; return n; }
+    }
+
+    static Fit fit(int available, int[] full, int[] compact, int gap, int overflowWidth, int selected) {
+        int n = full.length;
+        boolean[] all = new boolean[n];
+        java.util.Arrays.fill(all, true);
+        if (sum(full, gap) <= available) return new Fit(false, all);
+        if (sum(compact, gap) <= available) return new Fit(true, all);
+        int room = available - overflowWidth - gap, used = 0;
+        boolean[] visible = new boolean[n];
+        for (int i = 0; i < n && used + compact[i] + gap <= room; i++) { visible[i] = true; used += compact[i] + gap; }
+        if (selected >= 0 && selected < n && !visible[selected]) {
+            for (int i = n - 1; i >= 0 && used + compact[selected] + gap > room; i--) {
+                if (visible[i]) { visible[i] = false; used -= compact[i] + gap; }
+            }
+            visible[selected] = true; // shown even if it alone is wider than the room
+        }
+        return new Fit(true, visible);
+    }
+
+    private static int sum(int[] widths, int gap) {
+        int total = 0;
+        for (int w : widths) total += w + gap;
+        return total;
+    }
+
+    /** Separator, chips, ＋ and the overflow button on one centred line; see {@link #fit}. */
+    private final class OneLine implements java.awt.LayoutManager {
+        private static final int GAP = 3;
+
+        @Override public void addLayoutComponent(String name, Component comp) { }
+        @Override public void removeLayoutComponent(Component comp) { }
+
+        @Override public Dimension preferredLayoutSize(java.awt.Container parent) {
+            int width = separator.getPreferredSize().width + add.getPreferredSize().width + 2 * GAP, height = add.getPreferredSize().height;
+            for (Chip chip : chips) { width += chip.fullWidth() + GAP; height = Math.max(height, chip.getPreferredSize().height); }
+            Insets in = parent.getInsets();
+            return new Dimension(width + in.left + in.right, height + 4 + in.top + in.bottom);
+        }
+
+        @Override public Dimension minimumLayoutSize(java.awt.Container parent) {
+            return new Dimension(0, preferredLayoutSize(parent).height);
+        }
+
+        @Override public void layoutContainer(java.awt.Container parent) {
+            Insets in = parent.getInsets();
+            int height = parent.getHeight() - in.top - in.bottom;
+            int[] full = new int[chips.size()], compact = new int[chips.size()];
+            int selected = -1;
+            for (int i = 0; i < chips.size(); i++) {
+                full[i] = chips.get(i).fullWidth(); compact[i] = chips.get(i).compactWidth();
+                if (chips.get(i).isSelectedChip()) selected = i;
+            }
+            int fixed = separator.getPreferredSize().width + add.getPreferredSize().width + 2 * GAP;
+            int overflowWidth = overflowWidth("+" + Math.max(1, chips.size()) + " ▾"); // widest label: the fit never depends on it
+            Fit fit = fit(parent.getWidth() - in.left - in.right - fixed, full, compact, GAP, overflowWidth, selected);
+            int x = in.left;
+            x = place(separator, x, in.top, height, separator.getPreferredSize().width);
+            for (int i = 0; i < chips.size(); i++) {
+                Chip chip = chips.get(i);
+                chip.setCompact(fit.compact());
+                chip.setVisible(fit.visible()[i]);
+                if (fit.visible()[i]) x = place(chip, x, in.top, height, fit.compact() ? compact[i] : full[i]);
+            }
+            int hidden = fit.hidden();
+            overflow.setVisible(hidden > 0);
+            if (hidden > 0) {
+                String label = "+" + hidden + " ▾";
+                if (!label.equals(overflow.getText())) overflow.setText(label); // only on change: setText revalidates
+                overflow.setToolTipText(hidden + " more actor" + (hidden == 1 ? "" : "s"));
+                x = place(overflow, x, in.top, height, overflowWidth(label));
+            }
+            place(add, x, in.top, height, add.getPreferredSize().width);
+        }
+
+        /** The overflow button's width for {@code label}, measured without changing its text. */
+        private int overflowWidth(String label) {
+            java.awt.FontMetrics fm = overflow.getFontMetrics(overflow.getFont());
+            String current = overflow.getText() == null ? "" : overflow.getText();
+            return overflow.getPreferredSize().width - fm.stringWidth(current) + fm.stringWidth(label);
+        }
+
+        private int place(Component c, int x, int top, int height, int width) {
+            int h = Math.min(height, c.getPreferredSize().height);
+            c.setBounds(x, top + (height - h) / 2, width, h);
+            return x + width + GAP;
+        }
     }
 
     /** Last-run summary per lane id (absent = hidden); updates the chips in place. */
@@ -113,7 +229,9 @@ final class LaneBar extends JPanel {
      */
     final class Chip extends JPanel {
         final ManualLane lane;
-        private final Color accent;
+        final Color accent;
+        final String session;
+        private boolean compact;
         private final JLabel name, sessionLabel;
         // Rounded, softly tinted badge; never opaque, so it blends with the chip tint.
         final JLabel summary = new JLabel() {
@@ -150,7 +268,7 @@ final class LaneBar extends JPanel {
         private boolean selected;
 
         Chip(ManualLane lane, Color accent, String session, String description, int laneCount) {
-            this.lane = lane; this.accent = accent;
+            this.lane = lane; this.accent = accent; this.session = session;
             setName("laneChip");
             setOpaque(false); setFocusable(true);
             setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
@@ -208,6 +326,17 @@ final class LaneBar extends JPanel {
             getActionMap().put(name, new AbstractAction() {
                 @Override public void actionPerformed(java.awt.event.ActionEvent e) { if (editable) action.run(); }
             });
+        }
+
+        /** Width with the session text, and without it (compact). */
+        int fullWidth() { return getPreferredSize().width + (compact ? sessionLabel.getPreferredSize().width : 0); }
+        int compactWidth() { return getPreferredSize().width - (compact ? 0 : sessionLabel.getPreferredSize().width); }
+
+        /** Hides the session text (it stays in the tooltip) when the bar is short of room. */
+        void setCompact(boolean value) {
+            if (compact == value) return;
+            compact = value;
+            sessionLabel.setVisible(!value);
         }
 
         void setSelected(boolean value) {

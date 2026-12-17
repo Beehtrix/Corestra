@@ -546,7 +546,7 @@ class ManualTestingPanelTest {
             assertEquals(0,sends.get());
         });
     }
-    @Test void eightActorsWithLongNamesWrapInsideA1280WideWindowAndOptionsStaysVisible() throws Exception {
+    @Test void eightActorsWithLongNamesStayOnOneLineInsideA1280WideWindowAndOptionsStaysVisible() throws Exception {
         SwingUtilities.invokeAndWait(()->{
             copy(); for(int i=1;i<ManualLane.MAX_LANES;i++)panel.addLane();
             for(int i=0;i<ManualLane.MAX_LANES;i++){var l=lane(i);panel.updateLane(new ManualLane(l.id(),"very.long.actor.name."+i+"@corp.example.test",l.authProfileId(),l.dataProfileId(),l.sessionMode(),l.sessionProfileId()));}
@@ -555,8 +555,10 @@ class ManualTestingPanelTest {
             var bar=field("laneBar",JPanel.class);bar.setSize(bar.getWidth(),bar.getPreferredSize().height);bar.doLayout();
             assertEquals(ManualLane.MAX_LANES,chips());
             int rowHeight=findNamed(bar,"laneChip").getPreferredSize().height;
-            assertTrue(bar.getPreferredSize().height>rowHeight*3/2,"chips wrap to a second line");
+            assertTrue(bar.getPreferredSize().height<rowHeight*3/2,"chips stay on one line");
+            assertTrue(findNamed(bar,"laneOverflow").isVisible(),"chips that do not fit go to the +N menu");
             for(var chip:findAllNamed(bar,"laneChip")){
+                if(!chip.isVisible())continue;
                 assertTrue(chip.getX()+chip.getWidth()<=bar.getWidth(),"chip cut off");
                 assertTrue(chip.getToolTipText().startsWith("very.long.actor.name."),"full name in tooltip");
             }

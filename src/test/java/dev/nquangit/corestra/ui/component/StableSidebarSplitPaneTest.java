@@ -55,5 +55,36 @@ class StableSidebarSplitPaneTest {
             assertFalse(split.isSidebarCollapsed()); assertEquals(300, sidebar.getWidth());
         });
     }
+    @Test void oneToggleButtonHidesAndShowsAndTravelsWithTheSidebar() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JPanel header = new JPanel(new BorderLayout()), sidebar = new JPanel(new BorderLayout());
+            sidebar.add(header, BorderLayout.NORTH);
+            var split = new StableSidebarSplitPane(sidebar, new JPanel(), 300);
+            IconButton toggle = split.collapseButton();
+            assertSame(toggle, split.collapseButton(), "one button");
+            header.add(toggle, BorderLayout.EAST);
+            toggle.doClick();
+            assertTrue(split.isSidebarCollapsed());
+            assertEquals(IconButton.Glyph.CHEVRONS_RIGHT, toggle.glyph());
+            assertTrue(SwingUtilities.isDescendingFrom(toggle, split.getLeftComponent()), "moved onto the strip");
+            toggle.doClick();
+            assertFalse(split.isSidebarCollapsed());
+            assertEquals(IconButton.Glyph.CHEVRONS_LEFT, toggle.glyph());
+            assertSame(header, toggle.getParent(), "back in its header");
+            assertEquals(BorderLayout.EAST, ((BorderLayout) header.getLayout()).getConstraints(toggle));
+        });
+    }
+
+    @Test void aToggleOutsideTheSidebarStaysWhereItIs() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JPanel toolbar = new JPanel();
+            var split = new StableSidebarSplitPane(new JPanel(), new JPanel(), 300);
+            toolbar.add(split.collapseButton());
+            split.collapseButton().doClick();
+            assertSame(toolbar, split.collapseButton().getParent());
+            assertEquals(IconButton.Glyph.CHEVRONS_RIGHT, split.collapseButton().glyph());
+        });
+    }
+
     private static void layout(JSplitPane split, int width) { split.setSize(width, 600); split.doLayout(); }
 }

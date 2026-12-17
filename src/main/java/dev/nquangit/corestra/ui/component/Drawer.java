@@ -311,6 +311,12 @@ public final class Drawer {
             this.sections = spec.sections;
             setBorder(new LeftLine());
             setFocusCycleRoot(true);
+            // Swing routes a click to the deepest component with a mouse listener; without one here, clicks on labels
+            // and empty space fall through to the scrim underneath, which closes the drawer.
+            MouseAdapter swallow = new MouseAdapter() { };
+            addMouseListener(swallow);
+            addMouseMotionListener(swallow);
+            addMouseWheelListener(swallow);
             getAccessibleContext().setAccessibleName(spec.title);
 
             JPanel header = new Bar();

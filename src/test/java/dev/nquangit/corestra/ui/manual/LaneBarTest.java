@@ -95,4 +95,34 @@ class LaneBarTest {
             assertTrue(((JMenuItem) menu.getComponent(0)).getFont().isBold());
         });
     }
+
+    @Test void fitShowsAllThenCompactsThenOverflowsKeepingTheSelectedChip() {
+        int[] full = {100, 100, 100, 100}, compact = {60, 60, 60, 60};
+        assertFalse(LaneBar.fit(500, full, compact, 3, 40, 0).compact());
+        LaneBar.Fit compacted = LaneBar.fit(300, full, compact, 3, 40, 0);
+        assertTrue(compacted.compact());
+        assertEquals(0, compacted.hidden());
+        // room for two compact chips plus the overflow button; the selected fourth replaces the second
+        LaneBar.Fit overflowed = LaneBar.fit(170, full, compact, 3, 40, 3);
+        assertArrayEquals(new boolean[]{true, false, false, true}, overflowed.visible());
+        assertEquals(2, overflowed.hidden());
+    }
+
+    @Test void barLaysOutOnOneLineWithAnOverflowButton() {
+        List<ManualLane> eight = new ArrayList<>();
+        for (int i = 1; i <= 8; i++) eight.add(lane("l" + i, "A" + i + "AAAAAAAAAAAA"));
+        bar.setLanes(eight, "l8", l -> "no session", l -> "tip");
+        bar.setSize(500, 40);
+        bar.doLayout();
+        List<LaneBar.Chip> chips = chips();
+        assertTrue(chips.get(7).isVisible(), "selected chip stays visible");
+        assertTrue(chips.stream().anyMatch(c -> !c.isVisible()), "some chips overflow");
+        int y = chips.get(0).getY();
+        chips.stream().filter(java.awt.Component::isVisible).forEach(c -> assertEquals(y, c.getY(), "one line"));
+        JButton more = null;
+        for (var c : bar.getComponents()) if ("laneOverflow".equals(c.getName())) more = (JButton) c;
+        assertNotNull(more);
+        assertTrue(more.isVisible());
+        assertTrue(more.getText().startsWith("+"));
+    }
 }

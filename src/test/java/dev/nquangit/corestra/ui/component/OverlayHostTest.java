@@ -58,6 +58,15 @@ class OverlayHostTest {
     }
 
     @Test
+    void clicksInsideTheDrawerNeverReachTheScrim() {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("x").body(new JLabel("label only")));
+        // Swing gives a click to the deepest component with a mouse listener; the panel must have one so empty
+        // space and plain labels inside the drawer do not fall through to the closing scrim.
+        assertTrue(live(h).panel.getMouseListeners().length > 0);
+        assertTrue(h.isOpen());
+    }
+
+    @Test
     void drawerHidesWhileAnotherTabIsShownAndStaysOpen() {
         Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("x").body(new JLabel()));
         tabs.setSelectedComponent(second);

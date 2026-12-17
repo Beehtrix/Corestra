@@ -191,6 +191,15 @@ class SessionProfileRepositoryTest {
     }
 
     @Test
+    void aNewProjectStartsWithAnIdleLinkedGeneral() {
+        SessionProfile general = SessionProfilesDocument.defaults().profiles().getFirst();
+        assertTrue(general.isGeneral());
+        assertEquals(SessionAuthSource.LINKED, general.authSource());
+        assertEquals("", general.linkedAuthProfileId());
+        assertTrue(general.idleLinked());
+    }
+
+    @Test
     void idleLinkedModeRoundTripsAndOldDocumentsDeriveTheSourceFromTheId() {
         FakePersistence persistence = new FakePersistence();
         SessionProfileRepository repository = new SessionProfileRepository(persistence.persistence());

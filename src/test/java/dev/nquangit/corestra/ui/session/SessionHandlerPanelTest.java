@@ -63,7 +63,7 @@ class SessionHandlerPanelTest {
         @SuppressWarnings("unchecked")
         String owner = cellText(list, 1);
 
-        assertEquals("General", general);
+        assertEquals("General  no user", general); // a new project's General is an idle linked slot
         assertEquals("[off] Owner", owner);
         assertFalse(owner.contains("@"));
     }

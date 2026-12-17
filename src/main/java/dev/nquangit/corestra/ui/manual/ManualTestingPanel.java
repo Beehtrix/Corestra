@@ -256,7 +256,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 new FlowEditorLogPanel(right, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)),
                 new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access)), 270);
         split.setName("manualRequestListSplit");
-        stepHeader.add(split.collapseButton(), BorderLayout.EAST);
+        flowList.addHeaderControl(split.collapseButton()); // top row of the sidebar, like Flowise's toolbar toggle
         add(split, BorderLayout.CENTER); status.setEditable(false);
         JPanel statusRow = new JPanel(new BorderLayout(4, 0)); statusRow.add(status, BorderLayout.CENTER); statusRow.add(totpSendNow, BorderLayout.EAST);
         add(statusRow, BorderLayout.SOUTH);
@@ -317,7 +317,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         return available > 0 && available < labelledRunWidth + eastWidth + 160;
     }
 
-    /** Run group (WEST), actor chips that wrap to a second line (CENTER), Options (EAST, never cut off). */
+    /** Run group (WEST), actor chips on one line with a "+N" overflow menu (CENTER), Options (EAST, never cut off). */
     private JPanel toolbar() {
         JPanel all = new JPanel(new BorderLayout(4, 0));
         JPanel run = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
