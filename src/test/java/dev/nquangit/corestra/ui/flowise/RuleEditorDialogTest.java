@@ -68,7 +68,7 @@ class RuleEditorDialogTest {
 
             assertTrue(named(form, "awsSigV4Form", AwsSigV4Form.class).isVisible());
             assertFalse(named(form, "injectSelector", javax.swing.JTextField.class).isVisible());
-            assertFalse(named(form, "injectSourceType", javax.swing.JComboBox.class).isVisible());
+            assertFalse(named(form, "injectSourceType", dev.nquangit.corestra.ui.component.SegmentedControl.class).isVisible());
             assertEquals("{{credentials.awsSecretKey}}",
                     named(form, "awsSecretKey", javax.swing.JTextField.class).getText());
 
@@ -219,5 +219,21 @@ class RuleEditorDialogTest {
                 "X-Value",
                 variable,
                 List.of());
+    }
+
+    @Test
+    void injectPreviewShowsTheStoredRequestAfterTheRuleAndSkipsSendTimeValues() {
+        var withHeader = new FlowStep("p", "Preview", true, "", new StoredRequestTemplate("GET", "https", "example.test", 443,
+                "/me", List.of("Host: example.test", "Accept: */*"), ""), List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+        var bearer = new InjectRule("b", "Bearer", true, InjectRule.Target.REQUEST_HEADER, "Authorization",
+                InjectRule.ValueSourceType.TEMPLATE, "", "Bearer {{auth.token}}", InjectRule.WriteStrategy.OVERWRITE);
+        var preview = RuleEditorDialog.injectPreview(withHeader, bearer);
+        assertTrue(preview.request().contains("Authorization: Bearer {{auth.token}}"), preview.request());
+        assertTrue(preview.request().startsWith("GET /me HTTP/1.1"));
+        assertTrue(preview.status().startsWith("Changed lines"), preview.status());
+        var totp = new InjectRule("t", "OTP", true, InjectRule.Target.REQUEST_HEADER, "X-OTP",
+                InjectRule.ValueSourceType.TEMPLATE, "", "{{totp:JBSWY3DPEHPK3PXP}}", InjectRule.WriteStrategy.OVERWRITE);
+        assertTrue(RuleEditorDialog.injectPreview(withHeader, totp).status().contains("TOTP"));
+        assertTrue(RuleEditorDialog.injectPreview(withHeader, null).status().startsWith("No preview"));
     }
 }
