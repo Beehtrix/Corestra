@@ -137,6 +137,8 @@ Không tự encode giá trị nhập tay. Bạn quyết định chỗ nào dùng
 - **Copy nhanh**: chọn một (hoặc nhiều) row rồi **Ctrl+C** copy placeholder `{{key}}`, **Ctrl+Shift+C** copy value (macOS: Cmd). Hai lệnh này cũng có trong menu chuột phải (**Copy placeholder** / **Copy value**). Khi đang sửa một ô, Ctrl+C copy phần chữ đang bôi đen trong ô như bình thường. Dán placeholder vào editor tại vị trí muốn thử.
 - Biến do extractor của các bước bật trước request đang chọn tạo ra nhưng chưa có row được liệt kê ở dòng **Earlier steps extract** dưới bảng; gõ thẳng `{{tên}}` vào request hoặc thêm row cùng key để đặt giá trị thử.
 
+Bảng Variables: mỗi dòng có badge nguồn (**C** credentials, **A** auth, **D** data, **S** session, **V** biến khác) và xếp theo nguồn rồi theo tên. Cột Variable tự rộng theo tên dài nhất (tối thiểu 140 px, tối đa 45% bảng) cho tới khi bạn tự kéo. Ô **Filter variables** lọc theo tên hoặc giá trị. Khung bên phải hiện đầy đủ giá trị đang chọn, nguồn, và giải mã JWT (payload) hoặc JSON. Dòng có vạch vàng bên trái là giá trị lần chạy vừa rồi đã đổi (tooltip ghi giá trị cũ).
+
 Kết quả extract tự cập nhật Variables sau mỗi lần chạy. Bạn có thể sửa nó trước lần chạy tiếp theo. Biến runtime của mỗi manual flow được giữ riêng; muốn bắt đầu một biến thể độc lập, copy thành manual flow khác.
 
 ## 4. Các cách chạy
@@ -178,7 +180,7 @@ Kết quả hiện ở **Rendered**: nếu chưa bên nào đang hiện Rendered
 
 Editor của Burp có thể giữ lại phím mà chính nó dùng; khi đó bấm ra ngoài editor (danh sách request) rồi bấm phím. Các phím trên là mặc định: đổi hoặc tắt từng phím ở **Project > Hotkeys** (nháy đúp vào ô Shortcut rồi bấm tổ hợp phím mới, **Save** để áp dụng ngay).
 
-Các nút chạy là icon trên toolbar (rê chuột để xem tooltip): ▶ Run selected, |▶ Run from here, ▶| Run to here, ▶▶ Run all, ■ Stop (đỏ), Render, ↻ Reset runtime. **Rule tool**, **Extra origins** và **Keep variables when changing session** nằm trong hộp thoại **⚙ Options…** ở góc phải toolbar, chỉ áp dụng khi bấm OK. Add/Rename/Duplicate/Delete request và **Promote to Access Testing…** nằm ở menu chuột phải trong danh sách request.
+Toolbar có hai nút tách đôi. **▶ Run ▾** (cam): bấm phần chính để chạy request đang chọn; khi đang chạy nút đổi thành **■ Stop** (đỏ), bấm xong hiện **Stopping…** (mờ) tới khi bước đang gửi trả về rồi quay lại Run. Nút bỏ qua cú bấm trong 0,7 giây sau khi run kết thúc, để một cú Stop bấm trễ không chạy lại. Menu ▾ có **Run selected request**, **Render** và **Reset runtime…** (hỏi xác nhận). **⏩ Run all ▾**: menu ▾ chọn **Run all / Run from / Run to**; chọn mục nào thì chạy luôn và nút giữ mục đó (nhớ giữa các lần mở Burp). Khi có từ 2 actor, menu này có thêm chế độ chạy actor (**All actors · one by one**, **All actors · in parallel**, **Selected actor only**). Phím tắt vẫn gọi thẳng từng hành động, không phụ thuộc mục đang hiện trên nút. **Rule tool**, **Extra origins** và **Keep variables when changing session** nằm trong hộp thoại **⚙ Options…** ở góc phải toolbar, chỉ áp dụng khi bấm OK. Add/Rename/Duplicate/Delete request và **Promote to Access Testing…** nằm ở menu chuột phải trong danh sách request.
 
 | Nút | Hành vi |
 | --- | --- |
@@ -186,7 +188,7 @@ Các nút chạy là icon trên toolbar (rê chuột để xem tooltip): ▶ Run
 | **Run from here** | Chạy các bước bật từ request đang chọn đến cuối; dùng các biến đang có. Conditions & Actions hoạt động theo cấu hình. |
 | **Run to here** | Chạy các bước bật từ request đầu tới request đang chọn, gửi cả request đang chọn. Conditions & Actions hoạt động theo cấu hình. |
 | **Run all** | Chạy các bước bật từ đầu đến cuối; dùng bảng Variables hiện tại. Conditions & Actions hoạt động theo cấu hình. |
-| **Reset runtime** | Xoá biến và ràng buộc session của manual flow hiện tại. Template/rule không bị xoá. Response cũ vẫn tra được trong Flow Log nhưng không còn hiển thị như response của runtime mới. |
+| **Reset runtime…** (menu ▾ của Run) | Hỏi xác nhận rồi xoá biến và ràng buộc session của manual flow hiện tại. Template/rule không bị xoá. Response cũ vẫn tra được trong Flow Log nhưng không còn hiển thị như response của runtime mới. |
 | **Stop** | Yêu cầu dừng, đóng prompt đang chờ và ngăn gửi bước tiếp theo. Một request đã gửi hoặc thao tác login đang chờ network không thể thu hồi; chờ job kết thúc mới chạy tiếp hoặc clean project. |
 
 `Run all` không ngầm xoá Variables: đây là workspace thử tay. Dùng Reset runtime trước nếu cần chạy từ đầu mà không tái dùng bất kỳ biến cũ nào.
@@ -274,7 +276,7 @@ Toolbar có một chip cho mỗi actor (sau nhóm nút chạy, ngăn bằng mộ
 
 1. Bấm **＋** để thêm actor (tối đa 8). Corestra gợi ý Auth Profile chưa dùng, đặt tên actor theo profile đó (không có thì A1, A2…) và chọn Session Profile liên kết nếu profile đó đang bật.
 2. Nháy đúp chip (hoặc Enter, hoặc chuột phải → **Edit actor…**) để đặt tên, Auth Profile, Data Profile và session. Mỗi actor phải có session riêng: hai actor không được cùng dùng scope/Ask hoặc cùng một Session Profile. Actor mới bị trùng session sẽ bắt đầu với **No session injection** cho tới khi bạn chọn.
-3. Chuột phải chip: **Duplicate actor**, **Reset this actor** (chỉ xoá runtime của actor đó). Bấm **×** trên chip hoặc phím Delete để xoá actor (có hỏi xác nhận). Nút Reset trên toolbar xoá runtime của mọi actor.
+3. Chuột phải chip: **Duplicate actor**, **Reset this actor** (chỉ xoá runtime của actor đó). Bấm **×** trên chip hoặc phím Delete để xoá actor (có hỏi xác nhận). **Reset runtime…** trong menu ▾ của Run xoá runtime của mọi actor.
 4. Từ hai actor trở lên có ô chọn chế độ chạy: **All actors · one by one**, **All actors · in parallel**, **Selected actor only**. Mỗi actor chạy trọn range đã chọn; Stop huỷ mọi actor.
 5. Bấm chip để xem biến của actor đó; **Response of** đổi response đang xem; dòng request (màu nền, trạng thái, mã HTTP) luôn theo **actor đang chọn**, đổi chip là đổi theo; bên dưới mỗi request có một dòng pill cho mỗi actor (chấm màu actor, tên — bỏ tên khi hẹp — và mã HTTP, `✗` lỗi, `…` đang chạy, `—` chưa chạy; pill của actor đang chọn được tô đậm, rê chuột xem chi tiết; từ 4 actor pill xếp 2 dòng, vẫn không đủ chỗ thì bỏ tên rồi gom phần còn lại vào `+N`). Chấm ở pane Flows vẫn là kết quả tệ nhất của các actor; Flow Log có bộ lọc actor.
 6. **Copy variables to ▾** chép biến dữ liệu sang actor khác, không chép `credentials.*`/`auth.*`.

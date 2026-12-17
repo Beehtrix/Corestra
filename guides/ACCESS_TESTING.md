@@ -441,4 +441,4 @@ Các cấu hình đầy đủ và ví dụ có ở [ACCESS_ADVANCED.md](ACCESS_A
 
 UI hiện chưa có Edit/Refresh snapshot trong Templates/Flow Targets, chưa có picker cho mọi ô ID nâng cao, chưa có chế độ tự đổi actor giữa từng step trong cùng Flow Target. Những trường hợp này có cách thiết lập riêng trong hai hướng dẫn chuyên sâu; không cần nhân bản login flow cho mỗi user.
 
-Template capture/import và Flow Target mới có thể hiện **Enabled = false**. UI hiện chưa có nút toggle riêng cho những object này; validator có thể báo warning khi row tham chiếu Template disabled. Flag đó không thay thế Enabled của Matrix row và không chặn một row đã được chọn chạy thủ công. Luôn kiểm tra target và row trước khi gửi.
+Template capture/import và Flow Target mới có thể hiện **Enabled = false**. Bật/tắt bằng cách bấm ô Enabled ngay trong bảng (hoặc Space); tắt thì có hộp xác nhận liệt kê hậu quả. validator có thể báo warning khi row tham chiếu Template disabled. Flag đó không thay thế Enabled của Matrix row và không chặn một row đã được chọn chạy thủ công. Luôn kiểm tra target và row trước khi gửi.

@@ -10,7 +10,7 @@ import java.awt.geom.*;
  * foreground, so StyledButton variants colour it and disabled buttons fade it.
  */
 enum RunIcon implements Icon {
-    PLAY, PLAY_FROM, PLAY_TO, PLAY_ALL, STOP, RESET;
+    PLAY, PLAY_FROM, PLAY_TO, PLAY_ALL, STOP;
 
     private static final int SIZE = 14;
 
@@ -31,12 +31,6 @@ enum RunIcon implements Icon {
                 case PLAY_TO -> { g2.fill(triangle(2, 2, 8)); g2.fillRect(10, 2, 2, 10); }
                 case PLAY_ALL -> { g2.fill(triangle(1, 2, 7)); g2.fill(triangle(7, 2, 13)); }
                 case STOP -> g2.fillRect(3, 3, 8, 8);
-                case RESET -> {
-                    g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                    g2.draw(new Arc2D.Double(2.5, 2.5, 9, 9, 100, 270, Arc2D.OPEN));
-                    // Arrow head at the arc start (top), pointing clockwise.
-                    g2.fill(new Polygon(new int[]{5, 9, 5}, new int[]{0, 3, 6}, 3));
-                }
             }
         } finally {
             g2.dispose();

@@ -273,7 +273,7 @@ Ví dụ `/accounts/{accountId}` được parameterize thành path chứa `{{dat
 
 Postman pre-request scripts, tests và auth helpers không được thực thi. Host/path còn phụ thuộc env/legacy phải được xử lý trước live Matrix; các bảng Env/Legacy ở Templates Preview không được mang sang Matrix live run.
 
-**Disabled by default** tạo template với flag disabled. UI chưa có toggle/Edit riêng cho saved Template; flag này không phải khóa chặn mọi row tham chiếu. Dùng Matrix row Enabled để kiểm soát Start Plan, và kiểm tra target cụ thể trước Run Selected/Run Race.
+**Disabled by default** tạo template với flag disabled. Bật/tắt template bằng ô Enabled trong bảng Templates; flag này không phải khóa chặn mọi row tham chiếu. Dùng Matrix row Enabled để kiểm soát Start Plan, và kiểm tra target cụ thể trước Run Selected/Run Race.
 
 ## 8. Lấy ID, lưu và xuất cấu hình
 

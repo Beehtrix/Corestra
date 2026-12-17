@@ -368,7 +368,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         rangeButton.setText(range.label);
         rangeButton.setIcon(range.icon); rangeButton.setDisabledIcon(range.icon);
         rangeButton.setPreferredSize(new Dimension(width, rangeButton.getPreferredSize().height)); // other buttons never shift
-        hintedOnce(rangeButton, range.tip, range.key);
+        hintedOnce(rangeButton, range.tip + (runMode.isVisible() ? " · " + runMode.getSelectedItem() : ""), range.key);
     }
 
     private void hintedOnce(JComponent c, String text, HotkeyAction key) { c.setToolTipText(text + dev.nquangit.corestra.actions.Hotkeys.hint(key)); }
@@ -378,7 +378,16 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JPopupMenu menu = new JPopupMenu();
         menu.add(menuItem("Run selected request" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RUN_SELECTED), () -> run(0)));
         menu.add(menuItem("Render (prepare, don't send)" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RENDER), () -> run(4)));
+        menu.addSeparator();
+        JMenuItem reset = menuItem("Reset runtime…", this::confirmResetRuntime);
+        reset.setToolTipText("Clear variables, session binding and progress of every actor (templates and rules are kept)");
+        menu.add(reset);
         menu.show(runMenuButton, 0, runMenuButton.getHeight());
+    }
+
+    private void confirmResetRuntime() {
+        if (MessageDialogs.showConfirmDialog(this, "Reset the runtime of every actor? Variables, session binding and progress are cleared; templates and rules are kept.",
+                "Reset runtime", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) resetRuntime();
     }
 
     private void showRangeMenu() {
@@ -390,6 +399,15 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             });
             item.setToolTipText(r.tip);
             menu.add(item);
+        }
+        if (runMode.isVisible()) { // two or more actors: how they run
+            menu.addSeparator();
+            for (int i = 0; i < runMode.getItemCount(); i++) {
+                int index = i;
+                JRadioButtonMenuItem mode = new JRadioButtonMenuItem(runMode.getItemAt(i), runMode.getSelectedIndex() == i);
+                mode.addActionListener(e -> { runMode.setSelectedIndex(index); applyRange(); });
+                menu.add(mode);
+            }
         }
         menu.show(rangeMenuButton, 0, rangeMenuButton.getHeight());
     }
@@ -411,12 +429,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         idleButtons.add(rangeButton); idleButtons.add(rangeMenuButton); idleButtons.add(runMenuButton);
         applyRange();
         run.add(split(rangeButton, rangeMenuButton));
-        JButton reset = iconButton(StyledButton.neutral("Reset"), RunIcon.RESET, "Reset runtime of every actor: clear variables, session binding and progress (templates and rules are kept)");
-        idleButtons.add(reset); reset.addActionListener(e -> guarded(this::resetRuntime).run()); run.add(reset);
-        runMode.setName("manualRunMode");
-        runMode.setToolTipText("One by one: each actor runs the whole range in turn. In parallel: all actors at once. Selected actor only: just the selected chip.");
-        runMode.getAccessibleContext().setAccessibleName("Run mode");
-        run.add(runMode);
+        // runMode is not on the bar: it holds the actor mode chosen in the Run all ▾ menu (shown with 2+ actors).
         all.add(run, BorderLayout.WEST);
         all.add(laneBar, BorderLayout.CENTER);
         JButton optionsButton = button("⚙ Options…", this::showOptions);
@@ -1157,7 +1170,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             var lanes = displayedFlow == null ? List.<ManualLane>of() : lanes(displayedFlow);
             laneBar.setLanes(lanes, displayedLane, this::sessionLabel, this::laneDescription);
             boolean multi = lanes.size() > 1;
-            runMode.setVisible(multi); responseLaneRow.setVisible(multi); copyVariables.setVisible(multi);
+            runMode.setVisible(multi); applyRange(); responseLaneRow.setVisible(multi); copyVariables.setVisible(multi);
             responseLane.removeAllItems();
             var labels = UniqueLabels.of(lanes.stream().map(ManualLane::name).toList());
             List<FlowLogPanel.LaneChoice> choices = new ArrayList<>();
