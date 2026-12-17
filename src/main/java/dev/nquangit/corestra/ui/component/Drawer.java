@@ -1,0 +1,609 @@
+package dev.nquangit.corestra.ui.component;
+
+import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import javax.swing.border.Border;
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.FocusTraversalPolicy;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.Insets;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.Window;
+import java.awt.event.ActionEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+
+/**
+ * A non-modal, web-style side drawer that slides in from the right over the Corestra tab that opened it.
+ *
+ * <pre>{@code
+ * Drawer.Handle h = Drawer.open(table, new Drawer.Spec("Corp SSO")
+ *         .sections(List.of(new Drawer.Section("General", null, generalForm),
+ *                           new Drawer.Section("Injection", () -> "3", injectionTable)))
+ *         .header(testLoginButton)
+ *         .footerText("Saved automatically · Esc to close")
+ *         .onCloseRequest(form::validateAndShowErrors));
+ * }</pre>
+ *
+ * <p>Shown inside the nearest {@link OverlayHost} ancestor of {@code anchor}; without one (tests, components
+ * shown in their own window) the same content opens in a non-modal dialog, so callers never break. Esc, the
+ * ✕ button, Close and a click on the dimmed area all go through {@link Spec#onCloseRequest}.</p>
+ */
+public final class Drawer {
+    private Drawer() {
+    }
+
+    /**
+     * One page of a drawer with a left nav.
+     *
+     * @param group     nav heading shown above this row when it differs from the previous row's, or {@code null}
+     * @param name      nav label (also the key for {@link Handle#select})
+     * @param badge     small count/marker next to the label ({@code null}/blank = none); re-read on refresh
+     * @param component the page shown when the row is selected
+     */
+    public record Section(String group, String name, Supplier<String> badge, Component component) {
+        public Section {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(component, "component");
+        }
+
+        /** A section without a nav heading. */
+        public Section(String name, Supplier<String> badge, Component component) {
+            this(null, name, badge, component);
+        }
+    }
+
+    /** What a drawer shows. Fluent setters; only the title is required, plus a body or sections. */
+    public static final class Spec {
+        private final String title;
+        private Component body;
+        private List<Section> sections = List.of();
+        private List<Component> header = List.of();
+        private List<Component> footerButtons = List.of();
+        private String footerText = "Esc to close";
+        private double widthRatio = 0.65;
+        private int minWidth = 420;
+        private int maxWidth = 1200;
+        private BooleanSupplier onCloseRequest;
+        private Runnable onClosed;
+
+        public Spec(String title) {
+            this.title = Objects.requireNonNullElse(title, "");
+        }
+
+        /** The single body (ignored when sections are set). */
+        public Spec body(Component body) {
+            this.body = body;
+            return this;
+        }
+
+        /** Pages with a left nav; the first is selected on open. */
+        public Spec sections(List<Section> sections) {
+            this.sections = List.copyOf(sections);
+            return this;
+        }
+
+        /** Extra components in the header after the title (e.g. a status pill or "▶ Test login"). */
+        public Spec header(Component... components) {
+            this.header = List.of(components);
+            return this;
+        }
+
+        /** Buttons in the footer before the built-in Close button. */
+        public Spec footerButtons(Component... buttons) {
+            this.footerButtons = List.of(buttons);
+            return this;
+        }
+
+        /** Muted text on the left of the footer, e.g. "Saved automatically · Esc to close". */
+        public Spec footerText(String text) {
+            this.footerText = Objects.requireNonNullElse(text, "");
+            return this;
+        }
+
+        /** Width as a share of the tab (default 0.65), clamped to {@code [min, max]} pixels and the tab width. */
+        public Spec width(double ratio, int min, int max) {
+            this.widthRatio = ratio;
+            this.minWidth = min;
+            this.maxWidth = max;
+            return this;
+        }
+
+        /** Veto: return {@code false} to keep the drawer open (e.g. after showing inline validation errors). */
+        public Spec onCloseRequest(BooleanSupplier veto) {
+            this.onCloseRequest = veto;
+            return this;
+        }
+
+        /** Runs once after the drawer closed. */
+        public Spec onClosed(Runnable onClosed) {
+            this.onClosed = onClosed;
+            return this;
+        }
+
+        String title() {
+            return title;
+        }
+
+        double widthRatio() {
+            return widthRatio;
+        }
+
+        int minWidth() {
+            return minWidth;
+        }
+
+        int maxWidth() {
+            return maxWidth;
+        }
+    }
+
+    /** Control over an opened drawer. */
+    public interface Handle {
+        /** Asks the drawer to close (the veto may refuse). @return {@code true} when it is closed afterwards */
+        boolean close();
+
+        /** Closes without asking the veto. */
+        void dispose();
+
+        /** {@code true} while the drawer is open (also while hidden because another root tab is shown). */
+        boolean isOpen();
+
+        /** Selects the nav section with this name (no-op without sections or unknown name). */
+        void select(String sectionName);
+
+        /** Re-reads the section badges. */
+        void refresh();
+    }
+
+    /**
+     * Opens a drawer for {@code anchor}. When another drawer is open in the same host it must agree to close
+     * first; if it refuses, the returned handle reports {@link Handle#isOpen()} {@code false}.
+     */
+    public static Handle open(Component anchor, Spec spec) {
+        Objects.requireNonNull(spec, "spec");
+        Live live = new Live(spec);
+        OverlayHost host = anchor == null ? null
+                : anchor instanceof OverlayHost h ? h
+                : (OverlayHost) SwingUtilities.getAncestorOfClass(OverlayHost.class, anchor);
+        if (host != null) {
+            live.host = host;
+            live.open = host.show(live, anchor);
+        } else {
+            live.openDialog(anchor);
+        }
+        return live;
+    }
+
+    /** An opened drawer: its panel and where it is shown. */
+    static final class Live implements Handle {
+        final Spec spec;
+        final Panel panel;
+        OverlayHost host;
+        JDialog dialog;
+        boolean open;
+
+        Live(Spec spec) {
+            this.spec = spec;
+            this.panel = new Panel(spec, this::close);
+        }
+
+        boolean mayClose() {
+            return spec.onCloseRequest == null || spec.onCloseRequest.getAsBoolean();
+        }
+
+        /** Called once the drawer left the screen. */
+        void closed() {
+            if (!open) return;
+            open = false;
+            if (spec.onClosed != null) spec.onClosed.run();
+        }
+
+        @Override
+        public boolean close() {
+            if (!open) return true;
+            if (host != null) return host.requestClose(this);
+            if (!mayClose()) return false;
+            dispose();
+            return true;
+        }
+
+        @Override
+        public void dispose() {
+            if (!open) return;
+            if (host != null) {
+                host.forceClose(this);
+            } else if (dialog != null) {
+                dialog.dispose();
+                closed();
+            }
+        }
+
+        @Override
+        public boolean isOpen() {
+            return open;
+        }
+
+        @Override
+        public void select(String sectionName) {
+            panel.select(sectionName);
+        }
+
+        @Override
+        public void refresh() {
+            panel.refreshBadges();
+        }
+
+        private void openDialog(Component anchor) {
+            if (GraphicsEnvironment.isHeadless()) return;
+            Window owner = anchor == null ? null : SwingUtilities.getWindowAncestor(anchor);
+            dialog = new JDialog(owner, spec.title, java.awt.Dialog.ModalityType.MODELESS);
+            dialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+            dialog.addWindowListener(new WindowAdapter() {
+                @Override
+                public void windowClosing(WindowEvent e) {
+                    close();
+                }
+            });
+            dialog.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                    .put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "corestra.drawer.close");
+            dialog.getRootPane().getActionMap().put("corestra.drawer.close", new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    close();
+                }
+            });
+            dialog.setContentPane(panel);
+            UiPolish.apply(panel);
+            Rectangle screen = owner != null ? owner.getGraphicsConfiguration().getBounds()
+                    : GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+            int baseWidth = owner != null ? owner.getWidth() : 1280;
+            Rectangle size = DrawerState.bounds(new Rectangle(0, 0, Math.min(baseWidth, screen.width), 0),
+                    spec.widthRatio, spec.minWidth, spec.maxWidth, 1);
+            int height = Math.min(screen.height - 40, owner != null ? (int) (owner.getHeight() * 0.85) : 640);
+            dialog.setSize(Math.max(size.width, 360), Math.max(height, 320));
+            dialog.setLocationRelativeTo(owner);
+            open = true;
+            dialog.setVisible(true);
+            panel.focusFirst();
+        }
+    }
+
+    /** Drawer chrome: header, optional nav, body, footer. */
+    static final class Panel extends JPanel {
+        private final JPanel cards = new JPanel(new CardLayout());
+        private final List<NavRow> rows = new ArrayList<>();
+        private final List<Section> sections;
+        private final JComponent bodyHolder;
+
+        Panel(Spec spec, Runnable close) {
+            super(new BorderLayout());
+            this.sections = spec.sections;
+            setBorder(new LeftLine());
+            setFocusCycleRoot(true);
+            getAccessibleContext().setAccessibleName(spec.title);
+
+            JPanel header = new Bar();
+            header.setLayout(new BoxLayout(header, BoxLayout.X_AXIS));
+            header.setBorder(BorderFactory.createCompoundBorder(new BottomLine(), BorderFactory.createEmptyBorder(6, 12, 6, 8)));
+            JLabel title = new JLabel(spec.title);
+            Font base = UIManager.getFont("Label.font");
+            if (base != null) title.setFont(base.deriveFont(Font.BOLD, base.getSize2D() + 2f));
+            header.add(title);
+            for (Component c : spec.header) {
+                header.add(Box.createHorizontalStrut(8));
+                header.add(c);
+            }
+            header.add(Box.createHorizontalGlue());
+            JButton x = StyledButton.neutral("✕");
+            x.setToolTipText("Close (Esc)");
+            x.getAccessibleContext().setAccessibleName("Close");
+            x.addActionListener(e -> close.run());
+            header.add(x);
+            add(header, BorderLayout.NORTH);
+
+            if (sections.isEmpty()) {
+                bodyHolder = cards;
+                if (spec.body != null) cards.add(spec.body, "body");
+            } else {
+                JPanel nav = new Bar();
+                nav.setLayout(new BoxLayout(nav, BoxLayout.Y_AXIS));
+                nav.setBorder(BorderFactory.createCompoundBorder(new RightLine(), BorderFactory.createEmptyBorder(6, 0, 6, 0)));
+                String lastGroup = null;
+                for (int i = 0; i < sections.size(); i++) {
+                    Section s = sections.get(i);
+                    if (s.group() != null && !s.group().equals(lastGroup)) {
+                        JLabel g = new JLabel(s.group().toUpperCase(java.util.Locale.ROOT));
+                        g.setForeground(KitColors.muted());
+                        if (base != null) g.setFont(base.deriveFont(Font.BOLD, Math.max(9f, base.getSize2D() - 2f)));
+                        g.setBorder(BorderFactory.createEmptyBorder(i == 0 ? 2 : 10, 12, 3, 12));
+                        g.setAlignmentX(LEFT_ALIGNMENT);
+                        nav.add(g);
+                    }
+                    lastGroup = s.group();
+                    NavRow row = new NavRow(this, i, s);
+                    rows.add(row);
+                    nav.add(row);
+                    cards.add(s.component(), String.valueOf(i));
+                }
+                nav.add(Box.createVerticalGlue());
+                add(nav, BorderLayout.WEST);
+                bodyHolder = cards;
+                selectIndex(0, false);
+            }
+            add(cards, BorderLayout.CENTER);
+
+            JPanel footer = new Bar();
+            footer.setLayout(new BorderLayout(8, 0));
+            footer.setBorder(BorderFactory.createCompoundBorder(new TopLine(), BorderFactory.createEmptyBorder(4, 12, 4, 8)));
+            JLabel text = new JLabel(spec.footerText);
+            text.setForeground(KitColors.muted());
+            footer.add(text, BorderLayout.CENTER);
+            JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+            buttons.setOpaque(false);
+            for (Component b : spec.footerButtons) buttons.add(b);
+            JButton closeButton = StyledButton.neutral("Close");
+            closeButton.addActionListener(e -> close.run());
+            buttons.add(closeButton);
+            footer.add(buttons, BorderLayout.EAST);
+            add(footer, BorderLayout.SOUTH);
+        }
+
+        void select(String name) {
+            for (int i = 0; i < sections.size(); i++) {
+                if (sections.get(i).name().equals(name)) {
+                    selectIndex(i, false);
+                    return;
+                }
+            }
+        }
+
+        void selectIndex(int index, boolean focusRow) {
+            if (index < 0 || index >= rows.size()) return;
+            for (NavRow row : rows) row.selected = row.index == index;
+            ((CardLayout) cards.getLayout()).show(cards, String.valueOf(index));
+            refreshBadges();
+            if (focusRow) rows.get(index).requestFocusInWindow();
+        }
+
+        void refreshBadges() {
+            for (NavRow row : rows) row.refresh();
+            repaint();
+        }
+
+        /** Moves focus to the first focusable component of the body (falls back to the first in the drawer). */
+        void focusFirst() {
+            SwingUtilities.invokeLater(() -> {
+                if (!isShowing()) return;
+                FocusTraversalPolicy policy = getFocusTraversalPolicy();
+                if (policy == null) return;
+                Component first = policy.getFirstComponent(this);
+                Component c = first;
+                for (int guard = 0; c != null && guard < 500; guard++) {
+                    if (SwingUtilities.isDescendingFrom(c, bodyHolder)) {
+                        c.requestFocusInWindow();
+                        return;
+                    }
+                    c = policy.getComponentAfter(this, c);
+                    if (c == first) break;
+                }
+                if (first != null) first.requestFocusInWindow();
+            });
+        }
+    }
+
+    /** One nav row: selection bar, label, optional badge. Up/Down move, click/Enter/Space select. */
+    private static final class NavRow extends JLabel {
+        private final Panel owner;
+        private final int index;
+        private final Section section;
+        private boolean selected;
+        private String badge = "";
+
+        NavRow(Panel owner, int index, Section section) {
+            this.owner = owner;
+            this.index = index;
+            this.section = section;
+            setFocusable(true);
+            setAlignmentX(LEFT_ALIGNMENT);
+            setToolTipText(section.name());
+            getAccessibleContext().setAccessibleName(section.name());
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent e) {
+                    owner.selectIndex(index, true);
+                }
+            });
+            addFocusListener(new FocusAdapter() {
+                @Override
+                public void focusGained(FocusEvent e) {
+                    repaint();
+                }
+
+                @Override
+                public void focusLost(FocusEvent e) {
+                    repaint();
+                }
+            });
+            bind(KeyEvent.VK_UP, () -> owner.selectIndex(index - 1, true));
+            bind(KeyEvent.VK_DOWN, () -> owner.selectIndex(index + 1, true));
+            bind(KeyEvent.VK_ENTER, () -> owner.selectIndex(index, true));
+            bind(KeyEvent.VK_SPACE, () -> owner.selectIndex(index, true));
+        }
+
+        private void bind(int key, Runnable action) {
+            String id = "corestra.nav." + key;
+            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, 0), id);
+            getActionMap().put(id, new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent e) {
+                    action.run();
+                }
+            });
+        }
+
+        void refresh() {
+            String b = section.badge() == null ? null : section.badge().get();
+            badge = b == null ? "" : b.strip();
+            getAccessibleContext().setAccessibleDescription(badge.isEmpty() ? null : badge);
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            FontMetrics fm = getFontMetrics(font());
+            int badgeWidth = badge.isEmpty() ? 0 : fm.stringWidth(badge) + 16;
+            return new Dimension(Math.max(150, fm.stringWidth(section.name()) + badgeWidth + 30), fm.getHeight() + 10);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+        }
+
+        private Font font() {
+            Font f = UIManager.getFont("Label.font");
+            if (f == null) f = getFont();
+            return selected ? f.deriveFont(Font.BOLD) : f;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            int w = getWidth();
+            int h = getHeight();
+            if (selected) {
+                g2.setColor(KitColors.selection());
+                g2.fillRect(0, 0, w, h);
+                g2.setColor(KitColors.selectionBar());
+                g2.fillRect(0, 0, 3, h);
+            }
+            g2.setFont(font());
+            FontMetrics fm = g2.getFontMetrics();
+            int baseline = (h - fm.getHeight()) / 2 + fm.getAscent();
+            int right = w - 10;
+            if (!badge.isEmpty()) {
+                int bw = fm.stringWidth(badge) + 10;
+                int bh = fm.getHeight() - 2;
+                g2.setColor(KitColors.line());
+                g2.fillRoundRect(right - bw, (h - bh) / 2, bw, bh, bh, bh);
+                g2.setColor(KitColors.text());
+                g2.drawString(badge, right - bw + 5, baseline);
+                right -= bw + 6;
+            }
+            g2.setColor(KitColors.text());
+            String name = section.name();
+            Rectangle clip = new Rectangle(12, 0, Math.max(0, right - 12), h);
+            g2.clip(clip);
+            g2.drawString(name, 12, baseline);
+            g2.setClip(null);
+            if (isFocusOwner()) {
+                g2.setColor(KitColors.focus());
+                g2.setStroke(new BasicStroke(1.2f));
+                g2.drawRect(4, 1, w - 9, h - 3);
+            }
+            g2.dispose();
+        }
+    }
+
+    /** Header/footer/nav background: a slightly tinted bar, resolved at paint time. */
+    private static final class Bar extends JPanel {
+        Bar() {
+            setOpaque(true);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            g.setColor(KitColors.bar());
+            g.fillRect(0, 0, getWidth(), getHeight());
+        }
+    }
+
+    /** One-pixel theme line on one side. */
+    private abstract static class Line implements Border {
+        private final Insets insets;
+
+        Line(int top, int left, int bottom, int right) {
+            insets = new Insets(top, left, bottom, right);
+        }
+
+        @Override
+        public Insets getBorderInsets(Component c) {
+            return (Insets) insets.clone();
+        }
+
+        @Override
+        public boolean isBorderOpaque() {
+            return true;
+        }
+
+        @Override
+        public void paintBorder(Component c, Graphics g, int x, int y, int w, int h) {
+            g.setColor(KitColors.line());
+            if (insets.top > 0) g.fillRect(x, y, w, 1);
+            if (insets.left > 0) g.fillRect(x, y, 1, h);
+            if (insets.bottom > 0) g.fillRect(x, y + h - 1, w, 1);
+            if (insets.right > 0) g.fillRect(x + w - 1, y, 1, h);
+        }
+    }
+
+    private static final class LeftLine extends Line {
+        LeftLine() {
+            super(0, 1, 0, 0);
+        }
+    }
+
+    private static final class RightLine extends Line {
+        RightLine() {
+            super(0, 0, 0, 1);
+        }
+    }
+
+    private static final class TopLine extends Line {
+        TopLine() {
+            super(1, 0, 0, 0);
+        }
+    }
+
+    private static final class BottomLine extends Line {
+        BottomLine() {
+            super(0, 0, 1, 0);
+        }
+    }
+
+    /** Returns true when {@code c} is a drawer panel or inside one. */
+    static boolean insideDrawer(Component c) {
+        return c instanceof Panel || c != null && SwingUtilities.getAncestorOfClass(Panel.class, c) != null;
+    }
+}

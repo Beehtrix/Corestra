@@ -6,6 +6,7 @@ import dev.nquangit.corestra.ui.access.AuthenticationPanel;
 import dev.nquangit.corestra.ui.flowise.FlowisePanel;
 import dev.nquangit.corestra.ui.project.ProjectPanel;
 import dev.nquangit.corestra.ui.session.SessionHandlerPanel;
+import dev.nquangit.corestra.ui.component.OverlayHost;
 import dev.nquangit.corestra.ui.component.UiPolish;
 
 import javax.swing.JPanel;
@@ -86,7 +87,14 @@ public final class CorestraRootPanel extends JPanel {
             accessTestingPanel.setAuthenticationNavigator(
                     () -> tabs.setSelectedComponent(authenticationPanel));
         }
-        add(tabs, BorderLayout.CENTER);
+        // Drawers (ui.component.Drawer) open over the tab that opened them; themed like tab content.
+        OverlayHost overlayHost = new OverlayHost(tabs);
+        overlayHost.setTabs(tabs);
+        overlayHost.setThemeApplier(component -> {
+            ThemeCoordinator.applyTheme(component, api);
+            UiPolish.apply(component);
+        });
+        add(overlayHost, BorderLayout.CENTER);
 
         ThemeCoordinator.applyTheme(this, api);
         UiPolish.apply(this);
