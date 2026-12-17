@@ -146,6 +146,19 @@ class RepeaterWatchHttpHandlerTest {
         assertTrue(errors.isEmpty(), errors.toString());
     }
 
+    @Test void deliveryListenerGetsTheSentRequestInsteadOfTheResultsConsumer() {
+        handler = handler(List.of(definition(WatchDisplayOptions.defaults())), null);
+        List<RepeaterWatchHttpHandler.Delivery> deliveries = new CopyOnWriteArrayList<>();
+        handler.setDeliveryListener(deliveries::add);
+        HttpRequestToBeSent live = live(7, ToolType.REPEATER, "POST", "/transfer", List.of(header("X-Amount", "500000")), "{\"to\":\"0456\"}");
+        RequestToBeSentAction action = handler.handleHttpRequestToBeSent(live);
+        handler.handleHttpResponseReceived(received(7, action.request(), response(200, List.of(), "{}"), null));
+        assertTrue(published.isEmpty());
+        assertEquals(1, deliveries.size());
+        assertSame(action.request(), deliveries.getFirst().request());
+        assertEquals(Map.of("amount", "500000", "to", "0456"), deliveries.getFirst().variables());
+    }
+
     @Test void jsonEnvelopeIsAppliedToTheResponseBody() {
         handler = handler(List.of(definition(new WatchDisplayOptions(false, true, false, false))), null);
         RequestToBeSentAction action = handler.handleHttpRequestToBeSent(live(2, ToolType.REPEATER, "POST", "/transfer", List.of(), ""));

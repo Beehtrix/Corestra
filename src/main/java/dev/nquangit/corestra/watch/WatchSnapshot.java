@@ -13,19 +13,37 @@ import java.util.Map;
  * @param probeStatusCode  probe HTTP status, or 0 when no response
  * @param values           observation key to value, in observation/document order
  * @param errors           per-observation or probe errors; non-empty means partial or failed
+ * @param probeBody        probe response body for the Watch console diff, at most {@link #MAX_BODY_CHARS}
+ *                         characters ("" when none); memory only, never the probe's request or headers
  */
-public record WatchSnapshot(long capturedAtMillis, int probeStatusCode, Map<String, Value> values, List<String> errors) {
+public record WatchSnapshot(long capturedAtMillis, int probeStatusCode, Map<String, Value> values, List<String> errors,
+                            String probeBody) {
+    /** Longest probe body kept per snapshot (256 KB of text); the rest is cut off. */
+    public static final int MAX_BODY_CHARS = 256 * 1024;
+
     /**
-     * Copies collections defensively, keeping insertion order.
+     * Copies collections defensively, keeping insertion order, and caps the body.
      *
      * @param capturedAtMillis capture time
      * @param probeStatusCode  status code
      * @param values           values
      * @param errors           errors
+     * @param probeBody        probe response body or null
      */
     public WatchSnapshot {
         values = Collections.unmodifiableMap(new LinkedHashMap<>(values == null ? Map.of() : values));
         errors = errors == null ? List.of() : List.copyOf(errors);
+        probeBody = probeBody == null ? "" : probeBody.length() > MAX_BODY_CHARS ? probeBody.substring(0, MAX_BODY_CHARS) : probeBody;
+    }
+
+    /** A snapshot without a probe body. */
+    public WatchSnapshot(long capturedAtMillis, int probeStatusCode, Map<String, Value> values, List<String> errors) {
+        this(capturedAtMillis, probeStatusCode, values, errors, "");
+    }
+
+    /** This snapshot with the probe body dropped (history memory budget). */
+    public WatchSnapshot withoutBody() {
+        return probeBody.isEmpty() ? this : new WatchSnapshot(capturedAtMillis, probeStatusCode, values, errors, "");
     }
 
     /**

@@ -76,14 +76,15 @@ public final class DefaultWatchEngine implements WatchEngine {
             return WatchSnapshot.failed(now, response.statusCode(), "Probe failed: " + response.error());
         }
         if (definition.observations().isEmpty()) {
-            return WatchSnapshot.failed(now, response.statusCode(), "No observations configured");
+            // Body kept: the Watch console diffs it so observations can be picked from it.
+            return new WatchSnapshot(now, response.statusCode(), Map.of(), List.of("No observations configured"), response.body());
         }
         WatchObservationReader.Reading reading = reader.read(response, definition.observations());
         List<String> errors = new ArrayList<>();
         int status = response.statusCode();
         if (status < 200 || status > 299) errors.add("Probe returned HTTP " + status);
         errors.addAll(reading.errors());
-        return new WatchSnapshot(now, status, reading.values(), errors);
+        return new WatchSnapshot(now, status, reading.values(), errors, response.body());
     }
 
     @Override
