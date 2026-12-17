@@ -1625,22 +1625,16 @@ public final class SessionHandlerPanel extends JPanel {
         return STATE_UPDATED_FORMATTER.format(Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()));
     }
 
+    /** New profiles start as an idle linked slot: Source = Linked Auth Profile, Auth Profile = None. */
     private void addProfile() {
-        java.util.Set<String> taken = sessionManager.profiles().stream().map(SessionProfile::linkedAuthProfileId)
-                .collect(java.util.stream.Collectors.toSet());
-        String defaultLinkedProfileId = sessionManager.linkedAuthProfiles().stream()
-                .filter(AuthProfile::enabled)
-                .filter(p -> !taken.contains(p.id()))
-                .map(AuthProfile::id)
-                .findFirst()
-                .orElse("");
         SessionProfile profile = new SessionProfile(
                 UUID.randomUUID().toString(),
                 "New Profile",
                 true,
                 false,
                 SessionScope.burpTargetScope(),
-                defaultLinkedProfileId,
+                dev.nquangit.corestra.session.SessionAuthSource.LINKED,
+                "",
                 SessionAuthConfig.defaults(),
                 SessionSchedulerConfig.disabled(),
                 SessionState.empty(),

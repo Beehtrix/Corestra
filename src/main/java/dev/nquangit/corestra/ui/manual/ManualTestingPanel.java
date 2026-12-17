@@ -317,7 +317,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         return available > 0 && available < labelledRunWidth + eastWidth + 160;
     }
 
-    /** Run group (WEST), actor chips that wrap to a second line (CENTER), Options (EAST, never cut off). */
+    /** Run group (WEST), actor chips on one line with a "+N" overflow menu (CENTER), Options (EAST, never cut off). */
     private JPanel toolbar() {
         JPanel all = new JPanel(new BorderLayout(4, 0));
         JPanel run = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));

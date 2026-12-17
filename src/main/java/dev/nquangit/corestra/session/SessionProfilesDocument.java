@@ -50,7 +50,7 @@ public final class SessionProfilesDocument {
      * @return default document
      */
     public static SessionProfilesDocument defaults() {
-        return new SessionProfilesDocument(List.of(SessionProfile.general()));
+        return new SessionProfilesDocument(List.of(SessionProfile.newProjectGeneral()));
     }
 
     /**
@@ -104,7 +104,7 @@ public final class SessionProfilesDocument {
                 }
             }
         }
-        result.add(0, general == null ? SessionProfile.general() : general);
+        result.add(0, general == null ? SessionProfile.newProjectGeneral() : general);
         return List.copyOf(result);
     }
 }

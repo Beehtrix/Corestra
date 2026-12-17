@@ -81,6 +81,12 @@ public class StatusPill extends JComponent {
         return new Dimension(metrics.stringWidth(text) + 2 * padding(metrics) + 4, metrics.getHeight() + 6);
     }
 
+    /** Never wider than its text: in box layouts a stretched pill would drift away from what it labels. */
+    @Override
+    public Dimension getMaximumSize() {
+        return isMaximumSizeSet() ? super.getMaximumSize() : getPreferredSize();
+    }
+
     private static int padding(FontMetrics metrics) {
         return Math.max(6, metrics.getHeight() / 2 - 1);
     }

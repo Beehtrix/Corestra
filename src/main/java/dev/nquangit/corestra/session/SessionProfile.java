@@ -138,6 +138,16 @@ public final class SessionProfile {
     }
 
     /**
+     * The General profile of a new project: an idle linked slot (Source = Linked Auth Profile, Auth Profile = None).
+     * Stored projects keep whatever source they saved.
+     */
+    public static SessionProfile newProjectGeneral() {
+        SessionProfile general = general();
+        return new SessionProfile(general.id, general.name, general.enabled, true, general.scope, SessionAuthSource.LINKED,
+                "", general.authConfig, general.scheduler, general.state, List.of(), List.of());
+    }
+
+    /**
      * Returns the stable profile id.
      *
      * @return profile id
