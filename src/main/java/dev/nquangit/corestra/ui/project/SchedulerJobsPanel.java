@@ -4,6 +4,9 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.session.SessionScheduledJob;
 import dev.nquangit.corestra.session.SessionSchedulerSnapshot;
 
+import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.UiPalette;
+
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -47,16 +50,18 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
         super(new BorderLayout(0, 4));
         this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
         this.flows = Objects.requireNonNull(flows, "flows");
-        setBorder(BorderFactory.createCompoundBorder(BorderFactory.createTitledBorder("Scheduler Jobs"),
-                BorderFactory.createEmptyBorder(2, 6, 6, 6)));
+        setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0)); // the Project page title names the panel
         table.setAutoCreateRowSorter(true);
         table.setRowHeight(Math.max(24, table.getFont().getSize() + 10));
         table.setFillsViewportHeight(true);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        int[] widths = {145, 100, 190, 130, 65, 125, 125, 90, 155, 90};
+        int[] widths = {150, 110, 200, 175, 70, 115, 115, 115, 175, 220};
         for (int column = 0; column < widths.length; column++) {
             table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
         }
+        StatusPill.Renderer state = StatusPill.renderer(value -> tone(String.valueOf(value)), String::valueOf);
+        state.setAlignment(0f);
+        table.getColumnModel().getColumn(3).setCellRenderer(state);
         table.setPreferredScrollableViewportSize(new Dimension(360, 120));
         summary.setToolTipText("Runtime only; timings include waiting for authentication. Next run is an estimate:"
                 + " busy workers, manual and traffic-triggered auth can move it.");
@@ -67,6 +72,16 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) updateVisibility();
         });
+    }
+
+    /** Pill tone of a State cell: running = info, waiting/queued = ok, backoff or missing auth = warning, idle = muted. */
+    static UiPalette.Tone tone(String state) {
+        return switch (state) {
+            case "Running" -> UiPalette.Tone.INFO;
+            case "Waiting for schedule", "Queued", "Due / waiting for worker" -> UiPalette.Tone.OK;
+            case "Retry / backoff", "No auth configured" -> UiPalette.Tone.WARN;
+            default -> UiPalette.Tone.MUTED;
+        };
     }
 
     private void updateVisibility() {

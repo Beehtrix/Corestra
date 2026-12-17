@@ -411,6 +411,11 @@ public final class CorestraBootstrap {
                 level -> api.persistence().preferences().setString(logLevelPref, level.name()));
         registry.registerCloseable(logPanel);
         rootPanel.installLog(logPanel, api);
+        // Command palette (Ctrl+Shift+P inside the Corestra tab): providers read the current flows/profiles on open.
+        var commandPalette = new dev.nquangit.corestra.ui.palette.CommandRegistry();
+        dev.nquangit.corestra.ui.palette.PaletteCommands.install(commandPalette, rootPanel, controller, manualController,
+                manualPanel, sessionManager, accessUiController, projectPanel);
+        rootPanel.installCommandPalette(commandPalette);
         flowisePanel.setManualTestingAction(flow -> {
             try { manualPanel.copyFrom(flow); rootPanel.showManualTesting(); }
             catch (RuntimeException exception) {

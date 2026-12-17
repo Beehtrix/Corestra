@@ -497,6 +497,13 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         @Override public void copyFromFlowise() { guarded(ManualTestingPanel.this::chooseSource).run(); }
         @Override public void move(FlowDefinition flow, int toIndex) { guarded(() -> moveFlow(flow, toIndex)).run(); }
     }
+    /** Opens manual flow {@code flowId} (command palette); refused with a status line while a run is active. */
+    public void selectFlow(String flowId) {
+        if (closed) return;
+        if (running) { status("Stop the run before switching flow."); return; }
+        controller.flows().stream().filter(f -> f.id().equals(flowId)).findFirst().ifPresent(controller::setActiveFlow);
+    }
+
     /** Reorders the manual flows (persisted); selection and runtime are unchanged. */
     void moveFlow(FlowDefinition flow, int toIndex) {
         if (!commitDisplayed(true)) return;

@@ -29,7 +29,8 @@ public enum HotkeyAction {
     MOVE_UP("list.moveUp", "Move up", "Lists", Kind.LOCAL, "Alt+Up"),
     MOVE_DOWN("list.moveDown", "Move down", "Lists", Kind.LOCAL, "Alt+Down"),
     TOGGLE_DETAILS("workspace.toggleDetails", "Collapse / restore detail tabs", "Flowise & Manual Testing", Kind.LOCAL, "Ctrl+Alt+D"),
-    NOTES_SAVE("flowise.notes.save", "Save step notes (also saved on focus loss)", "Flowise", Kind.LOCAL, "Ctrl+S");
+    NOTES_SAVE("flowise.notes.save", "Save step notes (also saved on focus loss)", "Flowise", Kind.LOCAL, "Ctrl+S"),
+    COMMAND_PALETTE("palette.open", "Open command palette (go to / run)", "Corestra tab", Kind.LOCAL, "Ctrl+Shift+P");
 
     /** Hotkey registration scope. */
     public enum Kind { BURP, GLOBAL, LOCAL }

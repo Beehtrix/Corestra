@@ -243,7 +243,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 sending, false);
         sidebar.addPage(PROJECT_GROUP, "Import / Export", "Move projects and flows between Burp projects", buildTransferSection(), false);
         sidebar.addPage(PROJECT_GROUP, "Transform groups", "Named transform chains reused in any rule with group:NAME",
-                buildTransformGroupsSection(), false);
+                buildTransformGroupsSection(), true);
         if (schedulerJobsPanel != null) {
             sidebar.addPage(PROJECT_GROUP, "Scheduler", "Session Handler re-authentication jobs (live view)", schedulerJobsPanel, true);
         }
@@ -259,6 +259,11 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     /** Shows settings page {@code name}. */
     public void showPage(String name) {
         sidebar.show(name);
+    }
+
+    /** Every settings page name, in sidebar order (command palette). */
+    public List<String> pageNames() {
+        return sidebar.pageNames();
     }
 
     private JPanel buildFormSection() {
@@ -365,12 +370,60 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         return section;
     }
 
+    /**
+     * The project's groups as a table. Creating uses the shared group form; editing and duplicating open the full manager
+     * ({@code TransformGroupsDialog}, owned by Flowise); the table re-reads the groups whenever it is shown or changed here.
+     */
     private JPanel buildTransformGroupsSection() {
-        StyledButton manage = StyledButton.neutral("Transform groups…");
-        manage.setToolTipText("Named transform chains reused in any rule with group:NAME");
-        manage.addActionListener(e -> dev.nquangit.corestra.ui.flowise.TransformGroupsDialog.show(this));
-        JPanel section = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        section.add(manage);
+        javax.swing.table.DefaultTableModel model = new javax.swing.table.DefaultTableModel(new Object[]{"Name", "Transforms"}, 0) {
+            @Override public boolean isCellEditable(int row, int column) { return false; }
+        };
+        javax.swing.JTable table = new javax.swing.JTable(model);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.getColumnModel().getColumn(0).setPreferredWidth(160);
+        table.getColumnModel().getColumn(1).setPreferredWidth(460);
+        Runnable reload = () -> {
+            model.setRowCount(0);
+            for (var group : dev.nquangit.corestra.http.transform.TransformGroups.all())
+                model.addRow(new Object[]{group.name(), String.join("  →  ", group.transforms())});
+        };
+        Runnable create = () -> { dev.nquangit.corestra.ui.flowise.TransformGroupsDialog.saveAs(table, List.of()); reload.run(); };
+        Runnable manage = () -> { dev.nquangit.corestra.ui.flowise.TransformGroupsDialog.show(table); reload.run(); };
+        var header = dev.nquangit.corestra.ui.component.RowActions.on(table)
+                .add("New group…", create)
+                .edit("Edit in manager…", manage)
+                .copy("Copy reference", row -> dev.nquangit.corestra.http.transform.TransformGroups.reference((String) model.getValueAt(row, 0)))
+                .remove(() -> {
+                    int row = table.getSelectedRow();
+                    if (row < 0) return;
+                    String name = (String) model.getValueAt(row, 0);
+                    if (MessageDialogs.showConfirmDialog(table, "Delete group " + name + "? Rules that use group:" + name
+                            + " will fail until you recreate it.", "Delete transform group",
+                            JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+                    List<dev.nquangit.corestra.http.transform.TransformGroup> updated =
+                            new ArrayList<>(dev.nquangit.corestra.http.transform.TransformGroups.all());
+                    updated.removeIf(group -> group.name().equals(name));
+                    try {
+                        dev.nquangit.corestra.http.transform.TransformGroups.save(updated);
+                    } catch (IllegalArgumentException exception) {
+                        MessageDialogs.showMessageDialog(table, exception.getMessage(), "Transform groups", JOptionPane.ERROR_MESSAGE);
+                    }
+                    reload.run();
+                })
+                .install()
+                .headerBar("Groups");
+        StyledButton manager = StyledButton.neutral("Open manager…");
+        manager.setToolTipText("Edit, duplicate and rename groups");
+        manager.addActionListener(e -> manage.run());
+        header.addTrailing(manager);
+        table.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && table.isShowing()) reload.run();
+        });
+        reload.run();
+        JPanel section = new JPanel(new BorderLayout(0, 4));
+        section.add(header, BorderLayout.NORTH);
+        section.add(dev.nquangit.corestra.ui.component.EmptyHint.wrap(table, "No transform groups yet.",
+                dev.nquangit.corestra.ui.component.EmptyHint.action("+ New group", create)), BorderLayout.CENTER);
         return section;
     }
 
