@@ -178,7 +178,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
 
     private void showTemplateDialog(AccessRequestTemplate existing) {
         ManualTemplatePanel form = new ManualTemplatePanel(existing);
-        if (!FormDialogs.showForm(this, form, existing == null ? "Add Manual Template" : "Edit Template")) {
+        if (!FormDialogs.showForm(this, form, existing == null ? "Add Manual Template" : "Edit Template", "access.template")) {
             return;
         }
         try {

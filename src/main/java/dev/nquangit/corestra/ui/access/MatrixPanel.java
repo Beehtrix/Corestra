@@ -384,7 +384,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         MatrixRowFormPanel form = new MatrixRowFormPanel(controller, existing == null
                 ? null
                 : MatrixRowFormModel.from(existing));
-        if (!FormDialogs.showForm(this, form, existing == null ? "Add Matrix Row" : "Edit Matrix Row")) {
+        if (!FormDialogs.showForm(this, form, existing == null ? "Add Matrix Row" : "Edit Matrix Row", "access.matrixRow")) {
             return;
         }
         try {

@@ -570,7 +570,7 @@ public final class SessionHandlerPanel extends JPanel {
         top.add(key);
         form.add(top, BorderLayout.NORTH);
         form.add(new JScrollPane(value), BorderLayout.CENTER);
-        if (!FormDialogs.showForm(this, form, title)) return Optional.empty();
+        if (!FormDialogs.showForm(this, form, title, "session.stateEntry")) return Optional.empty();
         StateEntry.Bucket chosen = profile.usesLinkedAuthProfile()
                 ? (StateEntry.Bucket) bucket.getSelectedItem() : StateEntry.Bucket.VALUE;
         return Optional.of(new StateEntry(chosen, key.getText().strip(), value.getText()));

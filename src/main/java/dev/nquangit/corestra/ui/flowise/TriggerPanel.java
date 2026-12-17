@@ -332,7 +332,7 @@ public final class TriggerPanel extends JPanel {
     private Optional<MatchCriterion> showCriterionDialog(MatchCriterion existing) {
         CriterionForm form = new CriterionForm(existing);
         String title = existing == null ? "Add match rule" : "Edit match rule";
-        while (FormDialogs.showForm(this, form.panel, title)) {
+        while (FormDialogs.showForm(this, form.panel, title, "flowise.triggerCriterion")) {
             Optional<MatchCriterion> result = form.read();
             if (result.isPresent()) return result;
         }

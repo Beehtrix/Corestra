@@ -194,6 +194,10 @@ public final class CorestraBootstrap {
         registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpReplayGuard::reset);
         registry.registerCloseable(() -> dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(0));
         registry.registerCloseable(() -> dev.nquangit.corestra.integration.ResponseDebugHeaders.setEnabled(false));
+        // Dialog sizes the user chose, per dialog kind, shared by every project (Burp user preferences).
+        dev.nquangit.corestra.ui.component.FormDialogs.installSizeStore(api.persistence().preferences()::getString,
+                api.persistence().preferences()::setString);
+        registry.registerCloseable(() -> dev.nquangit.corestra.ui.component.FormDialogs.installSizeStore(null, null));
         registry.registerCloseable(dev.nquangit.corestra.http.transform.JwtExpiry::reset);
         // Evidence of user-started Flowise/Manual runs: Organizer Inbox, Notes tagged per flow (no collection API in Montoya).
         dev.nquangit.corestra.flow.execution.OrganizerLog.install((request, response, notes, omitBody) ->

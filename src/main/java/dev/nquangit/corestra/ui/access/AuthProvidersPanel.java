@@ -119,7 +119,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 controller.flows(),
                 controller.canUpdateFlows() ? controller::updateFlow : null);
         while (true) {
-            if (!FormDialogs.showForm(parent, form, existing == null ? "Add Auth Provider" : "Edit Auth Provider")) {
+            if (!FormDialogs.showForm(parent, form, existing == null ? "Add Auth Provider" : "Edit Auth Provider", "access.authProvider")) {
                 return false;
             }
             try {

@@ -135,7 +135,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         AuthProfileFormPanel form = new AuthProfileFormPanel(controller.authProviderOptions(), existing == null
                 ? null
                 : AuthProfileFormModel.from(existing));
-        while (FormDialogs.showForm(this, form, existing == null ? "Add Auth Profile" : "Edit Auth Profile")) {
+        while (FormDialogs.showForm(this, form, existing == null ? "Add Auth Profile" : "Edit Auth Profile", "access.authProfile")) {
             try {
                 controller.saveAuthProfile(existing == null ? "" : existing.id(), form.toModel());
                 refresh();
