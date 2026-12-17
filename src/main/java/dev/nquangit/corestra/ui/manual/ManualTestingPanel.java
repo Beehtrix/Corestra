@@ -395,7 +395,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JPopupMenu menu = new JPopupMenu();
         for (Range r : Range.values()) {
             JMenuItem item = menuItem((r == range ? "✓ " : "    ") + r.label + dev.nquangit.corestra.actions.Hotkeys.hint(r.key), () -> {
-                range = r; prefs.setString(RANGE_PREF, r.name()); applyRange(); run(r.mode);
+                range = r; prefs.setString(RANGE_PREF, r.name()); applyRange(); // only picks; the button sends
             });
             item.setToolTipText(r.tip);
             menu.add(item);
@@ -424,7 +424,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         rangeButton.setName("manualRange");
         rangeButton.addActionListener(e -> guarded(() -> run(range.mode)).run());
         rangeMenuButton.setName("manualRangeMenu");
-        rangeMenuButton.setToolTipText("Choose which requests to run; the choice stays on the button");
+        rangeMenuButton.setToolTipText("Choose what the button runs (nothing is sent until you click it)");
         rangeMenuButton.addActionListener(e -> showRangeMenu());
         idleButtons.add(rangeButton); idleButtons.add(rangeMenuButton); idleButtons.add(runMenuButton);
         applyRange();
