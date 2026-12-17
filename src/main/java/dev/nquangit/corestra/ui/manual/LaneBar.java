@@ -158,7 +158,7 @@ final class LaneBar extends JPanel {
             name = capped(lane.name(), new Dot(accent), NAME_WIDTH);
             name.setIconTextGap(5);
             sessionLabel = capped(" · " + session, null, SESSION_WIDTH);
-            sessionLabel.setForeground(UiTheme.pick(new Color(0x6B6B6B), new Color(0x9AA3AD)));
+            sessionLabel.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
             sessionLabel.setFont(sessionLabel.getFont().deriveFont(sessionLabel.getFont().getSize2D() - 1f));
             summary.setName("laneSummary"); summary.setOpaque(false); summary.setVisible(false);
             summary.setFont(summary.getFont().deriveFont(Font.BOLD, summary.getFont().getSize2D() - 1f));
@@ -226,10 +226,10 @@ final class LaneBar extends JPanel {
             summary.setText(progress.shortSummary());
             summary.setToolTipText(lane.name() + " · last run: " + progress.summary());
             summary.setForeground(switch (state) {
-                case FAILED -> UiTheme.pick(new Color(0xB32639), new Color(0xFFADB6));
-                case COMPLETED -> UiTheme.pick(new Color(0x13733A), new Color(0x7BE0A6));
-                case RUNNING -> UiTheme.pick(new Color(0x8A6100), new Color(0xF5CE68));
-                default -> UiTheme.pick(new Color(0x5B6778), new Color(0xA6B0BD));
+                case FAILED -> dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground();
+                case COMPLETED -> dev.nquangit.corestra.ui.component.UiPalette.Tone.OK.foreground();
+                case RUNNING -> dev.nquangit.corestra.ui.component.UiPalette.Tone.WARN.foreground();
+                default -> dev.nquangit.corestra.ui.component.UiPalette.Tone.MUTED.foreground();
             });
             revalidate(); repaint();
         }

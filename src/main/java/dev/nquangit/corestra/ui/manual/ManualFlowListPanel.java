@@ -101,7 +101,7 @@ final class ManualFlowListPanel extends JPanel {
         DefaultTableCellRenderer steps = new DefaultTableCellRenderer() {
             @Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int column) {
                 super.getTableCellRendererComponent(t, value, selected, focus, row, column);
-                if (!selected) setForeground(UiTheme.pick(new Color(0x7A7A7A), new Color(0x9AA3AD)));
+                if (!selected) setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
                 setToolTipText(value + " request(s)");
                 return this;
             }
