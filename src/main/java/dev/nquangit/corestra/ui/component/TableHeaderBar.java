@@ -59,6 +59,13 @@ public final class TableHeaderBar extends JPanel {
         return this;
     }
 
+    /** Adds {@code component} after the "+" / "⋯" buttons, at the far right (e.g. a sidebar hide toggle). */
+    public TableHeaderBar addLast(java.awt.Component component) {
+        buttons.add(component);
+        revalidate();
+        return this;
+    }
+
     /** The "+" button, or null. */
     public StyledButton addButton() { return add; }
 

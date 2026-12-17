@@ -25,6 +25,13 @@ import java.util.function.Function;
 
 /** "Flows" pane of the Manual Testing sidebar: filter, last-run dot, inline rename, drag-to-reorder and per-flow row actions. */
 final class ManualFlowListPanel extends JPanel {
+    private dev.nquangit.corestra.ui.component.TableHeaderBar header;
+
+    /** Puts {@code control} at the far right of the "Flows" header (the sidebar's top row). */
+    void addHeaderControl(java.awt.Component control) {
+        header.addLast(control);
+    }
+
     /** What the pane asks the workspace to do; the workspace calls {@link #setFlows} back after any change. */
     interface Actions {
         void select(FlowDefinition flow);
@@ -122,7 +129,8 @@ final class ManualFlowListPanel extends JPanel {
                 .add("New flow…", () -> { if (editable) actions.newFlow(); })
                 .add("Copy from Flowise…", () -> { if (editable) actions.copyFromFlowise(); })
                 .remove("Delete", () -> ifSelected(actions::delete));
-        north.add(rowActions.install().headerBar("Flows"), BorderLayout.NORTH);
+        header = rowActions.install().headerBar("Flows");
+        north.add(header, BorderLayout.NORTH);
         // TransferHandler, not a mouse listener: a press must keep selecting (and opening) the flow.
         if (!GraphicsEnvironment.isHeadless()) table.setDragEnabled(true); // throws HeadlessException in headless tests
         table.setDropMode(DropMode.INSERT_ROWS);
