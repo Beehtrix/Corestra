@@ -437,6 +437,12 @@ public final class CorestraBootstrap {
                 dev.nquangit.corestra.ui.component.MessageDialogs.showMessageDialog(rootPanel, exception.getMessage(), "Manual Testing", javax.swing.JOptionPane.ERROR_MESSAGE);
             }
         });
+        flowisePanel.setManualGroupAction((group, members) -> {
+            try { manualPanel.copyGroupFrom(group, members); rootPanel.showManualTesting(); }
+            catch (RuntimeException exception) {
+                dev.nquangit.corestra.ui.component.MessageDialogs.showMessageDialog(rootPanel, exception.getMessage(), "Manual Testing", javax.swing.JOptionPane.ERROR_MESSAGE);
+            }
+        });
 
         promptOwner.set(rootPanel);
         api.userInterface().registerSuiteTab("Corestra", rootPanel);
@@ -489,7 +495,8 @@ public final class CorestraBootstrap {
         });
         // Hotkeys + context menu share one send path; hotkeys live in Burp preferences (all projects).
         var flowSender = new dev.nquangit.corestra.actions.FlowSender(controller, manualController,
-                manualPanel::assertIdle, rootPanel::showManualTesting);
+                manualPanel::assertIdle, rootPanel::showManualTesting, () -> settingsRepo.load().manualFlowGroups(),
+                groups -> settingsRepo.save(settingsRepo.load().withManualFlowGroups(groups)));
         java.util.function.Supplier<java.util.List<dev.nquangit.corestra.session.SessionHeaderChoice>> sessionHeaders =
                 () -> dev.nquangit.corestra.session.SessionHeaderChoices.from(
                         settingsRepo.load().sessionSelection(), sessionManager.profiles());

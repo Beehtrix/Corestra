@@ -4,6 +4,8 @@ import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 import dev.nquangit.corestra.flow.FlowDefinition;
+import dev.nquangit.corestra.flow.FlowGroup;
+import dev.nquangit.corestra.flow.FlowGroups;
 import dev.nquangit.corestra.manual.ManualFlowImporter;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Toast;
@@ -28,6 +30,8 @@ public final class FlowSender {
     private final FlowWorkspaceController manual;
     private final Runnable manualGuard;
     private final Runnable showManualTesting;
+    private final java.util.function.Supplier<List<FlowGroup>> manualGroups;
+    private final java.util.function.Consumer<List<FlowGroup>> saveManualGroups;
 
     /**
      * @param flowise Flowise workspace
@@ -37,6 +41,18 @@ public final class FlowSender {
      */
     public FlowSender(FlowWorkspaceController flowise, FlowWorkspaceController manual, Runnable manualGuard,
                       Runnable showManualTesting) {
+        this(flowise, manual, manualGuard, showManualTesting, List::of, groups -> { });
+    }
+
+    /**
+     * @param manualGroups Manual Testing flow groups (labels "Group → Flow", new request groups)
+     * @param saveManualGroups stores Manual Testing flow groups
+     */
+    public FlowSender(FlowWorkspaceController flowise, FlowWorkspaceController manual, Runnable manualGuard,
+                      Runnable showManualTesting, java.util.function.Supplier<List<FlowGroup>> manualGroups,
+                      java.util.function.Consumer<List<FlowGroup>> saveManualGroups) {
+        this.manualGroups = Objects.requireNonNull(manualGroups, "manualGroups");
+        this.saveManualGroups = Objects.requireNonNull(saveManualGroups, "saveManualGroups");
         this.flowise = Objects.requireNonNull(flowise, "flowise");
         this.manual = manual;
         this.manualGuard = manualGuard == null ? () -> { } : manualGuard;
@@ -67,11 +83,14 @@ public final class FlowSender {
         List<ChooserPopup.Option> options = new ArrayList<>();
         for (FlowDefinition flow : flows) {
             boolean current = active != null && flow.id().equals(active.id());
-            options.add(new ChooserPopup.Option(dev.nquangit.corestra.flow.FlowGroups.displayName(flow),
+            options.add(new ChooserPopup.Option(label(target, flow),
                     flow.steps().size() + (flow.steps().size() == 1 ? " step" : " steps") + (current ? " \u00b7 open" : ""),
                     current, false, () -> send(target, flow.id(), pairs, anchor)));
         }
         options.add(new ChooserPopup.Option(newLabel, "", false, true, () -> send(target, null, pairs, anchor)));
+        if (target == manual && pairs.size() > 1) {
+            options.add(new ChooserPopup.Option(GROUP_LABEL, "", false, true, () -> sendAsGroup(pairs, anchor)));
+        }
         String subtitle = pairs.size() == 1 ? describe(pairs.getFirst()) : pairs.size() + " requests";
         if (ChooserPopup.show(anchor, title, subtitle, options)) {
             return;
@@ -79,6 +98,58 @@ public final class FlowSender {
         Object picked = MessageDialogs.showInputDialog(anchor, "Destination", title, JOptionPane.PLAIN_MESSAGE,
                 null, options.stream().map(ChooserPopup.Option::label).toArray(), options.getFirst().label());
         options.stream().filter(o -> o.label().equals(picked)).findFirst().ifPresent(o -> o.onPick().run());
+    }
+
+    /** Menu label of "one flow per request, in a new group". */
+    public static final String GROUP_LABEL = "One flow per request, in a new group…";
+
+    /** "Group → Flow" with the groups of {@code target} (Flowise or Manual Testing). */
+    public String label(FlowWorkspaceController target, FlowDefinition flow) {
+        return target == manual && manual != null ? FlowGroups.displayName(flow, manualGroups.get()) : FlowGroups.displayName(flow);
+    }
+
+    /**
+     * Sends every request into its own new Manual Testing flow (one step each), all in one new group named by the
+     * user. Nothing is sent over the network; no rules are correlated across the flows.
+     */
+    public void sendAsGroup(List<HttpRequestResponse> pairs, Component anchor) {
+        if (manual == null || pairs.isEmpty()) {
+            return;
+        }
+        try {
+            manualGuard.run();
+            String name = (String) MessageDialogs.showInputDialog(anchor, "Group name", "New manual group",
+                    JOptionPane.PLAIN_MESSAGE, null, null, "Requests");
+            if (name == null || name.isBlank()) {
+                return;
+            }
+            List<String> ids = addAsGroup(name, pairs);
+            showManualTesting.run();
+            Toast.show(anchor, "Corestra: added " + ids.size() + " manual flows in group " + name.strip());
+        } catch (RuntimeException exception) {
+            MessageDialogs.showMessageDialog(anchor, exception.getMessage(), "Corestra", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /** One new manual flow per request (one step each) in a new group {@code name}; returns the flow ids, first one opened. */
+    List<String> addAsGroup(String name, List<HttpRequestResponse> pairs) {
+        List<FlowDefinition> flows = new ArrayList<>();
+        for (HttpRequestResponse pair : pairs) {
+            flows.add(new FlowDefinition(UUID.randomUUID().toString(),
+                    CaptureRequestIntoFlowAction.defaultName(pair.request()), "", true, List.of(), null, null, null));
+        }
+        List<String> ids = flows.stream().map(FlowDefinition::id).toList();
+        List<FlowGroup> groups = manualGroups.get();
+        // Group first: the Manual tab strip lays the flows out in it as soon as they are added.
+        saveManualGroups.accept(FlowGroups.add(groups, new FlowGroup(UUID.randomUUID().toString(), name.strip(),
+                groups.size() % FlowGroup.COLORS, false, ids)));
+        CaptureRequestIntoFlowAction capture = new CaptureRequestIntoFlowAction(manual);
+        for (int i = 0; i < flows.size(); i++) {
+            manual.addFlow(flows.get(i));
+            capture.capture(ids.get(i), pairs.get(i));
+        }
+        manual.flows().stream().filter(f -> f.id().equals(ids.getFirst())).findFirst().ifPresent(manual::setActiveFlow);
+        return ids;
     }
 
     private static String describe(HttpRequestResponse pair) {
