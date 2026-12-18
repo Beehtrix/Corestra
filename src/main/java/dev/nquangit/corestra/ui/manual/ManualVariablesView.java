@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -121,7 +122,7 @@ final class ManualVariablesView {
 
     private final JTable table;
     private final DefaultTableModel model;
-    private final JTextField filter = new JTextField(14);
+    private final JTextField filter = new JTextField(8);
     private final JLabel detailTitle = new JLabel(" ");
     private final JTextArea detail = new JTextArea();
     private final Map<String, String> previous = new HashMap<>();
@@ -177,29 +178,51 @@ final class ManualVariablesView {
     /** Empties the filter (e.g. before adding a blank row, which a filter would hide). */
     void clearFilter() { filter.setText(""); }
 
-    /** Table (left) and detail pane (right). */
     /** Below this width the value detail goes under the table instead of beside it. */
     static final int STACK_BELOW = 600;
+    /** Smallest detail pane height when stacked. */
+    static final int MIN_DETAIL = 120;
 
     static boolean stackedAt(int width) { return width < STACK_BELOW; }
 
+    /** Stacked divider: the user's last distance from the bottom, else ~45% for the detail; the detail keeps {@link #MIN_DETAIL}. */
+    static int stackedDivider(int height, int userDetailHeight) {
+        int detailHeight = userDetailHeight > 0 ? userDetailHeight : Math.max(MIN_DETAIL, height * 45 / 100);
+        return Math.max(60, height - Math.max(MIN_DETAIL, detailHeight));
+    }
+
+    /** Table with the detail pane beside it (wide) or under it (narrow, e.g. the ~450 px left column). */
     JSplitPane withDetail(Component tableView) {
         JPanel right = new JPanel(new BorderLayout());
         right.add(detailTitle, BorderLayout.NORTH);
         right.add(new JScrollPane(detail), BorderLayout.CENTER);
-        right.setMinimumSize(new java.awt.Dimension(120, 0));
+        right.setMinimumSize(new java.awt.Dimension(120, MIN_DETAIL));
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableView, right);
         split.setResizeWeight(0.65);
         split.setBorder(BorderFactory.createEmptyBorder());
         split.setName("manualVariableSplit");
+        int[] userDetail = {0}; // stacked detail height the user dragged to; kept while this view lives
+        boolean[] placing = {false};
+        split.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, e -> {
+            if (!placing[0] && split.getOrientation() == JSplitPane.VERTICAL_SPLIT && split.getHeight() > 0)
+                userDetail[0] = split.getHeight() - split.getDividerLocation();
+        });
         split.addComponentListener(new ComponentAdapter() {
-            private boolean placed;
-            // Narrow (the ~450 px left column): detail below the table; the divider is placed again on each switch.
             @Override public void componentResized(ComponentEvent e) {
                 if (split.getWidth() <= 0) return;
-                int orientation = stackedAt(split.getWidth()) ? JSplitPane.VERTICAL_SPLIT : JSplitPane.HORIZONTAL_SPLIT;
-                if (orientation != split.getOrientation()) { split.setOrientation(orientation); placed = false; }
-                if (!placed) { split.setDividerLocation(0.62); placed = true; }
+                boolean stacked = stackedAt(split.getWidth());
+                placing[0] = true;
+                try {
+                    if (stacked) {
+                        split.setOrientation(JSplitPane.VERTICAL_SPLIT);
+                        split.setResizeWeight(1); // extra height goes to the table; the detail keeps its size
+                        split.setDividerLocation(stackedDivider(split.getHeight(), userDetail[0]));
+                    } else if (split.getOrientation() != JSplitPane.HORIZONTAL_SPLIT) {
+                        split.setOrientation(JSplitPane.HORIZONTAL_SPLIT);
+                        split.setResizeWeight(0.65);
+                        split.setDividerLocation(0.62);
+                    }
+                } finally { placing[0] = false; }
             }
         });
         return split;
@@ -271,7 +294,7 @@ final class ManualVariablesView {
             setIconTextGap(5);
             changedRow = previous.containsKey(key);
             bar = UiPalette.Tone.WARN.foreground();
-            setToolTipText(changedRow ? source.label + " · changed by the last run (was: " + clip(previous.get(key), 60) + ")" : null);
+            setToolTipText(Tooltips.text(changedRow ? source.label + " · changed by the last run (was: " + clip(previous.get(key), 60) + ")" : null));
             return this;
         }
 
@@ -289,7 +312,7 @@ final class ManualVariablesView {
             super.getTableCellRendererComponent(t, value, selected, focus, row, column);
             String text = Objects.toString(value, "");
             int width = t.getColumnModel().getColumn(column).getWidth();
-            setToolTipText(getFontMetrics(getFont()).stringWidth(text) > width - 8 ? clip(text, 300) : null);
+            setToolTipText(Tooltips.text(getFontMetrics(getFont()).stringWidth(text) > width - 8 ? clip(text, 300) : null));
             return this;
         }
     }

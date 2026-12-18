@@ -27,6 +27,27 @@ class ManualVariablesViewTest {
         org.junit.jupiter.api.Assertions.assertTrue(ManualVariablesView.stackedAt(450));
         org.junit.jupiter.api.Assertions.assertFalse(ManualVariablesView.stackedAt(900));
     }
+    @Test void stackedDetailKeepsItsMinimumAndTheUsersHeight() {
+        assertEquals(400 - 180, ManualVariablesView.stackedDivider(400, 0));
+        assertEquals(250 - ManualVariablesView.MIN_DETAIL, ManualVariablesView.stackedDivider(250, 0));
+        assertEquals(400 - 200, ManualVariablesView.stackedDivider(400, 200));
+        assertEquals(400 - ManualVariablesView.MIN_DETAIL, ManualVariablesView.stackedDivider(400, 30));
+    }
+
+    @Test void longValueTooltipIsCapped() {
+        var model = new javax.swing.table.DefaultTableModel(new Object[]{"Key", "Value"}, 0);
+        var table = new javax.swing.JTable(model);
+        new ManualVariablesView(table, model);
+        String jwt = "eyJ" + "a".repeat(5000);
+        model.addRow(new Object[]{"auth.token", jwt});
+        table.getColumnModel().getColumn(1).setWidth(120);
+        var cell = (javax.swing.JComponent) table.getCellRenderer(0, 1).getTableCellRendererComponent(table, jwt, false, false, 0, 1);
+        String tip = cell.getToolTipText();
+        assertNotNull(tip);
+        assertTrue(tip.length() < dev.nquangit.corestra.ui.component.Tooltips.MAX_CHARS + 40, tip.length() + "");
+        assertTrue(tip.lines().allMatch(l -> l.length() <= dev.nquangit.corestra.ui.component.Tooltips.LINE_CHARS + 20));
+    }
+
     @Test void decodesJwtPayloadAndPrettyJsonOnly() {
         String jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGljZSIsImV4cCI6MTc5NzQ3OTAwMH0.sig";
         assertTrue(ManualVariablesView.decode(jwt).contains("\"sub\" : \"alice\""));
