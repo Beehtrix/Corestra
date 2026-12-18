@@ -244,6 +244,7 @@ public final class RuleSummaryPanel extends JPanel {
     private static String ruleIdAt(JTable table, int row) {
         if (row < 0 || row >= table.getRowCount()) return null;
         Object value = table.getValueAt(row, 0);
+        if (value instanceof RuleRowRenderer.Row shown) value = shown.rule(); // rows wrap the rule since the one-line layout
         return value instanceof ExtractRule extract ? extract.id() : value instanceof InjectRule inject ? inject.id() : null;
     }
 
