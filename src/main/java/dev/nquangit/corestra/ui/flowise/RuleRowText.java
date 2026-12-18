@@ -5,16 +5,123 @@ import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 
-import java.util.ArrayList;
-import java.util.List;
+import dev.nquangit.corestra.flow.FlowDefinition;
+import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.FlowStepEffective;
+import dev.nquangit.corestra.flow.control.StepActionType;
+import dev.nquangit.corestra.flow.control.StepConditionActionRule;
 
-/** Plain-text summaries of extract/inject rules for the two-line rule rows and their detail strip (no Swing). */
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** Plain-text summaries of extract/inject rules for the one-line rule rows and their tooltips (no Swing). */
 final class RuleRowText {
     /** One label/value line of the detail strip. */
     record Field(String label, String value) {
     }
 
     private RuleRowText() {
+    }
+
+    /** One-line sentence for a rule row, e.g. {@code token ← json $.token · trim}. */
+    static String line(ExtractRule rule) {
+        String variable = rule.targetVariableName().isBlank() ? "(no variable)" : rule.targetVariableName();
+        String side = rule.sourceSide() == ExtractRule.SourceSide.REQUEST ? "request " : "";
+        String source = switch (rule.extractorType()) {
+            case HEADER -> side + "header " + rule.sourceSelector();
+            case COOKIE -> side + "cookie " + rule.sourceSelector();
+            case JSON_PATH -> side + "json " + rule.sourceSelector();
+            case REGEX -> side + "/" + rule.sourceSelector() + "/" + switch (rule.regexSource()) {
+                case BODY -> "";
+                case HEADERS -> " in headers";
+                case FULL_MESSAGE -> " in message";
+            };
+            case BODY_TEXT -> side + "body text";
+            case BODY_RAW -> side + "body (raw)";
+            case BODY_BASE64 -> side + "body (Base64)";
+            case STATUS_CODE -> "status";
+        };
+        return oneLine(variable + " ← " + source + chain(rule.transformChain()));
+    }
+
+    /** One-line sentence for a rule row, e.g. {@code Header Authorization = Bearer {{token}}}. */
+    static String line(InjectRule rule) {
+        String text = switch (rule.target()) {
+            case REQUEST_AWS_SIGV4 -> "AWS SigV4" + sigV4Scope(rule.staticValue());
+            case REQUEST_REMOVE_HEADER -> "Remove header " + rule.targetSelector();
+            default -> title(rule);
+        };
+        String strategy = rule.target().usesWriteStrategy() && rule.writeStrategy() != InjectRule.WriteStrategy.OVERWRITE
+                ? " · " + EnumLabels.label(rule.writeStrategy()) : "";
+        return oneLine(text + chain(rule.transformChain()) + strategy);
+    }
+
+    /** Multi-line row tooltip: the rule name, then every field (replaces the old detail strip). */
+    static String tooltip(ExtractRule rule) {
+        return tooltipText(details(rule));
+    }
+
+    /** Multi-line row tooltip: the rule name, then every field (replaces the old detail strip). */
+    static String tooltip(InjectRule rule) {
+        return tooltipText(details(rule));
+    }
+
+    private static String tooltipText(List<Field> fields) {
+        return String.join("\n", fields.stream().map(field -> field.label() + ": " + field.value()).toList());
+    }
+
+    private static String chain(List<String> transforms) {
+        return transforms.isEmpty() ? "" : " · " + String.join(" → ", transforms);
+    }
+
+    /** " · service region" from a SigV4 block; never the keys. */
+    private static String sigV4Scope(String config) {
+        String service = "", region = "";
+        for (String line : (config == null ? "" : config).split("\\R")) {
+            String stripped = line.strip();
+            if (stripped.startsWith("service=")) service = stripped.substring(8).strip();
+            else if (stripped.startsWith("region=")) region = stripped.substring(7).strip();
+        }
+        String scope = (service + " " + region).strip();
+        return scope.isEmpty() ? "" : " · " + scope;
+    }
+
+    /** A last-run value for a pill: one line, at most 24 characters. */
+    static String clipValue(String value) {
+        String flat = value.replaceAll("\\s*\\R\\s*", " ").strip();
+        if (flat.isEmpty()) return "\"\"";
+        return flat.length() > 24 ? flat.substring(0, 23) + "…" : flat;
+    }
+
+    /**
+     * Variables {@code rule} reads that nothing before {@code step} produces: no default variable of the flow and no
+     * enabled extractor of an earlier enabled step. Profile/run-scoped keys ({@code credentials.}, {@code auth.},
+     * {@code data.}, …) come from the Run Context and are never reported; an earlier "Run flow" action may supply anything,
+     * so nothing is reported after one.
+     */
+    static List<String> missingVariables(FlowDefinition flow, FlowStep step, InjectRule rule) {
+        List<String> keys = rule.referencedVariableKeys();
+        if (keys.isEmpty()) return List.of();
+        Set<String> available = new HashSet<>(flow.rules().defaultVariables().keySet());
+        for (FlowStep earlier : FlowStepEffective.materialize(flow).steps()) {
+            if (earlier.id().equals(step.id())) break;
+            if (!earlier.enabled()) continue;
+            earlier.extractRules().stream().filter(ExtractRule::enabled).forEach(extract -> available.add(extract.targetVariableName()));
+            boolean triggers = earlier.conditionActionRules().stream().filter(StepConditionActionRule::enabled)
+                    .flatMap(control -> control.actions().stream())
+                    .anyMatch(action -> action.enabled() && action.type() == StepActionType.TRIGGER_FLOW);
+            if (triggers) return List.of();
+        }
+        return keys.stream().filter(key -> !available.contains(key) && !external(key)).distinct().toList();
+    }
+
+    private static boolean external(String key) {
+        if (key.contains(":")) return true; // {{totp:…}} and other computed placeholders
+        for (String scope : List.of("credentials.", "auth.", "data.", "env.", "scenario.", "session.", "runtime.", "legacy."))
+            if (key.startsWith(scope)) return true;
+        return false;
     }
 
     /** Line 1: what the rule does, e.g. {@code token ← JSON $.token}. */
