@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
@@ -200,7 +201,7 @@ public final class FlowLogPanel extends JPanel {
         String summary = entry.flowName() + " | " + stepName(entry) + " | " + entry.durationMillis() + " ms"
                 + (entry.target() == null ? "" : " | Target " + entry.target())
                 + (entry.errorMessage().isBlank() ? "" : " | " + entry.errorMessage());
-        details.setText(summary); details.setCaretPosition(0); details.setToolTipText(summary);
+        details.setText(summary); details.setCaretPosition(0); details.setToolTipText(Tooltips.text(summary));
         try {
             requestEditor.setRequest(HttpRequest.httpRequest(entry.request().isBlank()
                     ? "GET / HTTP/1.1\r\nHost: unavailable\r\n\r\n" : entry.request()));

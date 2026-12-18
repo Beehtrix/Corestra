@@ -98,6 +98,12 @@ public final class Drawer {
         private int maxWidth = 1200;
         private BooleanSupplier onCloseRequest;
         private Runnable onClosed;
+        private String key;
+        private Component region;
+        private boolean pinned;
+        private boolean global;
+        private boolean escapeStashes;
+        private Runnable onStateChange;
 
         public Spec(String title) {
             this.title = Objects.requireNonNullElse(title, "");
@@ -153,6 +159,62 @@ public final class Drawer {
             return this;
         }
 
+        /** Stable key: the width the user drags to and the pinned state are remembered per key (prefs). */
+        public Spec key(String key) {
+            this.key = key;
+            return this;
+        }
+
+        /** Unpinned, the drawer floats over this component (e.g. the request/response area) instead of the whole tab. */
+        public Spec region(Component region) {
+            this.region = region;
+            return this;
+        }
+
+        /** Runs after the drawer was shown, hidden (stashed/other tab), pinned or unpinned. */
+        public Spec onStateChange(Runnable onStateChange) {
+            this.onStateChange = onStateChange;
+            return this;
+        }
+
+        void stateChanged() {
+            if (onStateChange != null) onStateChange.run();
+        }
+
+        /** Belongs to no root tab: stays on screen over whichever tab is selected (global rail views). */
+        public Spec global(boolean global) {
+            this.global = global;
+            return this;
+        }
+
+        boolean isGlobal() {
+            return global;
+        }
+
+        /** Esc hides (stashes) the drawer instead of asking it to close (views opened from a {@link ViewRail}). */
+        public Spec escapeStashes(boolean escapeStashes) {
+            this.escapeStashes = escapeStashes;
+            return this;
+        }
+
+        boolean escapeStashes() {
+            return escapeStashes;
+        }
+
+        /** Opens already pinned (docked as a side panel); with a {@link #key} the user's last choice wins. */
+        public Spec pinned(boolean pinned) {
+            this.pinned = pinned;
+            return this;
+        }
+
+        String key() {
+            return key;
+        }
+
+        Component region() {
+            return region;
+        }
+
         String title() {
             return title;
         }
@@ -186,7 +248,22 @@ public final class Drawer {
 
         /** Re-reads the section badges. */
         void refresh();
+
+        /** Hides the drawer keeping its state; Corestra's view rail (or the stash hotkey) brings it back. */
+        default void stash() { }
+
+        /** Shows a stashed drawer again. */
+        default void restore() { }
+
+        /** {@code true} while hidden by {@link #stash()}. */
+        default boolean isStashed() { return false; }
+
+        /** {@code true} while docked as a side panel. */
+        default boolean isPinned() { return false; }
     }
+
+    private static final String WIDTH_KEY = "drawer.width.";
+    private static final String PINNED_KEY = "drawer.pinned.";
 
     /**
      * Opens a drawer for {@code anchor}. When another drawer is open in the same host it must agree to close
@@ -200,6 +277,15 @@ public final class Drawer {
                 : (OverlayHost) SwingUtilities.getAncestorOfClass(OverlayHost.class, anchor);
         if (host != null) {
             live.host = host;
+            live.pinned = spec.pinned;
+            if (spec.key != null) {
+                try { live.userWidth = Integer.parseInt(Objects.requireNonNullElse(FormDialogs.read(WIDTH_KEY + spec.key), "0").strip()); }
+                catch (NumberFormatException ignored) { live.userWidth = 0; }
+                String pinned = FormDialogs.read(PINNED_KEY + spec.key);
+                if (pinned != null) live.pinned = Boolean.parseBoolean(pinned.strip());
+            }
+            live.panel.showDockControls();
+            live.panel.updatePin(live.pinned);
             live.open = host.show(live, anchor);
         } else {
             live.openDialog(anchor);
@@ -214,10 +300,50 @@ public final class Drawer {
         OverlayHost host;
         JDialog dialog;
         boolean open;
+        boolean pinned;
+        boolean stashed;
+        /** Width the user dragged to (0 = from the spec's ratio). */
+        int userWidth;
 
         Live(Spec spec) {
             this.spec = spec;
-            this.panel = new Panel(spec, this::close);
+            this.panel = new Panel(spec, this);
+        }
+
+        @Override
+        public void stash() {
+            if (open && host != null) host.stash(this);
+        }
+
+        @Override
+        public void restore() {
+            if (open && host != null) host.restore(this);
+        }
+
+        @Override
+        public boolean isStashed() {
+            return stashed;
+        }
+
+        @Override
+        public boolean isPinned() {
+            return pinned;
+        }
+
+        void togglePin() {
+            if (open && host != null) host.setPinned(this, !pinned);
+            panel.updatePin(pinned);
+            if (spec.key != null) FormDialogs.write(PINNED_KEY + spec.key, String.valueOf(pinned));
+        }
+
+        void resizedTo(int width) {
+            userWidth = Math.max(240, width);
+            if (host != null) host.relayout();
+        }
+
+        void resizeDone() {
+            if (host != null) userWidth = host.clampedWidth(userWidth); // save what is on screen, not the raw drag
+            if (spec.key != null && userWidth > 0) FormDialogs.write(WIDTH_KEY + spec.key, String.valueOf(userWidth));
         }
 
         boolean mayClose() {
@@ -307,18 +433,47 @@ public final class Drawer {
         private final List<NavRow> rows = new ArrayList<>();
         private final List<Section> sections;
         private final JComponent bodyHolder;
+        private final IconButton pin;
+        private final IconButton stash;
 
-        Panel(Spec spec, Runnable close) {
+        Panel(Spec spec, Live live) {
             super(new BorderLayout());
+            Runnable close = live::close;
             this.sections = spec.sections;
-            setBorder(new LeftLine());
+            setBorder(new ResizeEdge());
             setFocusCycleRoot(true);
             // Swing routes a click to the deepest component with a mouse listener; without one here, clicks on labels
-            // and empty space fall through to the scrim underneath, which closes the drawer.
-            MouseAdapter swallow = new MouseAdapter() { };
-            addMouseListener(swallow);
-            addMouseMotionListener(swallow);
-            addMouseWheelListener(swallow);
+            // and empty space would fall through to the content underneath. The left edge (border) drags the width.
+            MouseAdapter edge = new MouseAdapter() {
+                private int startX = -1, startWidth;
+
+                @Override
+                public void mouseMoved(MouseEvent e) {
+                    setCursor(Cursor.getPredefinedCursor(e.getX() < ResizeEdge.WIDTH ? Cursor.W_RESIZE_CURSOR : Cursor.DEFAULT_CURSOR));
+                }
+
+                @Override
+                public void mousePressed(MouseEvent e) {
+                    if (e.getX() < ResizeEdge.WIDTH && live.host != null) {
+                        startX = e.getXOnScreen();
+                        startWidth = getWidth();
+                    }
+                }
+
+                @Override
+                public void mouseDragged(MouseEvent e) {
+                    if (startX >= 0) live.resizedTo(startWidth + startX - e.getXOnScreen());
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent e) {
+                    if (startX >= 0) live.resizeDone();
+                    startX = -1;
+                }
+            };
+            addMouseListener(edge);
+            addMouseMotionListener(edge);
+            addMouseWheelListener(edge);
             getAccessibleContext().setAccessibleName(spec.title);
 
             JPanel header = new Bar();
@@ -333,6 +488,14 @@ public final class Drawer {
                 header.add(c);
             }
             header.add(Box.createHorizontalGlue());
+            pin = new IconButton(IconButton.Glyph.PIN, "Pin: dock as a side panel (stays open while you click elsewhere)", null, live::togglePin);
+            stash = new IconButton(IconButton.Glyph.CHEVRONS_RIGHT, "Hide, keeping its state (bring it back from the rail at the right edge)",
+                    dev.nquangit.corestra.actions.HotkeyAction.DRAWER_STASH, live::stash);
+            pin.setVisible(false);
+            stash.setVisible(false);
+            header.add(pin);
+            header.add(stash);
+            header.add(Box.createHorizontalStrut(4));
             JButton x = StyledButton.neutral("✕");
             x.setToolTipText("Close (Esc)");
             x.getAccessibleContext().setAccessibleName("Close");
@@ -382,6 +545,17 @@ public final class Drawer {
             buttons.add(closeButton);
             footer.add(buttons, BorderLayout.EAST);
             add(footer, BorderLayout.SOUTH);
+        }
+
+        /** Pin/hide only make sense inside an {@link OverlayHost} (not in the dialog fallback). */
+        void showDockControls() {
+            pin.setVisible(true);
+            stash.setVisible(true);
+        }
+
+        void updatePin(boolean pinned) {
+            pin.setGlyph(pinned ? IconButton.Glyph.PINNED : IconButton.Glyph.PIN,
+                    pinned ? "Unpin: float over the content again" : "Pin: dock as a side panel (stays open while you click elsewhere)");
         }
 
         void select(String name) {
@@ -623,9 +797,22 @@ public final class Drawer {
         }
     }
 
-    private static final class LeftLine extends Line {
-        LeftLine() {
-            super(0, 1, 0, 0);
+    /** The drawer's left edge: a 1 px line plus a grab strip (the panel's own area) for drag-to-resize. */
+    private static final class ResizeEdge extends Line {
+        static final int WIDTH = 5;
+
+        ResizeEdge() {
+            super(0, WIDTH, 0, 0);
+        }
+
+        @Override
+        public void paintBorder(Component c, Graphics g, int x, int y, int w, int h) {
+            g.setColor(KitColors.line());
+            g.fillRect(x, y, 1, h);
+            g.setColor(KitColors.bar());
+            g.fillRect(x + 1, y, WIDTH - 1, h);
+            g.setColor(KitColors.muted());
+            for (int dy = -8; dy <= 8; dy += 4) g.fillRect(x + 2, y + h / 2 + dy, 2, 2); // grip dots
         }
     }
 

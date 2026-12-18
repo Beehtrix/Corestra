@@ -102,7 +102,7 @@ thật với điều kiện **do bạn cấu hình**; không có điều kiện 
     thường, Contains, Prefix, Advanced regex), so với path kèm query, có ô bật/tắt và nút ⚗ Test
     riêng; **Reset to defaults** trả lại các dòng logout/sign-off/revoke. Gõ path vào **Test path**
     để xem pattern nào khớp. Request khớp không bao giờ kích hoạt re-login và không bao giờ được
-    gửi lại; chèn session vào request này sẽ có WARN trong tab Log.
+    gửi lại; chèn session vào request này sẽ có WARN trong Log.
   - Gửi lại POST hay logout có thể đổi dữ liệu hoặc giết luôn session vừa lấy. Chỉ thêm `POST`
     khi app dùng POST cho request đọc (ví dụ GraphQL). Quy tắc chỉ áp cho traffic sống qua
     Session Handler, không áp cho Access Testing.
@@ -110,7 +110,7 @@ thật với điều kiện **do bạn cấu hình**; không có điều kiện 
 Mỗi session chỉ login lại một lần: các response khác còn đang bay của session cũ được gửi lại
 bằng session mới mà không login thêm. Login lại thất bại thì các lần sau chờ 30 giây, tránh
 Intruder/Scanner bắn dồn vào endpoint login (và khóa tài khoản). Mọi bước (rule khớp, re-login, auth
-flow, gửi lại hay lý do không gửi) ghi vào tab **Log** dưới trace `L-<message id>` của request. Trang lỗi không bao giờ được dùng làm nguồn cho extraction rule.
+flow, gửi lại hay lý do không gửi) ghi vào **Log** dưới trace `L-<message id>` của request. Trang lỗi không bao giờ được dùng làm nguồn cho extraction rule.
 
 Với form có context như mục trên (302 về trang login vì hidden field cũ), chỉ bật gửi lại khi
 operation chịu được việc gửi hai lần. Bỏ chip method trong **Live traffic → Resend after re-login** để chỉ

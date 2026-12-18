@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
@@ -573,8 +574,8 @@ public final class SessionHandlerPanel extends JPanel {
         String tip = "With a linked provider's Keep-alive Flow the scheduler maintains the session;"
                 + " otherwise it re-runs authentication. Keep the interval below the server timeout."
                 + " TTL only marks auth stale and never sends requests.";
-        schedulerEnabledCheck.setToolTipText(tip);
-        schedulerIntervalSpinner.setToolTipText(tip);
+        schedulerEnabledCheck.setToolTipText(Tooltips.text(tip));
+        schedulerIntervalSpinner.setToolTipText(Tooltips.text(tip));
         schedulerStartupCheck.setToolTipText("Also run once when Burp loads the project");
         schedulerIntervalSpinner.setPreferredSize(new Dimension(110, schedulerIntervalSpinner.getPreferredSize().height));
         JPanel every = flow(schedulerIntervalSpinner, new JLabel("seconds"));
@@ -1024,7 +1025,7 @@ public final class SessionHandlerPanel extends JPanel {
                         : "Requests use this profile's own session.";
             }
             bindStatus.setText(status);
-            bindStatus.setToolTipText(status);
+            bindStatus.setToolTipText(Tooltips.text(status));
             boolean highlight = usedBy || target != null;
             bindStrip.setOpaque(highlight);
             bindStrip.setBackground(UiPalette.Tone.WARN.background());
@@ -1135,7 +1136,7 @@ public final class SessionHandlerPanel extends JPanel {
             chipFont = list.getFont().deriveFont(java.awt.Font.BOLD, list.getFont().getSize2D() - 1f);
             int visible = list.getVisibleRect().width;
             visibleWidth = visible > 0 ? visible : Integer.MAX_VALUE;
-            setToolTipText(profile == null ? null : tooltip());
+            setToolTipText(Tooltips.text(profile == null ? null : tooltip()));
             return this;
         }
 
@@ -1393,7 +1394,7 @@ public final class SessionHandlerPanel extends JPanel {
         }
         scopeEditor.setCustomEnabled(customScope);
         updateScopeRuleChoices();
-        criteriaTable.getTableHeader().setToolTipText(customScope ? null : "Criteria are ignored while using Burp Target scope.");
+        criteriaTable.getTableHeader().setToolTipText(Tooltips.text(customScope ? null : "Criteria are ignored while using Burp Target scope."));
     }
 
     /**
@@ -1510,13 +1511,13 @@ public final class SessionHandlerPanel extends JPanel {
         ttlSpinner.setEnabled(!linked);
         standaloneReloginSection.setVisible(!linked);
         linkedReloginSection.setVisible(linked);
-        authSourceCombo.setToolTipText(linked
+        authSourceCombo.setToolTipText(Tooltips.text(linked
                 ? "Uses the selected actor's credentials, auth state, provider flows and injection rules."
                         + " Per-user injection belongs in the Auth Profile."
-                : "Uses this profile's own flow, state, TTL and injection rules.");
-        injectionTable.getTableHeader().setToolTipText(linked
+                : "Uses this profile's own flow, state, TTL and injection rules."));
+        injectionTable.getTableHeader().setToolTipText(Tooltips.text(linked
                 ? "Injection comes from the linked Auth Provider / Auth Profile."
-                : "Use {{session.key}} from standalone Session state or an enabled extractor.");
+                : "Use {{session.key}} from standalone Session state or an enabled extractor."));
         updateRuleTabs();
     }
 

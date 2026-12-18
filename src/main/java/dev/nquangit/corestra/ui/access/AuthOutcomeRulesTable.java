@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthRuleOptions;
 import dev.nquangit.corestra.access.auth.AuthRuleScope;
@@ -296,20 +297,20 @@ public final class AuthOutcomeRulesTable extends JPanel {
                 scope.setSelectedItem(c.appliesTo());
                 boolean usesSelector = AuthRuleMatcher.usesSelector(c.type());
                 selector.setVisible(usesSelector);
-                selector.setToolTipText(switch (c.type()) {
+                selector.setToolTipText(Tooltips.text(switch (c.type()) {
                     case HEADER -> "Response header name, for example WWW-Authenticate";
                     case JSON_PATH -> "JSON path in the response body, for example $.data.token or $.errors[?(@.code=='EXPIRED')]";
                     case VARIABLE -> "Variable the auth flow extracted, for example auth.accessToken (auth. is optional)";
                     default -> null;
-                });
+                }));
                 value.setVisible(c.operator().needsValue() && !inList);
                 list.setVisible(inList);
-                value.setToolTipText(switch (c.operator()) {
+                value.setToolTipText(Tooltips.text(switch (c.operator()) {
                     case MATCHES_REGEX -> "Regular expression (found anywhere), for example ^2\\d\\d$";
                     case NUMERIC_GT, NUMERIC_GTE, NUMERIC_LT, NUMERIC_LTE -> "Number";
                     default -> c.type() == AuthRuleType.STATUS_CODE
                             ? "HTTP status code, for example " + (success ? "200" : "401") : "Text to compare";
-                });
+                }));
                 setEditable(canEdit);
             } finally {
                 updating = false;

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.interaction.InteractiveInputConfig;
@@ -272,9 +273,9 @@ public final class RuleEditorDialog extends JDialog {
         JButton suggestRegexButton = new JButton("Suggest from editor selection");
         boolean selectedAtOpen = selectionSource.get().isPresent();
         suggestRegexButton.setEnabled(page || selectedAtOpen);
-        suggestRegexButton.setToolTipText(page || selectedAtOpen
+        suggestRegexButton.setToolTipText(Tooltips.text(page || selectedAtOpen
                 ? "Build and verify a regex from the text selected in the response editor (or the request editor when the response has no selection). Selections spanning headers and body use FULL_MESSAGE."
-                : "Select a value in the request or response editor before opening this dialog");
+                : "Select a value in the request or response editor before opening this dialog"));
         JTextArea testResultLabel = new JTextArea("", 4, 36);
         testResultLabel.setName("extractionPreview");
         testResultLabel.setEditable(false); testResultLabel.setLineWrap(true); testResultLabel.setWrapStyleWord(true);
@@ -292,7 +293,7 @@ public final class RuleEditorDialog extends JDialog {
         };
         JLabel errorLabel = new JLabel(" ");
         errorLabel.setName("extractRuleError");
-        errorLabel.setForeground(UiPalette.Tone.BAD.foreground());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(errorLabel, () -> UiPalette.Tone.BAD.foreground());
 
         if (existing != null) {
             sourceSideCombo.setSelected(existing.sourceSide());
@@ -629,9 +630,9 @@ public final class RuleEditorDialog extends JDialog {
                 .addSegment(InjectRule.WriteStrategy.SKIP_IF_PRESENT, "Skip if present", EnumLabels.label(InjectRule.WriteStrategy.SKIP_IF_PRESENT));
         JLabel sourceKeyLabel = new JLabel("Variable key:");
         JLabel staticValueLabel = new JLabel("Static value:");
-        sourceKeyCombo.setToolTipText(variableOptions.isEmpty()
+        sourceKeyCombo.setToolTipText(Tooltips.text(variableOptions.isEmpty()
                 ? "No known variables yet; enter a custom runtime key."
-                : "Choose a known key or type a custom key. The flow stores the key, not a profile.");
+                : "Choose a known key or type a custom key. The flow stores the key, not a profile."));
         JLabel previewTitle = new JLabel("Preview:");
         WrappedText previewLabel = new WrappedText(" ", 420);
         JButton saveToProfileButton = new JButton("Save value to profile…");
@@ -681,7 +682,7 @@ public final class RuleEditorDialog extends JDialog {
             staticValueField.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
             staticValueRow.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
             insertVariableButton.setVisible(!isAwsSigV4 && isTemplate);
-            staticValueField.setToolTipText(isTemplate ? templateHelp : null);
+            staticValueField.setToolTipText(Tooltips.text(isTemplate ? templateHelp : null));
         };
         sourceTypeCombo.addChangeListener(value -> updateSourceFields.run());
         updateSourceFields.run();

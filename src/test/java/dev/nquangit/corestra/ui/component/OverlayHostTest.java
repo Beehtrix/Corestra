@@ -122,6 +122,105 @@ class OverlayHostTest {
         h.dispose();
     }
 
+    @Test
+    void globalDrawerStaysOverEveryTabAndATabStripClickKeepsIt() {
+        Drawer.Handle h = Drawer.open(host, new Drawer.Spec("Log").body(new JLabel()).global(true));
+        tabs.setSelectedComponent(second);
+        assertTrue(live(h).panel.isVisible(), "a global drawer belongs to no tab");
+        host.outsideClick(press(tabs));
+        assertFalse(h.isStashed(), "switching tabs never hides a global drawer");
+        host.outsideClick(press(second));
+        assertTrue(h.isStashed(), "a press on the content still hides it");
+    }
+
+    @Test
+    void tabStripClickHidesATabDrawer() {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("x").body(new JLabel()));
+        host.outsideClick(press(tabs));
+        assertTrue(h.isStashed());
+    }
+
+    @Test
+    void pinnedGlobalDrawerDocksIntoTheSelectedTab() throws Exception {
+        Drawer.Handle h = Drawer.open(host, new Drawer.Spec("Log").body(new JLabel()).global(true).pinned(true).width(0.5, 100, 2000));
+        settle();
+        assertTrue(rightInset(first) > 0);
+        tabs.setSelectedComponent(second);
+        settle();
+        assertEquals(0, rightInset(first), "the old tab gets its border back");
+        assertTrue(rightInset(second) > 0, "docked into the newly selected tab");
+        h.dispose();
+        settle();
+        assertEquals(0, rightInset(second));
+    }
+
+    @Test
+    void pinnedDockingLeavesTheTabContentItsMinimum() throws Exception {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("x").body(new JLabel()).pinned(true).width(0.99, 100, 5000));
+        settle();
+        assertTrue(first.getWidth() - live(h).panel.getWidth() >= 320);
+    }
+
+    @Test
+    void escapeHidesADrawerThatAsksForIt() {
+        Drawer.Handle rail = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel()).escapeStashes(true));
+        escape();
+        assertTrue(rail.isOpen());
+        assertTrue(rail.isStashed());
+        rail.dispose();
+        Drawer.Handle record = Drawer.open(anchor, new Drawer.Spec("record").body(new JLabel()));
+        escape();
+        assertFalse(record.isOpen(), "other drawers still close on Esc");
+    }
+
+    @Test
+    void pinnedStateAndWidthAreRememberedPerKey() throws Exception {
+        java.util.Map<String, String> prefs = new java.util.HashMap<>();
+        FormDialogs.installSizeStore(prefs::get, prefs::put);
+        try {
+            Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel()).key("k"));
+            assertFalse(h.isPinned());
+            live(h).togglePin();
+            settle();
+            live(h).resizedTo(400);
+            host.doLayout();
+            live(h).resizeDone();
+            h.dispose();
+            assertEquals("true", prefs.get(FormDialogs.SIZE_PREFIX + "drawer.pinned.k"));
+            assertEquals("400", prefs.get(FormDialogs.SIZE_PREFIX + "drawer.width.k"));
+            Drawer.Handle again = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel()).key("k"));
+            assertTrue(again.isPinned());
+            host.doLayout();
+            assertEquals(400, live(again).panel.getWidth());
+            live(again).resizedTo(5000); // past what fits: the width on screen is saved
+            host.doLayout();
+            live(again).resizeDone();
+            assertEquals(String.valueOf(live(again).panel.getWidth()), prefs.get(FormDialogs.SIZE_PREFIX + "drawer.width.k"));
+        } finally {
+            FormDialogs.installSizeStore(null, null);
+        }
+    }
+
+    private static java.awt.event.MouseEvent press(Component source) {
+        return new java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false);
+    }
+
+    private void settle() throws Exception {
+        host.doLayout();
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    private static int rightInset(JComponent c) {
+        return c.getBorder() == null ? 0 : c.getBorder().getBorderInsets(c).right;
+    }
+
+    private void escape() {
+        Object key = host.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .get(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
+        host.getActionMap().get(key).actionPerformed(null);
+    }
+
     private boolean escapeEnabled() {
         Object key = host.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
                 .get(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));

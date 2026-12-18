@@ -76,7 +76,7 @@ public final class AggregationPanel extends JPanel {
             scroll.setBorder(BorderFactory.createEmptyBorder());
             add(scroll, BorderLayout.CENTER);
         } else {
-            flowSummary.setForeground(UiPalette.muted());
+            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(flowSummary, () -> UiPalette.muted());
             flowSummary.setName("aggregationSummary");
             StyledButton edit = StyledButton.ghost("Edit in ⚙ Flow settings");
             edit.setToolTipText("Mode, final step and variables of the flow's aggregation");

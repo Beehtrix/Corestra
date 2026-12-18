@@ -22,7 +22,7 @@ import java.awt.geom.Path2D;
  */
 public final class IconButton extends JButton {
     /** Painted glyphs. */
-    public enum Glyph { CHEVRON_DOWN, CHEVRON_UP, CHEVRONS_LEFT, CHEVRONS_RIGHT, MAXIMIZE, RESTORE, POP_OUT, DOCK }
+    public enum Glyph { CHEVRON_DOWN, CHEVRON_UP, CHEVRONS_LEFT, CHEVRONS_RIGHT, MAXIMIZE, RESTORE, POP_OUT, DOCK, PIN, PINNED }
 
     private static final int SIZE = 24, ICON = 12;
     private final HotkeyAction hotkey;
@@ -46,7 +46,7 @@ public final class IconButton extends JButton {
     /** Changes the glyph and tooltip, e.g. collapse ↔ restore. */
     public void setGlyph(Glyph glyph, String tooltip) {
         this.glyph = glyph;
-        setToolTipText(tooltip);
+        setToolTipText(Tooltips.text(tooltip));
         getAccessibleContext().setAccessibleName(tooltip);
         repaint();
     }
@@ -89,6 +89,10 @@ public final class IconButton extends JButton {
                         g.draw(line(11, 1, 6, 6)); }
                     case DOCK -> { g.draw(line(5, 1, 1, 1, 1, 11, 11, 11, 11, 7)); g.draw(line(6, 3, 6, 6, 9, 6));
                         g.draw(line(6, 6, 11, 1)); }
+                    // a push pin: bar, head, needle (filled head = pinned)
+                    case PIN, PINNED -> { g.draw(line(2, 2, 10, 2)); g.draw(line(4, 2, 4, 7, 8, 7, 8, 2));
+                        g.draw(line(2, 7, 10, 7)); g.draw(line(6, 7, 6, 11));
+                        if (glyph == Glyph.PINNED) g.fillRect(4, 2, 4, 5); }
                 }
             } finally {
                 g.dispose();

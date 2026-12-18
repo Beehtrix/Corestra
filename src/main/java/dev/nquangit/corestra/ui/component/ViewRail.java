@@ -1,0 +1,319 @@
+package dev.nquangit.corestra.ui.component;
+
+import dev.nquangit.corestra.actions.HotkeyAction;
+import dev.nquangit.corestra.actions.Hotkeys;
+
+import javax.swing.JComponent;
+import javax.swing.JPanel;
+import javax.swing.JTabbedPane;
+import javax.swing.SwingUtilities;
+import java.awt.BasicStroke;
+import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * A narrow vertical strip of view icons (VS Code activity-bar style) at the right edge of Corestra, outside its
+ * {@link OverlayHost} so no drawer ever covers it.
+ *
+ * <ul>
+ *   <li>Top group: views of the selected root tab ({@link #addView(String, Icon, String, JComponent, Component,
+ *       Component)} with a tab), shown only while that tab is selected.</li>
+ *   <li>Bottom group: global views ({@link #addView(String, Icon, String, JComponent)}), always present; their
+ *       drawers are {@link Drawer.Spec#global global}.</li>
+ *   <li>Middle: a temporary item for a stashed drawer that was not opened from the rail (e.g. Flow settings);
+ *       a click brings it back, it disappears once that drawer is back or closed.</li>
+ * </ul>
+ *
+ * <p>Clicking an icon opens its view in a {@link Drawer}; clicking the icon of the view on screen (or Esc) hides
+ * (stashes) it, and clicking a stashed one (outlined) brings it back. The same component instance is moved into each
+ * new drawer, so a view keeps its state. A dot marks news in a view that is not on screen. Pinned state and width are
+ * remembered per view.</p>
+ */
+public final class ViewRail extends JPanel {
+    /** Width of the rail in pixels. */
+    public static final int WIDTH = 32;
+    /** Component name of the temporary item for a stashed drawer not opened from the rail. */
+    static final String STASHED_ITEM = "rail.stashedDrawer";
+
+    private final OverlayHost host;
+    private final JTabbedPane tabs;
+    private final Map<String, Item> items = new LinkedHashMap<>();
+    private final Item stashed;
+    private Drawer.Handle handle;
+    private Item current;
+
+    /** A rail for drawers in {@code host} over the root {@code tabs}. */
+    public ViewRail(OverlayHost host, JTabbedPane tabs) {
+        this.host = Objects.requireNonNull(host, "host");
+        this.tabs = Objects.requireNonNull(tabs, "tabs");
+        setLayout(null); // fixed slots, laid out in doLayout (no layout manager or theme can shrink them)
+        setOpaque(true);
+        setName("viewRail");
+        stashed = new Item(null, Icon.DRAWER, "", null, null, null);
+        stashed.setVisible(false);
+        add(stashed);
+        tabs.addChangeListener(e -> relayout());
+        host.addDrawerListener(this::relayout);
+    }
+
+    /** Painted icons (no font glyphs: Burp's fonts lack most symbols). {@link #DRAWER} = a hidden drawer. */
+    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER }
+
+    /** Adds a global view (shown over any root tab, bottom group). */
+    public void addView(String name, Icon icon, String title, JComponent view) {
+        addView(name, icon, title, view, null, null);
+    }
+
+    /**
+     * Adds a view: {@code icon} is painted, {@code title} is the drawer title and tooltip. {@code tab} = the root
+     * tab it belongs to (its icon shows only while that tab is selected; null = global); unpinned it floats over
+     * {@code region} (null = the whole tab).
+     */
+    public void addView(String name, Icon icon, String title, JComponent view, Component tab, Component region) {
+        Item item = new Item(Objects.requireNonNull(name, "name"), icon, title, view, tab, region);
+        items.put(name, item);
+        add(item);
+        relayout();
+    }
+
+    /** Shows {@code action}'s key in the view's tooltip (the caller binds the key itself). */
+    public void setHotkey(String name, HotkeyAction action) {
+        Item item = items.get(name);
+        if (item != null) item.hotkey = action;
+    }
+
+    /** Opens (or brings back) a view by name; returns it, or null when there is none. */
+    public JComponent show(String name) {
+        Item item = items.get(name);
+        if (item == null) return null;
+        if (!shown(item)) toggle(item);
+        return item.view;
+    }
+
+    /** Opens the view, or hides it when it is on screen (the rail click). Unknown names are ignored. */
+    public void toggle(String name) {
+        Item item = items.get(name);
+        if (item != null) toggle(item);
+    }
+
+    /** Marks news in a view (ignored while that view is on screen). */
+    public void setNews(String name, boolean news) {
+        setNews(name, news ? "" : null);
+    }
+
+    /** Marks news in a view with a note for its tooltip (e.g. "3 new errors/warnings"); null = no news. */
+    public void setNews(String name, String note) {
+        Item item = items.get(name);
+        if (item == null) return;
+        item.news = note != null && !shown(item);
+        item.newsNote = note == null ? "" : note.strip();
+        item.repaint();
+    }
+
+    /** {@code true} while this view's drawer is open and not stashed. */
+    public boolean shown(String name) {
+        Item item = items.get(name);
+        return item != null && shown(item);
+    }
+
+    private boolean shown(Item item) {
+        return current == item && ownsDrawer() && !handle.isStashed();
+    }
+
+    /** {@code true} while the host's drawer is one this rail opened (one drawer per host). */
+    private boolean ownsDrawer() {
+        return handle != null && handle.isOpen();
+    }
+
+    private void toggle(Item item) {
+        if (current == item && ownsDrawer()) {
+            if (handle.isStashed()) handle.restore();
+            else handle.stash();
+        } else {
+            boolean global = item.tab == null;
+            Drawer.Handle next = Drawer.open(host, new Drawer.Spec(item.title).body(item.view).region(item.region)
+                    .global(global).escapeStashes(true).key("rail." + item.name)
+                    .width(global ? 0.55 : 0.6, 360, global ? 1300 : 1100)
+                    .footerText("Drag the left edge to resize · Esc or a click outside hides (unless pinned)")
+                    .onStateChange(this::stateChanged)
+                    .onClosed(this::relayout));
+            if (next.isOpen()) {
+                handle = next;
+                current = item;
+            }
+        }
+        if (shown(item)) item.news = false;
+        relayout();
+    }
+
+    private void stateChanged() {
+        if (current != null && shown(current)) current.news = false;
+        repaint();
+    }
+
+    private void relayout() {
+        revalidate();
+        repaint();
+    }
+
+    @Override
+    public void doLayout() {
+        int size = WIDTH - 4, top = 4, bottom = getHeight() - 4;
+        List<Item> global = new ArrayList<>();
+        for (Item item : items.values()) {
+            if (item.tab == null) { global.add(item); continue; }
+            boolean visible = item.tab == tabs.getSelectedComponent();
+            item.setVisible(visible);
+            if (!visible) continue;
+            item.setBounds(2, top, size, size);
+            top += size + 2;
+        }
+        for (int i = global.size() - 1; i >= 0; i--) { // global views stack up from the bottom, in order
+            bottom -= size;
+            global.get(i).setBounds(2, bottom, size, size);
+            bottom -= 2;
+        }
+        String title = ownsDrawer() ? null : host.stashedTitle();
+        stashed.title = title == null ? "" : title;
+        stashed.setVisible(title != null);
+        stashed.setBounds(2, Math.max(top, (top + bottom - size) / 2), size, size);
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        return new Dimension(WIDTH, 16 + (items.size() + 1) * (WIDTH - 2));
+    }
+
+    @Override
+    public Dimension getMinimumSize() {
+        return new Dimension(WIDTH, 0);
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        g.setColor(KitColors.bar());
+        g.fillRect(0, 0, getWidth(), getHeight());
+        g.setColor(KitColors.line());
+        g.fillRect(0, 0, 1, getHeight());
+    }
+
+    /** One icon button: glyph, selection bar while shown, outline while stashed, badge dot for news. */
+    private final class Item extends JComponent {
+        final String name;
+        final Icon icon;
+        final JComponent view;
+        final Component tab, region;
+        String title;
+        String newsNote = "";
+        HotkeyAction hotkey;
+        boolean news, hover;
+
+        Item(String name, Icon icon, String title, JComponent view, Component tab, Component region) {
+            this.tab = tab;
+            this.region = region;
+            this.name = name;
+            this.icon = icon;
+            this.title = title;
+            this.view = view;
+            setToolTipText(title);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setName(name == null ? STASHED_ITEM : "rail." + name);
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseReleased(MouseEvent e) {
+                    if (SwingUtilities.isLeftMouseButton(e) && contains(e.getPoint())) click();
+                }
+
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+            });
+        }
+
+        void click() {
+            if (name == null) host.restoreStashed();
+            else toggle(this);
+        }
+
+        boolean open() {
+            return name == null || current == this && ownsDrawer();
+        }
+
+        boolean isStashed() {
+            return name == null || open() && handle.isStashed();
+        }
+
+        @Override
+        public String getToolTipText() {
+            if (name == null) return Tooltips.text("Bring back " + title + Hotkeys.hint(HotkeyAction.DRAWER_STASH));
+            String state = !open() ? "" : isStashed() ? " — click to bring back" : " — click to hide (keeps its state)";
+            String note = news && !newsNote.isEmpty() ? " — " + newsNote : "";
+            return Tooltips.text(title + note + (hotkey == null ? "" : Hotkeys.hint(hotkey)) + state);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int w = getWidth(), h = getHeight();
+            if (open() && !isStashed()) {
+                g2.setColor(KitColors.selection());
+                g2.fillRoundRect(1, 1, w - 2, h - 2, 6, 6);
+                g2.setColor(KitColors.selectionBar());
+                g2.fillRect(0, 4, 2, h - 8);
+            } else if (hover) {
+                g2.setColor(UiTheme.blend(KitColors.bar(), KitColors.line(), 0.6f));
+                g2.fillRoundRect(1, 1, w - 2, h - 2, 6, 6);
+            }
+            if (isStashed()) {
+                g2.setColor(KitColors.selectionBar());
+                g2.drawRoundRect(1, 1, w - 3, h - 3, 6, 6);
+            }
+            g2.setColor(KitColors.text());
+            g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.translate((w - 16) / 2, (h - 16) / 2); // 16x16 icon box
+            switch (icon) {
+                case COMPARE -> { // two opposite arrows
+                    g2.drawLine(2, 5, 14, 5); g2.drawLine(10, 1, 14, 5); g2.drawLine(10, 9, 14, 5);
+                    g2.drawLine(2, 11, 14, 11); g2.drawLine(6, 7, 2, 11); g2.drawLine(6, 15, 2, 11);
+                }
+                case BRANCH -> { // if/then fork
+                    g2.drawLine(4, 2, 4, 14); g2.drawOval(2, 0, 4, 4); g2.drawOval(2, 12, 4, 4);
+                    g2.drawOval(10, 2, 4, 4); g2.draw(new java.awt.geom.QuadCurve2D.Float(4, 12, 12, 12, 12, 6));
+                }
+                case EYE -> {
+                    g2.drawArc(0, 3, 16, 12, 20, 140); g2.drawArc(0, 1, 16, 12, 200, 140);
+                    g2.fillOval(5, 5, 6, 6);
+                }
+                case PULSE -> g2.drawPolyline(new int[] {0, 4, 6, 9, 11, 16}, new int[] {9, 9, 3, 14, 8, 8}, 6);
+                case LOG -> { // lines of text
+                    g2.drawLine(1, 3, 15, 3); g2.drawLine(1, 8, 11, 8); g2.drawLine(1, 13, 14, 13);
+                }
+                case RETRY -> { // circular arrow
+                    g2.drawArc(2, 2, 12, 12, 60, 280);
+                    g2.drawLine(11, 1, 12, 4); g2.drawLine(12, 4, 9, 5);
+                }
+                case DRAWER -> { // a side panel with a "bring back" chevron
+                    g2.drawRoundRect(1, 2, 14, 12, 3, 3); g2.drawLine(10, 2, 10, 14);
+                    g2.drawLine(6, 5, 3, 8); g2.drawLine(3, 8, 6, 11);
+                }
+            }
+            g2.translate(-(w - 16) / 2, -(h - 16) / 2);
+            if (news) {
+                g2.setColor(UiPalette.Tone.WARN.foreground());
+                g2.fillOval(w - 9, 3, 7, 7);
+            }
+            g2.dispose();
+        }
+    }
+}

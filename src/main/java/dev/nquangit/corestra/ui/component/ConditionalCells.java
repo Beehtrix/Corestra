@@ -60,7 +60,7 @@ public final class ConditionalCells {
             if (!used && !selected) cell.setBackground(notUsedBackground());
             else if (!selected && cell instanceof DefaultTableCellRenderer) cell.setBackground(t.getBackground());
             if (cell instanceof JComponent component) {
-                component.setToolTipText(used ? (hint == null ? null : hint.apply(modelRow)) : NOT_USED);
+                component.setToolTipText(Tooltips.text(used ? (hint == null ? null : hint.apply(modelRow)) : NOT_USED));
             }
             return cell;
         });

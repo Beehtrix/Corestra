@@ -32,6 +32,10 @@ public enum HotkeyAction {
     FLOWISE_HIGHLIGHT("flowise.highlight", "Toggle the extract/inject Highlight view", "Flowise", Kind.LOCAL, "Ctrl+Alt+I"),
     COMMAND_PALETTE("palette.open", "Open command palette (go to / run)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+K"),
     WATCH_CHECK_NOW("watch.checkNow", "Check now (capture the probe and compare)", "Watch", Kind.LOCAL, "F5"),
+    VIEW_WATCH("view.watch", "Show / hide the Watch view (rail)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+W"),
+    VIEW_GLOBAL_RETRY("view.globalRetry", "Show / hide the Global Retry view (rail)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+G"),
+    VIEW_LOG("view.log", "Show / hide the Log view (rail)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+N"),
+    DRAWER_STASH("drawer.stash", "Hide / bring back the side drawer (keeps its state)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+B"),
     DRAWER_SAVE("drawer.save", "Save the open Auth Provider / Auth Profile editor", "Authentication", Kind.LOCAL, "Ctrl+S"),
     RULE_EDITOR_SAVE("flowise.ruleSave", "Save the open extract/inject rule editor", "Flowise", Kind.LOCAL, "Ctrl+S");
 

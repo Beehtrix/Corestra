@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -82,7 +83,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JComboBox<String> runMode = new JComboBox<>(new String[]{"All actors · one by one", "All actors · in parallel", "Selected actor only"});
     private final JComboBox<LaneItem> responseLane = new JComboBox<>();
     private final JPanel responseLaneRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 1));
-    private final WrappedText laneSummary = new WrappedText("");
+    private final JLabel laneSummary = new JLabel(" ");
     private final JButton copyVariables;
     private String displayedLane;
     /** Variables extracted by earlier steps that have no row yet; shown so their placeholders stay discoverable. */
@@ -144,23 +145,31 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JCheckBox keepVariables = new JCheckBox("Keep variables when changing session");
     private final JCheckBox applyInjectRules = new JCheckBox("Apply inject rules for this request", true);
     private JTabbedPane details;
-    /** Steps over the detail tabs (Variables · Compare · Rules · If/Then · Watch); view kept per flow. */
+    /** Steps over the detail tabs (Variables · Rules · If/Then); view kept per flow. */
     private final StepDetailColumn leftColumn;
     private final Map<String, StepDetailColumn.ViewState> viewStates = new HashMap<>();
     java.util.function.Supplier<dev.nquangit.corestra.ui.component.PopOutWindow> popOutFactory; // tests: a headless window
     static final int LEFT_COLUMN_WIDTH = 450;
     static final String POP_OUT_BOUNDS_KEY = "corestra.manual.detailWindow.bounds";
     private final ManualCompareView compareView;
-    private ManualWatchPanel watchPanel;
+    private dev.nquangit.corestra.ui.component.ViewRail rail;
+    private JComponent railRegion;
 
-    /** Adds the Watch details tab (run toggle, Probe as, results) over the shared manual Watch hook. */
-    public ManualWatchPanel installWatch(dev.nquangit.corestra.manual.ManualWatchHook hook) {
-        if (watchPanel == null) {
-            watchPanel = new ManualWatchPanel(hook); details.addTab("Watch", watchPanel);
-            hook.setLaneResolver(this::watchLaneKey);
-            watchPanel.setLaneNames(this::laneName);
-        }
-        return watchPanel;
+    /** Puts this tab's Compare view on the root rail; it floats over the request | response area; news dot when actors differ. */
+    public void setViewRail(dev.nquangit.corestra.ui.component.ViewRail rail) {
+        this.rail = rail;
+        rail.addView("Compare", dev.nquangit.corestra.ui.component.ViewRail.Icon.COMPARE, "Compare actors (steps × actors matrix, pair diff)", compareView, this, railRegion);
+        compareView.setOnResult(differs -> rail.setNews("Compare", differs));
+    }
+
+    /** Resolves manual runs to their lane for the shared Watch hook; results are shown in the global Watch view. */
+    public void installWatch(dev.nquangit.corestra.manual.ManualWatchHook hook) { hook.setLaneResolver(this::watchLaneKey); }
+    private final Map<String, String> watchRunNames = new LinkedHashMap<>();
+    /** Display name of a Watch lane key: its lane name, else "Run N" (stable per key). EDT. */
+    public String watchLaneLabel(String key) {
+        String name = laneName(key);
+        if (name != null && !name.isBlank()) return name;
+        return watchRunNames.computeIfAbsent(key, k -> "Run " + (watchRunNames.size() + 1));
     }
     /** Watch lane key of a manual run: its lane id; unknown runs keep their run id (shown as "Run N"). Any thread. */
     String watchLaneKey(String runId) { var key = runLanes.get(runId); return key == null ? runId : key.laneId(); }
@@ -224,7 +233,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         // Rendered is shown on one side only: picking it on one side puts the other side back on its own message.
         leftView.addActionListener(e -> { if ("Rendered".equals(leftView.getSelectedItem())) rightView.setSelectedItem("Response"); viewChanged(); });
         rightView.addActionListener(e -> { if ("Rendered".equals(rightView.getSelectedItem())) leftView.setSelectedItem("Template"); viewChanged(); });
-        for (JLabel info : List.of(renderedInfoLeft, renderedInfoRight)) info.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
+        for (JLabel info : List.of(renderedInfoLeft, renderedInfoRight)) dev.nquangit.corestra.ui.component.ThemeChanges.foreground(info, dev.nquangit.corestra.ui.component.UiPalette::muted);
         leftCards.add(request.uiComponent(), "Template"); leftCards.add(renderedLeft.uiComponent(), "Rendered");
         rightCards.add(response.uiComponent(), "Response"); rightCards.add(renderedRight.uiComponent(), "Rendered");
         JPanel leftHeader = new JPanel(new BorderLayout());
@@ -255,11 +264,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         responseView.add(rightHeader, BorderLayout.NORTH);
         viewChanged();
         for (JPanel view : List.of(requestView, responseView)) { view.setMinimumSize(new Dimension(0, 0)); view.setPreferredSize(new Dimension(100, 100)); }
-        JSplitPane messages = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, requestView, responseView); messages.setResizeWeight(.5);
+        // Keeps its ratio when a pinned drawer or a theme change resizes the area (a plain JSplitPane drifts to one side).
+        JSplitPane messages = new dev.nquangit.corestra.ui.component.ProportionalSplitPane(JSplitPane.HORIZONTAL_SPLIT, requestView, responseView, .5);
         editors.add(messages, BorderLayout.CENTER);
         details = new JTabbedPane();
         details.addTab("Variables", variablePanel());
-        details.addTab("Compare", compareView);
         JPanel rules = new JPanel(new BorderLayout());
         JPanel ruleControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         applyInjectRules.setName("manualApplyInjectRules");
@@ -279,9 +288,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         leftColumn = new StepDetailColumn("manual", controller, left, details, "Manual",
                 () -> popOutFactory != null ? popOutFactory.get() : StepDetailColumn.window(api, POP_OUT_BOUNDS_KEY));
         leftColumn.bindToggleKey(this);
-        var split = new StableSidebarSplitPane(leftColumn, dev.nquangit.corestra.ui.flowise.FlowSettingsPanel.withStepDetail(controller,
+        JComponent editorArea = dev.nquangit.corestra.ui.flowise.FlowSettingsPanel.withStepDetail(controller,
                 new FlowEditorLogPanel(editors, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)),
-                new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access)), LEFT_COLUMN_WIDTH);
+                new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access));
+        railRegion = editorArea; // rail views (root rail, right edge) float over the request | response area
+        var split = new StableSidebarSplitPane(leftColumn, editorArea, LEFT_COLUMN_WIDTH);
         split.setMaxSidebarRatio(0.45); // the editors keep at least 55% of the width
         split.setName("manualRequestListSplit");
         stepHeader.add(split.collapseButton(), BorderLayout.EAST); // top row of the sidebar, like Flowise's toolbar toggle
@@ -325,7 +336,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
 
     private JButton iconButton(JButton button, RunIcon icon, String tooltip) {
-        button.setIcon(icon); button.setDisabledIcon(icon); button.setToolTipText(tooltip);
+        button.setIcon(icon); button.setDisabledIcon(icon); button.setToolTipText(Tooltips.text(tooltip));
         button.getAccessibleContext().setAccessibleName(tooltip); button.setMargin(new Insets(4, 7, 4, 7));
         return button;
     }
@@ -333,7 +344,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private void hinted(JComponent component, String text, dev.nquangit.corestra.actions.HotkeyAction key) {
         Runnable apply = () -> {
             String tip = text + dev.nquangit.corestra.actions.Hotkeys.hint(key);
-            component.setToolTipText(tip);
+            component.setToolTipText(Tooltips.text(tip));
             if (component instanceof JButton && ((JButton) component).getText().isEmpty()) component.getAccessibleContext().setAccessibleName(tip);
         };
         apply.run(); keyHints.add(apply);
@@ -371,7 +382,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         runStop.setEnabled(!stopping);
         String tip = running ? "Stop the run (a request already sent cannot be recalled)" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_CANCEL)
                 : "Run the selected request" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RUN_SELECTED);
-        runStop.setToolTipText(tip);
+        runStop.setToolTipText(Tooltips.text(tip));
         runStop.getAccessibleContext().setAccessibleName(label);
     }
 
@@ -385,7 +396,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         hintedOnce(rangeButton, range.tip + (runMode.isVisible() ? " · " + runMode.getSelectedItem() : ""), range.key);
     }
 
-    private void hintedOnce(JComponent c, String text, HotkeyAction key) { c.setToolTipText(text + dev.nquangit.corestra.actions.Hotkeys.hint(key)); }
+    private void hintedOnce(JComponent c, String text, HotkeyAction key) { c.setToolTipText(Tooltips.text(text + dev.nquangit.corestra.actions.Hotkeys.hint(key))); }
 
     private void showRunMenu() {
         if (running) return;
@@ -411,7 +422,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             JMenuItem item = menuItem((r == range ? "✓ " : "    ") + r.label + dev.nquangit.corestra.actions.Hotkeys.hint(r.key), () -> {
                 range = r; prefs.setString(RANGE_PREF, r.name()); applyRange(); // only picks; the button sends
             });
-            item.setToolTipText(r.tip);
+            item.setToolTipText(Tooltips.text(r.tip));
             menu.add(item);
         }
         if (runMode.isVisible()) { // two or more actors: how they run
@@ -565,6 +576,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JPanel lane = new JPanel(new BorderLayout(6, 0));
         lane.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 4));
         laneSummary.setName("manualLaneSummary");
+        laneSummary.setMinimumSize(new java.awt.Dimension(0, 0)); // clipped with an ellipsis; the full text is in the tooltip
         JPanel laneEast = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         laneEast.add(variablesView.filterField()); laneEast.add(copyVariables);
         lane.add(laneSummary, BorderLayout.CENTER); lane.add(laneEast, BorderLayout.EAST);
@@ -577,29 +589,14 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
 
     /** Shown instead of the workspace while there is no manual flow (like Flowise's first-flow screen). */
     private JComponent emptyState() {
-        JLabel title = new JLabel("Start a manual test", SwingConstants.CENTER);
-        Font base = UIManager.getFont("Label.font");
-        if (base != null) title.setFont(base.deriveFont(Font.BOLD, base.getSize2D() + 2f));
-        var hint = new WrappedText("Copy a Flowise flow or group, send requests from Burp (Corestra → Send to Manual Testing), "
-                + "or create an empty flow. Requests are sent only by Run buttons.");
-        hint.setForeground(UIManager.getColor("Label.disabledForeground"));
         StyledButton create = StyledButton.primary("+ New flow");
         create.setName("manualEmptyNew");
         create.addActionListener(e -> guarded(this::newDraft).run());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 0)); buttons.setOpaque(false);
-        buttons.add(create);
-        for (var entry : List.<Map.Entry<String, Runnable>>of(Map.entry("Copy from Flowise…", this::chooseSource),
-                Map.entry("Copy Flowise group…", this::chooseSourceGroup))) {
-            JButton b = StyledButton.neutral(entry.getKey()); b.addActionListener(e -> guarded(entry.getValue()).run()); buttons.add(b);
-        }
-        JPanel inner = new JPanel(); inner.setLayout(new BoxLayout(inner, BoxLayout.Y_AXIS)); inner.setOpaque(false);
-        for (JComponent c : List.<JComponent>of(title, hint, buttons)) c.setAlignmentX(0.5f);
-        inner.add(title); inner.add(Box.createVerticalStrut(6)); inner.add(hint); inner.add(Box.createVerticalStrut(14)); inner.add(buttons);
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
-        GridBagConstraints c = new GridBagConstraints(); c.fill = GridBagConstraints.HORIZONTAL; c.weightx = 1;
-        panel.add(inner, c);
-        return panel;
+        JButton copy = StyledButton.neutral("Copy from Flowise…"); copy.addActionListener(e -> guarded(this::chooseSource).run());
+        JButton copyGroup = StyledButton.neutral("Copy Flowise group…"); copyGroup.addActionListener(e -> guarded(this::chooseSourceGroup).run());
+        return dev.nquangit.corestra.ui.component.EmptyStateCard.create("Start a manual test",
+                "Copy a Flowise flow or group, send requests from Burp (Corestra → Send to Manual Testing), "
+                        + "or create an empty flow. Requests are sent only by Run buttons.", create, copy, copyGroup);
     }
 
     private JButton button(String label, Runnable action) {
@@ -1146,7 +1143,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var entry = entries.stream().filter(e -> !isRenderOnly(e)).findFirst();
         response.setResponse(HttpResponse.httpResponse(entry.map(FlowExecutionLog.Entry::response).orElse("")));
         if (response.uiComponent() instanceof JComponent component)
-            component.setToolTipText(entry.map(e -> e.success() ? "Last response" : e.errorMessage()).orElse("No retained response for this step"));
+            component.setToolTipText(Tooltips.text(entry.map(e -> e.success() ? "Last response" : e.errorMessage()).orElse("No retained response for this step")));
         var latest = entries.stream().findFirst();
         String raw = latest.map(FlowExecutionLog.Entry::request).orElse("");
         for (var editor : List.of(renderedLeft, renderedRight)) editor.setRequest(HttpRequest.httpRequest(raw));
@@ -1196,7 +1193,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         refreshTargetButton();
     }
     private void refreshTargetButton() {
-        targetButton.setToolTipText("Target origin: " + (target.getText().isBlank() ? "(none)" : target.getText()) + ". Where the request actually connects; click to edit.");
+        targetButton.setToolTipText(Tooltips.text("Target origin: " + (target.getText().isBlank() ? "(none)" : target.getText()) + ". Where the request actually connects; click to edit."));
     }
     private void restoreOptions(ManualRunOptions options) { tool.setSelectedItem(options.tool()); origins.setText(String.join(", ", options.additionalOrigins())); }
     private void optionsChanged() {
@@ -1304,7 +1301,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 choices.add(new FlowLogPanel.LaneChoice(item.id(), "Log: " + item.label()));
             }
             var lane = displayedKey() == null ? null : lane(displayedFlow, displayedLane).orElse(null);
-            laneSummary.setText(lane == null ? "Select a manual flow." : lane.name() + " — " + laneDescription(lane) + ". Double-click the actor chip to change it.");
+            laneSummary.setText(lane == null ? "Select a manual flow." : laneSummaryText(lane));
+            laneSummary.setToolTipText(lane == null ? null
+                    : Tooltips.text(lane.name() + " — " + laneDescription(lane) + "\nDouble-click the actor chip to change it."));
             flowLog.setLaneFilter(choices, runId -> { var k = runLanes.get(runId); return k == null ? null : k.laneId(); });
             refreshCompare();
         } finally { refreshing = was; }
@@ -1317,6 +1316,16 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             case NONE -> "no session";
             case FIXED -> sessions.profiles().stream().filter(p -> p.id().equals(lane.sessionProfileId())).map(SessionProfile::displayName).findFirst().orElse("missing session");
         };
+    }
+    /** One compact line for the Variables tab: "A1 · Auth none · Data none · Session —". */
+    private String laneSummaryText(ManualLane lane) {
+        var auths = access.authProfiles(); var datas = access.dataProfiles();
+        String auth = lane.authProfileId().isEmpty() ? "none" : auths.stream().filter(a -> a.id().equals(lane.authProfileId()))
+                .findFirst().map(a -> a.name()).orElse("(missing)");
+        String data = lane.dataProfileId().isEmpty() ? "none" : datas.stream().filter(d -> d.id().equals(lane.dataProfileId()))
+                .findFirst().map(d -> d.name()).orElse("(missing)");
+        String session = lane.sessionMode() == ManualRunOptions.Mode.NONE ? "—" : sessionLabel(lane);
+        return lane.name() + " · Auth " + auth + " · Data " + data + " · Session " + session;
     }
     private String laneDescription(ManualLane lane) {
         var auths = access.authProfiles(); var datas = access.dataProfiles();
@@ -1567,7 +1576,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         showVariables(Map.of()); showResponse();
         profileKeys.clear(); refreshLanes(); applyProfileVariables();
     }
-    private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(text.length() > 140 ? text : null); } // tooltip only when the line is likely cut
+    private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(Tooltips.text(text.length() > 140 ? text : null)); } // tooltip only when the line is likely cut
     private void error(RuntimeException e) { status(e.getMessage()); MessageDialogs.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }
     @Override public void close() {
         closed = true; dev.nquangit.corestra.actions.Hotkeys.removeListener(keyHintRefresh); removeTotpListener.run(); cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();

@@ -10,7 +10,6 @@ import javax.swing.Timer;
 import javax.swing.UIManager;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
@@ -20,8 +19,12 @@ import java.awt.KeyboardFocusManager;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
-import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.AWTEvent;
+import java.awt.Toolkit;
+import java.awt.event.AWTEventListener;
+import javax.swing.BorderFactory;
+import javax.swing.border.Border;
 import java.beans.PropertyChangeListener;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -34,7 +37,10 @@ import java.util.function.Consumer;
  * <p>Rules: one drawer per host (opening another replaces it once the open one agrees to close). With
  * {@link #setTabs(JTabbedPane)} a drawer belongs to the root tab that opened it: it covers only that tab's
  * content area (the tab strip stays clickable), stays open while another tab is shown, and is visible only while
- * its tab is selected. Esc anywhere in the host or a click on the scrim asks the drawer to close.</p>
+ * its tab is selected; a {@link Drawer.Spec#global global} drawer belongs to no tab and stays over whichever tab is
+ * selected. Esc anywhere in the host asks the drawer to close (or hides it, {@link Drawer.Spec#escapeStashes}); an
+ * unpinned drawer hides when the content underneath is pressed. A hidden (stashed) drawer is brought back with
+ * {@link #restoreStashed()}: listeners added with {@link #addDrawerListener} hear every change.</p>
  *
  * <pre>{@code
  * OverlayHost host = new OverlayHost(tabs);
@@ -59,6 +65,15 @@ public final class OverlayHost extends JLayeredPane {
     private double progress = 1;
     private Timer animation;
     private Component previousFocus;
+    /** Client property: a press inside a component carrying it never auto-hides the drawer (e.g. a view rail). */
+    public static final String KEEP_OPEN = "corestra.drawer.keepOpen";
+    private static final int PINNED_CONTENT_MIN = 320;
+    private final java.util.List<Runnable> drawerListeners = new java.util.ArrayList<>();
+    private final AWTEventListener outsideClick = this::outsideClick;
+    private JComponent dockedTab;
+    private Border dockedOriginal;
+    private int dockedInset;
+    private int lastWidth;
 
     /** Wraps {@code content}, which fills the host. */
     public OverlayHost(JComponent content) {
@@ -73,7 +88,7 @@ public final class OverlayHost extends JLayeredPane {
         getActionMap().put("corestra.overlay.close", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                closeDrawer();
+                escape();
             }
 
             /** Disabled when nothing is shown, so Esc keeps working for whatever else wants it. */
@@ -85,7 +100,7 @@ public final class OverlayHost extends JLayeredPane {
         getActionMap().put("corestra.overlay.closeShown", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                closeDrawer();
+                escape();
             }
 
             /** Window-wide: only while the drawer is really on screen (never steals Esc from other Burp tabs). */
@@ -94,6 +109,96 @@ public final class OverlayHost extends JLayeredPane {
                 return drawerShown() && isShowing();
             }
         });
+        getActionMap().put("corestra.overlay.stash", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                Drawer.Live live = state.current();
+                if (live == null) return;
+                if (live.stashed) restore(live);
+                else stash(live);
+            }
+
+            /** Only while the drawer belongs to the tab on screen. */
+            @Override
+            public boolean isEnabled() {
+                Drawer.Live live = state.current();
+                return live != null && isShowing() && ownerSelected();
+            }
+        });
+        HotkeyBinder.bind(this, WHEN_IN_FOCUSED_WINDOW, dev.nquangit.corestra.actions.HotkeyAction.DRAWER_STASH, "corestra.overlay.stash");
+    }
+
+    // ── Stash / pin / resize (called by Drawer) ─────────────────────────────
+
+    void stash(Drawer.Live live) {
+        if (state.current() != live || live.stashed) return;
+        boolean focusInside = Drawer.insideDrawer(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
+        live.stashed = true;
+        updateVisibility();
+        relayout();
+        if (focusInside) {
+            Component target = previousFocus;
+            if (target != null && target.isShowing() && target.isFocusable()) target.requestFocusInWindow();
+            else content.requestFocusInWindow();
+        }
+    }
+
+    void restore(Drawer.Live live) {
+        if (state.current() != live || !live.stashed) return;
+        live.stashed = false;
+        updateVisibility();
+        startAnimation();
+        relayout();
+        if (live.panel.isVisible()) live.panel.focusFirst();
+    }
+
+    void setPinned(Drawer.Live live, boolean pinned) {
+        if (state.current() != live) return;
+        live.pinned = pinned;
+        updateVisibility();
+        relayout();
+    }
+
+    void relayout() {
+        revalidate();
+        repaint();
+        SwingUtilities.invokeLater(this::syncDock);
+    }
+
+    /** Unpinned and shown: a mouse press on the content (outside the drawer) hides it; the press still goes through. */
+    void outsideClick(AWTEvent event) {
+        if (event.getID() != MouseEvent.MOUSE_PRESSED || !(event.getSource() instanceof Component source)) return;
+        Drawer.Live live = state.current();
+        if (live == null || live.pinned || live.stashed || !live.panel.isVisible()) return;
+        if (!SwingUtilities.isDescendingFrom(source, content)) return;
+        if (live.spec.isGlobal() && source == tabs) return; // switching root tabs keeps a global view on screen
+        for (Component c = source; c != null; c = c.getParent()) {
+            if (c instanceof JComponent j && j.getClientProperty(KEEP_OPEN) != null) return;
+        }
+        stash(live);
+    }
+
+    private boolean ownerSelected() {
+        return DrawerState.shownFor(ownerTab, tabs == null ? null : tabs.getSelectedComponent());
+    }
+
+    /**
+     * Pinned and shown: the owner tab gets a right inset as wide as the drawer, so its content shrinks instead of
+     * being covered. Done with a border (not bounds) so the tabbed pane's own layout never fights it.
+     */
+    private void syncDock() {
+        Drawer.Live live = state.current();
+        boolean docked = live != null && live.pinned && !live.stashed && live.panel.isVisible() && lastWidth > 0;
+        JComponent target = docked && dockTab() instanceof JComponent j ? j : null;
+        int inset = target == null ? 0 : lastWidth;
+        if (target == dockedTab && inset == dockedInset) return;
+        if (dockedTab != null) dockedTab.setBorder(dockedOriginal);
+        dockedTab = target;
+        dockedInset = inset;
+        if (target != null) {
+            dockedOriginal = target.getBorder();
+            target.setBorder(BorderFactory.createCompoundBorder(dockedOriginal, BorderFactory.createEmptyBorder(0, 0, 0, inset)));
+        }
     }
 
     /** Ties drawers to the root tab that opened them (see class doc). */
@@ -101,8 +206,7 @@ public final class OverlayHost extends JLayeredPane {
         this.tabs = tabs;
         if (tabs != null) tabs.addChangeListener(e -> {
             updateVisibility();
-            revalidate();
-            repaint();
+            relayout();
         });
     }
 
@@ -125,6 +229,39 @@ public final class OverlayHost extends JLayeredPane {
         return state.current() != null;
     }
 
+    /** Esc: hides a drawer whose spec says so, otherwise asks it to close. */
+    private void escape() {
+        Drawer.Live live = state.current();
+        if (live != null && live.spec.escapeStashes()) stash(live);
+        else closeDrawer();
+    }
+
+    /** Runs {@code listener} (on the EDT) whenever the drawer opens, closes, hides, comes back or changes tab. */
+    public void addDrawerListener(Runnable listener) {
+        drawerListeners.add(Objects.requireNonNull(listener, "listener"));
+    }
+
+    /** Title of the drawer hidden by a stash, while its tab is selected (global: always); otherwise null. */
+    public String stashedTitle() {
+        Drawer.Live live = state.current();
+        return live != null && live.stashed && ownerSelected() ? live.spec.title() : null;
+    }
+
+    /** Brings back the stashed drawer (no-op when none is). */
+    public void restoreStashed() {
+        Drawer.Live live = state.current();
+        if (live != null && live.stashed) restore(live);
+    }
+
+    /** {@code width} limited to what the last layout could show (a drag past the edge is saved as what fit). */
+    int clampedWidth(int width) {
+        return lastWidth > 0 ? Math.min(width, lastWidth) : width;
+    }
+
+    private void fireDrawerChanged() {
+        for (Runnable listener : java.util.List.copyOf(drawerListeners)) listener.run();
+    }
+
     /** Asks the open drawer to close. @return {@code true} when none is open afterwards */
     public boolean closeDrawer() {
         Drawer.Live live = state.current();
@@ -138,15 +275,14 @@ public final class OverlayHost extends JLayeredPane {
         Component owner = ownerOf(anchor);
         if (!state.open(live, Drawer.Live::mayClose, this::detach)) return false;
         if (!Drawer.insideDrawer(focus) || previousFocus == null) previousFocus = focus;
-        ownerTab = owner;
+        ownerTab = live.spec.isGlobal() ? null : owner;
         add(scrim, PALETTE_LAYER, -1);
         add(live.panel, PALETTE_LAYER, 0);
         themeApplier.accept(live.panel);
         live.open = true;
         updateVisibility();
         startAnimation();
-        revalidate();
-        repaint();
+        relayout();
         if (live.panel.isVisible()) live.panel.focusFirst();
         return true;
     }
@@ -169,9 +305,11 @@ public final class OverlayHost extends JLayeredPane {
         remove(live.panel);
         remove(scrim);
         ownerTab = null;
+        syncDock();
         revalidate();
         repaint();
         live.closed();
+        fireDrawerChanged();
     }
 
     private void restoreFocus() {
@@ -200,8 +338,10 @@ public final class OverlayHost extends JLayeredPane {
         Drawer.Live live = state.current();
         if (live == null) return;
         boolean shown = DrawerState.shownFor(ownerTab, tabs == null ? null : tabs.getSelectedComponent());
-        live.panel.setVisible(shown);
-        scrim.setVisible(shown);
+        live.panel.setVisible(shown && !live.stashed);
+        scrim.setVisible(shown && !live.stashed && !live.pinned);
+        live.spec.stateChanged();
+        fireDrawerChanged();
     }
 
     private void applyThemeToDrawer() {
@@ -239,19 +379,48 @@ public final class OverlayHost extends JLayeredPane {
         layoutOverlay();
     }
 
+    /** Again once the tab content is laid out: a drawer {@code region} inside it has its final bounds only now. */
+    @Override
+    protected void validateTree() {
+        super.validateTree();
+        if (state.current() != null && state.current().spec.region() != null) layoutOverlay();
+    }
+
     private void layoutOverlay() {
         Drawer.Live live = state.current();
         if (live == null) return;
-        Rectangle area = area();
-        scrim.setBounds(area);
+        Rectangle tab = area();
+        Rectangle region = regionArea(live.spec.region(), tab);
         Drawer.Spec spec = live.spec;
-        live.panel.setBounds(DrawerState.bounds(area, spec.widthRatio(), spec.minWidth(), spec.maxWidth(), progress));
+        int width = live.userWidth > 0 ? live.userWidth : (int) Math.round(region.width * spec.widthRatio());
+        if (live.userWidth <= 0) width = Math.min(Math.max(width, spec.minWidth()), Math.max(spec.minWidth(), spec.maxWidth()));
+        // Unpinned it floats over the region; pinned it docks at the tab's right edge and the tab keeps some room.
+        Rectangle area = live.pinned ? tab : new Rectangle(region.x, tab.y, tab.x + tab.width - region.x, tab.height);
+        width = Math.max(0, Math.min(width, live.pinned ? tab.width - PINNED_CONTENT_MIN : area.width));
+        lastWidth = width;
+        if (live.pinned && live.userWidth <= 0 && width > 0) live.userWidth = width; // docking shrinks the region: freeze
+        scrim.setBounds(area);
+        live.panel.setBounds(DrawerState.bounds(area, 0, width, width, progress));
         live.panel.validate();
+        if (live.pinned && !live.stashed && width != dockedInset) SwingUtilities.invokeLater(this::syncDock);
+    }
+
+    /** The region's bounds in host coordinates (its left edge bounds an unpinned drawer); the tab area without one. */
+    private Rectangle regionArea(Component region, Rectangle tab) {
+        if (region == null || !region.isShowing() || !SwingUtilities.isDescendingFrom(region, this)) return tab;
+        Rectangle r = SwingUtilities.convertRectangle(region.getParent(), region.getBounds(), this);
+        return r.width <= 0 ? tab : r;
+    }
+
+    /** The tab a drawer covers: its owner, or the selected tab for a global drawer. */
+    private Component dockTab() {
+        return ownerTab != null ? ownerTab : tabs == null ? null : tabs.getSelectedComponent();
     }
 
     private Rectangle area() {
-        if (ownerTab != null && ownerTab.getParent() != null && SwingUtilities.isDescendingFrom(ownerTab, this)) {
-            return SwingUtilities.convertRectangle(ownerTab.getParent(), ownerTab.getBounds(), this);
+        Component tab = dockTab();
+        if (tab != null && tab.getParent() != null && SwingUtilities.isDescendingFrom(tab, this)) {
+            return SwingUtilities.convertRectangle(tab.getParent(), tab.getBounds(), this);
         }
         return new Rectangle(0, 0, getWidth(), getHeight());
     }
@@ -275,35 +444,33 @@ public final class OverlayHost extends JLayeredPane {
     public void addNotify() {
         super.addNotify();
         UIManager.addPropertyChangeListener(lafListener);
+        if (!GraphicsEnvironment.isHeadless()) Toolkit.getDefaultToolkit().addAWTEventListener(outsideClick, AWTEvent.MOUSE_EVENT_MASK);
     }
 
     @Override
     public void removeNotify() {
         UIManager.removePropertyChangeListener(lafListener);
+        if (!GraphicsEnvironment.isHeadless()) Toolkit.getDefaultToolkit().removeAWTEventListener(outsideClick);
         super.removeNotify();
     }
 
-    /** Dims the tab under the drawer, eats its mouse events and closes the drawer on click. */
+    /**
+     * Only the drawer's shadow: no dimming and no mouse listeners, so the content underneath stays usable (a press
+     * there hides an unpinned drawer, see {@link #outsideClick}).
+     */
     private final class Scrim extends JComponent {
         Scrim() {
             setOpaque(false);
-            setCursor(Cursor.getDefaultCursor());
-            MouseAdapter eat = new MouseAdapter() {
-                @Override
-                public void mouseClicked(MouseEvent e) {
-                    if (SwingUtilities.isLeftMouseButton(e)) closeDrawer();
-                }
-            };
-            addMouseListener(eat);
-            addMouseMotionListener(eat);
-            addMouseWheelListener(eat);
+        }
+
+        @Override
+        public boolean contains(int x, int y) {
+            return false; // never the target of mouse events or tooltips
         }
 
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
-            g2.setColor(KitColors.scrim());
-            g2.fillRect(0, 0, getWidth(), getHeight());
             Drawer.Live live = state.current();
             if (live != null) {
                 int edge = live.panel.getX() - getX();

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -517,7 +518,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 }
             } catch (RuntimeException exception) {
                 error.setText(clip(AccessDrawers.rootMessage(exception)));
-                error.setToolTipText(AccessDrawers.rootMessage(exception));
+                error.setToolTipText(Tooltips.text(AccessDrawers.rootMessage(exception)));
             }
         });
         handle[0] = Drawer.open(this, new Drawer.Spec("Generate Matrix")
@@ -623,7 +624,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                         confirmed[0] = null;
                         cards.show(body, "options");
                         error.setText(clip(rootMessage(exception)));
-                        error.setToolTipText(rootMessage(exception));
+                        error.setToolTipText(Tooltips.text(rootMessage(exception)));
                     }
                 }
             }.execute();
@@ -1328,8 +1329,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             teardownRunOnSkipped.setSelected(initial.teardownRunOnSkipped());
             postChecks = new PostChecksTablePanel(controller, initial.postChecks());
             environment.setToolTipText("Optional environment id used to resolve env.* variables.");
-            untilBeforeStep.setToolTipText("Setup runs the setup flow up to (not including) this step."
-                    + " Simple linear flows only.");
+            untilBeforeStep.setToolTipText(Tooltips.text("Setup runs the setup flow up to (not including) this step."
+                    + " Simple linear flows only."));
 
             targetType.addActionListener(event -> updateTargetControls());
 

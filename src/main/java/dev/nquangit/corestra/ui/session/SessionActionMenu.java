@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.session.SessionAction;
 import dev.nquangit.corestra.session.SessionAuthenticationResult;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
@@ -28,7 +29,7 @@ public final class SessionActionMenu {
             JMenuItem item = new JMenuItem(problem == null ? action.label()
                     : action.label() + " (" + ChooserPopup.clip(problem, 48) + ")");
             item.setEnabled(problem == null);
-            item.setToolTipText(problem == null ? tip(action) : problem);
+            item.setToolTipText(Tooltips.text(problem == null ? tip(action) : problem));
             item.addActionListener(event -> run.accept(action));
             MenuGroup group = action == SessionAction.CLEAR ? MenuGroup.DELETE
                     : action.runsFlow() ? MenuGroup.RUN : MenuGroup.EDIT;

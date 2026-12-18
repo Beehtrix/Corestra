@@ -57,7 +57,7 @@ public final class StepTargetPanel extends JPanel {
         status.setAlignmentX(LEFT_ALIGNMENT);
         content.add(status);
         content.add(Box.createVerticalStrut(8));
-        preview.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(preview, () -> UiPalette.muted());
         JPanel previewSection = new JPanel(new BorderLayout());
         previewSection.setAlignmentX(LEFT_ALIGNMENT);
         previewSection.add(preview, BorderLayout.CENTER);

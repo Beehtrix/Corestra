@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.access.validation.AccessValidationIssue;
 import dev.nquangit.corestra.access.validation.AccessValidationReport;
@@ -159,8 +160,8 @@ public final class AccessTestingPanel extends JPanel {
 
     private JPanel header() {
         JButton validate = StyledButton.neutral("Validate Project");
-        validate.setToolTipText("Check references, placeholders, setup, post-checks, teardown and export safety"
-                + " before dry-runs or live plans. Read-only; never sends HTTP.");
+        validate.setToolTipText(Tooltips.text("Check references, placeholders, setup, post-checks, teardown and export safety"
+                + " before dry-runs or live plans. Read-only; never sends HTTP."));
         validate.addActionListener(event -> showValidationReport());
         JButton authentication = StyledButton.neutral("Authentication…");
         authentication.setToolTipText("Open the shared Auth Providers and Auth Profiles workspace.");
@@ -283,7 +284,7 @@ public final class AccessTestingPanel extends JPanel {
             meta.setFont(base.deriveFont(Math.max(9f, base.getSize2D() - 1f)));
             meta.setText(disabled ? "locked while the plan runs" : value.text());
             meta.setForeground(value.bad() && !disabled ? UiPalette.Tone.BAD.foreground() : UiPalette.muted());
-            setToolTipText((String) pages.get(step).getClientProperty("corestra.stepTooltip"));
+            setToolTipText(Tooltips.text((String) pages.get(step).getClientProperty("corestra.stepTooltip")));
             return this;
         }
 

@@ -98,7 +98,11 @@ public final class PaletteCommands {
             }
             out.add(new CommandRegistry.Command(ACTIONS, "Run Auth Now · " + profile.displayName(), "Session Handler", null, children));
         }
-        out.add(new CommandRegistry.Command(ACTIONS, "Open Log", "Runtime log", () -> root.showTab("Log")));
+        out.add(new CommandRegistry.Command(ACTIONS, "Open Log", "Runtime log" + Hotkeys.hint(HotkeyAction.VIEW_LOG), () -> root.showTab("Log")));
+        out.add(new CommandRegistry.Command(ACTIONS, "Open Watch", "Before/after state checks" + Hotkeys.hint(HotkeyAction.VIEW_WATCH),
+                () -> root.showTab("Watch")));
+        out.add(new CommandRegistry.Command(ACTIONS, "Open Global Retry", "Retry rules for live traffic"
+                + Hotkeys.hint(HotkeyAction.VIEW_GLOBAL_RETRY), () -> root.showTab("Global Retry")));
         out.add(new CommandRegistry.Command(ACTIONS, "Toggle details", "Collapse / restore detail tabs"
                 + Hotkeys.hint(HotkeyAction.TOGGLE_DETAILS), () -> {
             CollapsibleTabs details = CommandPalette.find(root.selectedTab(), CollapsibleTabs.class);

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.manual.ManualLaneRunner;
 import dev.nquangit.corestra.manual.ManualLaneRunner.Action;
 import dev.nquangit.corestra.manual.ManualLaneRunner.Decision;
@@ -390,7 +391,7 @@ public final class ManualSwapDialog extends JPanel {
             JPanel head = new JPanel(new BorderLayout(8, 0));
             JLabel name = laneLabel(lane);
             JButton again = StyledButton.neutral("↺ Re-render");
-            again.setToolTipText("Prepare " + laneName.apply(lane) + "'s request again from the current variables and session (discards hand edits)");
+            again.setToolTipText(Tooltips.text("Prepare " + laneName.apply(lane) + "'s request again from the current variables and session (discards hand edits)"));
             again.addActionListener(e -> render());
             status.setFont(status.getFont().deriveFont(status.getFont().getSize2D() - 1f));
             head.add(name, BorderLayout.WEST); head.add(status, BorderLayout.CENTER); head.add(again, BorderLayout.EAST);
@@ -449,7 +450,7 @@ public final class ManualSwapDialog extends JPanel {
                     : edited ? "● Edited, sent as shown · rendered " + time
                             + (System.currentTimeMillis() - renderedAt > STALE_MILLIS ? " · TOTP codes / nonces may be stale" : "")
                     : "Rendered " + time + " · prepared again when sent");
-            status.setToolTipText(status.getText());
+            status.setToolTipText(Tooltips.text(status.getText()));
         }
     }
 
@@ -550,7 +551,7 @@ public final class ManualSwapDialog extends JPanel {
         private void update() {
             String first = firstSentence(full);
             toggle.setVisible(!first.equals(full));
-            toggle.setToolTipText(open ? "Show less" : "Show more help");
+            toggle.setToolTipText(Tooltips.text(open ? "Show less" : "Show more help"));
             text.setText(open ? full : first);
             revalidate(); repaint();
         }
@@ -575,7 +576,7 @@ public final class ManualSwapDialog extends JPanel {
         area.setCaretColor(UIManager.getColor("TextArea.caretForeground"));
         area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, area.getFont().getSize()));
         area.setBorder(BorderFactory.createCompoundBorder(UIManager.getBorder("TextField.border"), BorderFactory.createEmptyBorder(1, 2, 1, 2)));
-        area.setToolTipText(value == null ? laneName.apply(lane) + " has no " + key + "; typing creates it" : null);
+        area.setToolTipText(Tooltips.text(value == null ? laneName.apply(lane) + " has no " + key + "; typing creates it" : null));
         Color normal = area.getBackground();
         Runnable paint = () -> { area.setBackground(model.changed(lane, key) ? CHANGED : normal); undo.setEnabled(model.dirty()); };
         paint.run();

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.TotpReuse;
@@ -420,8 +421,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             role.setText(initial.role());
             enabled.setSelected(initial.enabled());
             totpReuse.setSelectedItem(totpReuseLabel(initial.totpReuse()));
-            totpReuse.setToolTipText("Wait when a server blocks an already-used code; allow reuse when it accepts "
-                    + "the same code within the current time window.");
+            totpReuse.setToolTipText(Tooltips.text("Wait when a server blocks an already-used code; allow reuse when it accepts "
+                    + "the same code within the current time window."));
             configureProviderOptions(providerOptions, initial.providerId());
             java.util.Map<Boolean, java.util.Map<String, String>> split = splitTotp(initial.credentials());
             credentials = new KeyValueTablePanel(split.get(false), "credentials.");

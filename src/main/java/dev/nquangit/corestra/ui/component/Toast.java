@@ -103,7 +103,7 @@ public final class Toast {
         }
         JLabel label = new JLabel(ChooserPopup.clip(text, 120)); // a toast never grows past the screen
         label.setForeground(UiPalette.text());
-        if (text.length() > 120) label.setToolTipText(text);
+        if (text.length() > 120) label.setToolTipText(Tooltips.text(text));
         body.add(label, BorderLayout.CENTER);
         if (actionLabel != null) {
             StyledButton button = StyledButton.ghost(actionLabel);

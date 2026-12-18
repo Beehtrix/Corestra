@@ -17,7 +17,7 @@ Bản sao có ID riêng, không sửa flow gốc và không được dùng làm 
 
 Danh sách request dùng item hai dòng: tên request và method/số rule/trạng thái. Không hiển thị thêm dòng host/path; hover item hoặc method để xem endpoint đầy đủ. Tên bạn đã đặt được giữ nguyên; tên dài hiển thị dấu `…`. Kéo trực tiếp trên item hoặc tên để đổi thứ tự, không cần biểu tượng kéo riêng. Checkbox bật/tắt và menu chuột phải vẫn dùng như trước.
 
-Bố cục: cột trái (~450 px) có danh sách request ở trên và các tab **Variables · Compare · Rules · If/Then · Watch** ở dưới; request | response bên phải chiếm hết chiều cao. **⤢** phóng to vùng tab, **▾** thu gọn (Ctrl+Alt+D), **«** thu cả cột; **⧉** đưa các tab sang cửa sổ riêng (`Corestra · Manual · flow › Step n: tên`), **Bring back** hoặc đóng cửa sổ để gắn lại. Tab đang mở được nhớ theo flow. Xem [Workspace](WORKSPACE.md).
+Bố cục: cột trái (~450 px) có danh sách request ở trên và các tab **Variables · Rules · If/Then** ở dưới (**Compare** nằm trên thanh icon bên phải); request | response bên phải chiếm hết chiều cao. **⤢** phóng to vùng tab, **▾** thu gọn (Ctrl+Alt+D), **«** thu cả cột; **⧉** đưa các tab sang cửa sổ riêng (`Corestra · Manual · flow › Step n: tên`), **Bring back** hoặc đóng cửa sổ để gắn lại. Tab đang mở được nhớ theo flow. Xem [Workspace](WORKSPACE.md).
 
 Flowise dùng cùng cột trái nhưng mỗi step chỉ một dòng (số thứ tự · method · tên · status/ms · badge `E`, `I`, `⑂ If`, `⚡`) và tab **Rules · Target · If/Then · Trigger**. Trên hai editor read-only, **Template/Saved** là nội dung đã lưu; chọn **Last sent/Last run** để xem request/response mới nhất của step trong Flow Log mà không render, gửi hay lưu lại gì. Lựa chọn này được giữ khi đổi step/flow và tự cập nhật khi Flow Log có entry mới.
 
@@ -302,7 +302,7 @@ Một actor: breakpoint chỉ để sửa biến trước khi gửi. Hạn chế
 
 ### So sánh actor và đưa sang Access Testing
 
-- Tab **Compare** hiện mọi actor cùng lúc: mỗi hàng là một request, mỗi cột là một actor (kèm giờ chạy gần nhất). Ô hiện `status · kích thước · nhóm`: các actor cùng chữ cái nhận cùng status và body (sau ignore rules); actor **Reference** luôn là A. Ô 3xx hiện đích redirect.
+- View **Compare** (thanh icon bên phải, khi đang ở Manual Testing) hiện mọi actor cùng lúc: mỗi hàng là một request, mỗi cột là một actor (kèm giờ chạy gần nhất). Ô hiện `status · kích thước · nhóm`: các actor cùng chữ cái nhận cùng status và body (sau ignore rules); actor **Reference** luôn là A. Ô 3xx hiện đích redirect.
 - **⚑n**: có n giá trị của actor Reference (biến của nó và các định danh trong response của chính nó) xuất hiện trong response của actor kia. Giá trị cũng có trong request của actor kia (chỉ là echo) hiện màu xám.
 - Bấm một ô để xem chi tiết cặp Reference ↔ actor đó: tóm tắt (status, kích thước, thời gian, số field), diff JSON theo field (Changed / Same / Ignored; mảng ghép theo `id`/`uuid` nếu có), header, các giá trị bị lộ và vị trí, và Authorization / cookie session / token param của hai request **khác nhau hay giống nhau** — để bắt trường hợp actor vẫn mang session của actor khác (dương tính giả).
 - **Ignore rules…** (theo project): các field hay thay đổi có sẵn (`*At`, timestamp, requestId/traceId/nonce, csrf, iat/exp/jti; Date, ETag, Set-Cookie, X-Request-Id, Content-Length) và rule của bạn (JSON key, JSON path, header, regex body), kèm số lần khớp. Field bị bỏ qua vẫn hiện (gạch ngang), chỉ không tính khi xếp nhóm.
@@ -316,11 +316,11 @@ Một actor: breakpoint chỉ để sửa biến trước khi gửi. Hạn chế
 
 ### Watch khi gửi request Manual
 
-Tab **Watch** cạnh response chạy các Watch đã định nghĩa quanh request Manual:
+View **Watch** (thanh icon bên phải, Ctrl+Alt+W) → **Console** chạy các Watch đã định nghĩa quanh request Manual:
 
-- Tick **Run Watch on manual sends** (mặc định tắt, không lưu). Watch bật đầu tiên có scope khớp sẽ probe BEFORE, gửi request, rồi probe AFTER.
+- Tick **Run on manual sends** (mặc định tắt, không lưu). Watch bật đầu tiên có scope khớp sẽ probe BEFORE, gửi request, rồi probe AFTER.
 - **Probe as**: dùng header của chính actor đang gửi, hoặc header của request gần nhất mà actor chủ (owner) đã gửi tới cùng origin. Nhờ vậy khi Bob thao tác trên dữ liệu của Alice, probe đọc trạng thái bằng quyền của Alice.
-- Bảng Actor / Key / Before / After / Δ / Expectation / Result; PASS/FAIL chỉ đến từ expectation bạn viết trong Watch. Lỗi probe thành ghi chú, không chặn request.
+- Kết quả hiện trong Console với nguồn `Manual · <actor>`; PASS/FAIL chỉ đến từ expectation bạn viết trong Watch. Lỗi probe thành ghi chú, không chặn request.
 - AFTER chờ thời gian settle của Watch, nên Stop có hiệu lực sau khi probe xong.
 
 ## 6. Ảnh binary và lưu project

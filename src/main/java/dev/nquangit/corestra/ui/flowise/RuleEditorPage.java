@@ -63,7 +63,7 @@ final class RuleEditorPage extends JPanel {
         header.add(right, BorderLayout.EAST);
 
         problem.setName("ruleEditorProblem");
-        problem.setForeground(UiPalette.Tone.BAD.foreground());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(problem, () -> UiPalette.Tone.BAD.foreground());
         problem.setOpaque(false);
         saveAsNew.setName("ruleEditorSaveAsNew");
         saveAsNew.addActionListener(event -> onSaveAsNew.run());

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.project;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
@@ -202,9 +203,9 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         styleSecondary(statsLabel);
         styleSecondary(storageUsageLabel);
         accessExportModeCombo.setSelectedItem(DEFAULT_ACCESS_EXPORT_MODE);
-        accessExportModeCombo.setToolTipText(exportModeDescription(currentAccessExportMode()));
+        accessExportModeCombo.setToolTipText(Tooltips.text(exportModeDescription(currentAccessExportMode())));
         accessExportModeCombo.addActionListener(event ->
-                accessExportModeCombo.setToolTipText(exportModeDescription(currentAccessExportMode())));
+                accessExportModeCombo.setToolTipText(Tooltips.text(exportModeDescription(currentAccessExportMode()))));
 
         add(buildContent(), BorderLayout.CENTER);
 
@@ -331,9 +332,9 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private JPanel buildOrganizerSection() {
-        organizerLogBox.setToolTipText("Evidence that survives a Burp restart and is found by Burp Search: items land in "
+        organizerLogBox.setToolTipText(Tooltips.text("Evidence that survives a Burp restart and is found by Burp Search: items land in "
                 + "Organizer's Inbox, Notes tagged [Corestra Flowise|Manual #flow-key]. Per flow and per step: Flow settings "
-                + "and the step's right-click menu. Auth, setup, session-rule and Auto Trigger runs are never copied.");
+                + "and the step's right-click menu. Auth, setup, session-rule and Auto Trigger runs are never copied."));
         organizerLogBox.addActionListener(e -> {
             if (refreshingSettingsControls) return;
             currentSettings = settingsRepo.load().withOrganizerLog(organizerLogBox.isSelected());
@@ -429,8 +430,8 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     private JPanel buildDangerZone() {
         StyledButton cleanButton = StyledButton.danger("Clean Burp Project Data");
-        cleanButton.setToolTipText("Permanently deletes Corestra flows, Authentication and Access Testing data/evidence,"
-                + " Session Handler profiles/state, watches, metadata and settings from this Burp project.");
+        cleanButton.setToolTipText(Tooltips.text("Permanently deletes Corestra flows, Authentication and Access Testing data/evidence,"
+                + " Session Handler profiles/state, watches, metadata and settings from this Burp project."));
         cleanButton.addActionListener(event -> cleanBurpProjectData());
         StyledButton refreshUsage = StyledButton.neutral("Refresh size");
         refreshUsage.addActionListener(event -> refreshProjectDataUsage());
@@ -590,10 +591,10 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                             + ProjectDataMaintenanceService.formatBytes(usage.serializedStringBytes())
                             + (usage.complete() ? "" : " (partial)")
                             + " in " + usage.entryCount() + " project entries");
-                    storageUsageLabel.setToolTipText("UTF-8 bytes of current persisted strings, including recovery data. "
+                    storageUsageLabel.setToolTipText(Tooltips.text("UTF-8 bytes of current persisted strings, including recovery data. "
                             + "Unmeasured non-string entries: " + usage.unmeasuredEntryCount()
                             + "; read failures: " + usage.readFailureCount()
-                            + ". Excludes Burp history/Logger traffic, container overhead, previous writes and physical disk usage.");
+                            + ". Excludes Burp history/Logger traffic, container overhead, previous writes and physical disk usage."));
                 } catch (Exception exception) {
                     storageUsageLabel.setText("Corestra data size unavailable");
                 } finally {

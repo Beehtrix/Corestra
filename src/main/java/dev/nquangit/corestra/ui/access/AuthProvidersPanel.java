@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
 import dev.nquangit.corestra.access.auth.AuthInjectionMode;
@@ -561,8 +562,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             testProfile.setEnabled(any);
             String tip = any ? "Save, then run only the login flow for this Auth Profile; the result goes to a toast and the Log"
                     : "No Auth Profile uses this provider yet (Auth Profiles tab → Provider)";
-            testLogin.setToolTipText(tip);
-            testProfile.setToolTipText(tip);
+            testLogin.setToolTipText(Tooltips.text(tip));
+            testProfile.setToolTipText(Tooltips.text(tip));
         }
 
         private void buildHeader() {
@@ -591,12 +592,12 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
 
         private void buildSections() {
             keepAliveFlow.setToolTipText("Scheduler maintains existing sessions with this flow; None keeps the previous auth behavior.");
-            keepAliveFlowAgain.setToolTipText(keepAliveFlow.getToolTipText());
-            targetRetryPolicy.setToolTipText("When a target response matches a Failure rule: refresh/login, then send it once more. "
+            keepAliveFlowAgain.setToolTipText(Tooltips.text(keepAliveFlow.getToolTipText()));
+            targetRetryPolicy.setToolTipText(Tooltips.text("When a target response matches a Failure rule: refresh/login, then send it once more. "
                     + "Applies to Access Testing, Race runs and live traffic of Session Handler profiles linked to this provider. "
-                    + "No retry leaves the response untouched.");
-            stateTtlSeconds.setToolTipText("Reuse period when login/refresh does not extract expiresAt, expiresIn or expires_in "
-                    + "(an extracted expiry wins). 0 authenticates every target.");
+                    + "No retry leaves the response untouched."));
+            stateTtlSeconds.setToolTipText(Tooltips.text("Reuse period when login/refresh does not extract expiresAt, expiresIn or expires_in "
+                    + "(an extracted expiry wins). 0 authenticates every target."));
             loginFlow.setToolTipText("Flows come from Flowise.");
             fallbackPolicy.setToolTipText("Which flows run, in order, when the state is missing or stale.");
             stateTtlSeconds.setPreferredSize(new java.awt.Dimension(110, stateTtlSeconds.getPreferredSize().height));
@@ -685,9 +686,9 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             JButton analyze = StyledButton.neutral("Refresh analysis");
             analyze.addActionListener(event -> refreshAnalysis());
             normalize.setEnabled(flowUpdater != null);
-            normalize.setToolTipText(flowUpdater == null
+            normalize.setToolTipText(Tooltips.text(flowUpdater == null
                     ? "Flow editing is unavailable in this UI context."
-                    : "Rename safe auth.key extractors to key and update later Flowise injection references.");
+                    : "Rename safe auth.key extractors to key and update later Flowise injection references."));
             normalize.addActionListener(event -> normalizeSelectedFlows());
             JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             controls.add(analyze);
@@ -797,7 +798,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 contractSummary.setText("ERROR: " + exception.getMessage());
                 contractPill.setText("invalid");
                 contractPill.setTone(UiPalette.Tone.BAD);
-                contractPill.setToolTipText(exception.getMessage());
+                contractPill.setToolTipText(Tooltips.text(exception.getMessage()));
                 refreshBadges();
                 return;
             }
@@ -810,9 +811,9 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             Health health = health(analysis);
             contractPill.setText(health.text());
             contractPill.setTone(health.tone());
-            contractPill.setToolTipText(analysis.issues().isEmpty() ? "The selected flows produce what the rules use"
+            contractPill.setToolTipText(Tooltips.text(analysis.issues().isEmpty() ? "The selected flows produce what the rules use"
                     : analysis.issues().stream().map(AuthProviderFlowIssue::title).distinct()
-                    .collect(java.util.stream.Collectors.joining("; ")));
+                    .collect(java.util.stream.Collectors.joining("; "))));
             refreshBadges();
         }
 

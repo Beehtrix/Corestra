@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.watch;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.manual.ManualWatchHook;
 import dev.nquangit.corestra.ui.component.ChipField;
 import dev.nquangit.corestra.ui.component.ChipValues;
@@ -299,8 +300,8 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
 
     private JComponent listPanel() {
         watchTable.setName("watchList");
-        watchTable.getTableHeader().setToolTipText("A read-only probe captures state before and after each watched Repeater (or manual) request;"
-                + " the Console captures on demand.");
+        watchTable.getTableHeader().setToolTipText(Tooltips.text("A read-only probe captures state before and after each watched Repeater (or manual) request;"
+                + " the Console captures on demand."));
         watchTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         watchTable.getColumnModel().getColumn(0).setMaxWidth(40);
         watchTable.getSelectionModel().addListSelectionListener(event -> {
@@ -400,8 +401,8 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         JPanel testButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 2));
         testButtons.add(button(testProbeButton, this::testProbe));
         testProbeButton.setEnabled(probeTester != null);
-        testProbeButton.setToolTipText(probeTester == null ? "Probe testing is not available"
-                : "Sends the probe as currently edited (unsaved edits included) and shows the observed values.");
+        testProbeButton.setToolTipText(Tooltips.text(probeTester == null ? "Probe testing is not available"
+                : "Sends the probe as currently edited (unsaved edits included) and shows the observed values."));
         testPanel.add(Section.of("Probe test", "Sends the probe once with the last matching live request's variables and headers.",
                 testButtons), BorderLayout.NORTH);
         JTable snapshotTable = new JTable(snapshotModel);

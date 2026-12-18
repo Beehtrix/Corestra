@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.project;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.session.SessionScheduledJob;
 import dev.nquangit.corestra.session.SessionSchedulerSnapshot;
@@ -38,7 +39,7 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
         @Override public String getToolTipText(MouseEvent event) {
             int row = rowAtPoint(event.getPoint());
             int column = columnAtPoint(event.getPoint());
-            return row < 0 || column < 0 ? null : getValueAt(row, column).toString();
+            return row < 0 || column < 0 ? null : Tooltips.text(getValueAt(row, column).toString());
         }
     };
     private final JLabel summary = new JLabel(" ");
@@ -63,8 +64,8 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
         state.setAlignment(0f);
         table.getColumnModel().getColumn(3).setCellRenderer(state);
         table.setPreferredScrollableViewportSize(new Dimension(360, 120));
-        summary.setToolTipText("Runtime only; timings include waiting for authentication. Next run is an estimate:"
-                + " busy workers, manual and traffic-triggered auth can move it.");
+        summary.setToolTipText(Tooltips.text("Runtime only; timings include waiting for authentication. Next run is an estimate:"
+                + " busy workers, manual and traffic-triggered auth can move it."));
         add(summary, BorderLayout.NORTH);
         add(new JScrollPane(table), BorderLayout.CENTER);
         refreshTimer = new Timer(1000, event -> refreshJobs());

@@ -69,7 +69,7 @@ final class AddStepActions {
         target.setName("pasteRawTarget");
         target.setToolTipText("https://host[:port] — empty = https and the Host header");
         JLabel error = new JLabel(" ");
-        error.setForeground(UiPalette.Tone.BAD.foreground());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(error, () -> UiPalette.Tone.BAD.foreground());
         JPanel targetRow = new JPanel(new BorderLayout(6, 0));
         targetRow.add(new JLabel("Target"), BorderLayout.WEST);
         targetRow.add(target, BorderLayout.CENTER);

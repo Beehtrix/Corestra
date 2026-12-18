@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.actions.RunFlowAction;
@@ -271,7 +272,7 @@ final class FlowToolbar extends JPanel {
 
     private void showStatus(String text, String tooltip, boolean bad, String stepId) {
         status.setText(text);
-        status.setToolTipText(tooltip);
+        status.setToolTipText(Tooltips.text(tooltip));
         status.setDanger(bad);
         failedStepId = stepId;
         status.setEnabled(true);
@@ -353,7 +354,7 @@ final class FlowToolbar extends JPanel {
         JPopupMenu menu = new JPopupMenu();
         if (accessController == null) return menu;
         JLabel authTitle = new JLabel("  Auth Profile");
-        authTitle.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(authTitle, () -> UiPalette.muted());
         menu.add(authTitle);
         ButtonGroup auths = new ButtonGroup();
         menu.add(radio(auths, "No Auth Profile", authProfileId.isBlank(), () -> pickAuth("")));
@@ -446,7 +447,7 @@ final class FlowToolbar extends JPanel {
         if (custom > 0) parts.add(custom + " custom");
         String text = parts.isEmpty() ? "none" : String.join(" · ", parts);
         context.setText("Context: " + ChooserLabel.of(text) + " ▾");
-        context.setToolTipText("Run Context: " + text);
+        context.setToolTipText(Tooltips.text("Run Context: " + text));
     }
 
     /** Menu/button text clipped like other name-based labels. */

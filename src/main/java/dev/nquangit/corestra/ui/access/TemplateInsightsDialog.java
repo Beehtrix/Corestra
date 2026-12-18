@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.Drawer;
@@ -79,16 +80,16 @@ final class TemplateInsightsDialog extends JPanel {
 
         applyOperation.setToolTipText("Store the inferred READ_ONLY/STATE_CHANGING/CONSUMABLE type on the template");
         applyOperation.addActionListener(event -> selected().ifPresent(this::applyOperation));
-        parameterize.setToolTipText("Replace literal object ids with {{data.*}} placeholders and save the originals"
-                + " in a Data Profile owned by the actor you choose");
+        parameterize.setToolTipText(Tooltips.text("Replace literal object ids with {{data.*}} placeholders and save the originals"
+                + " in a Data Profile owned by the actor you choose"));
         parameterize.addActionListener(event -> {
             if (confirmParameterize != null) confirmParameterize.run();
             else selected().ifPresent(this::parameterize);
         });
         back.setVisible(false);
         back.addActionListener(event -> showDetailsCard());
-        table.getTableHeader().setToolTipText("Scores are explainable heuristics from the request, its captured response and"
-                + " the workspace. Review before applying; nothing is sent.");
+        table.getTableHeader().setToolTipText(Tooltips.text("Scores are explainable heuristics from the request, its captured response and"
+                + " the workspace. Review before applying; nothing is sent."));
         RowActions.on(table)
                 .item("Apply inferred operation", () -> selected().ifPresent(this::applyOperation)).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
                 .edit("Parameterize identifiers…", () -> selected().ifPresent(this::parameterize))
@@ -266,7 +267,7 @@ final class TemplateInsightsDialog extends JPanel {
 
     private void error(RuntimeException exception) {
         message.setText(exception.getMessage());
-        message.setToolTipText(exception.getMessage());
+        message.setToolTipText(Tooltips.text(exception.getMessage()));
     }
 
 }

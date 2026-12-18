@@ -47,8 +47,10 @@ final class TriggerTab extends JPanel {
         setName("flowTriggerTab");
 
         JPanel header = new JPanel(new BorderLayout(6, 0));
-        header.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
-                BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        Runnable headerBorder = () -> header.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()), BorderFactory.createEmptyBorder(4, 8, 4, 8)));
+        headerBorder.run();
+        dev.nquangit.corestra.ui.component.ThemeChanges.onChange(header, headerBorder);
         JPanel title = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         title.add(new JLabel("Auto trigger") {
             @Override public java.awt.Font getFont() { // bold even after Burp resets fonts on a theme change
@@ -121,7 +123,7 @@ final class TriggerTab extends JPanel {
         at.anchor = GridBagConstraints.NORTHWEST;
         at.insets = new Insets(2, 0, 2, 10);
         JLabel name = new JLabel(label);
-        name.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(name, () -> UiPalette.muted());
         card.add(name, at);
         at.gridx = 1;
         at.weightx = 1;

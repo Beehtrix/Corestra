@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.manual.ManualLane;
 import dev.nquangit.corestra.manual.ManualRunProgress;
 import dev.nquangit.corestra.ui.component.StyledButton;
@@ -101,7 +102,7 @@ final class LaneBar extends JPanel {
             if (chip.isVisible()) continue;
             JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(chip.lane.name() + " · " + chip.session, 60),
                     new Dot(chip.accent));
-            item.setToolTipText(chip.getToolTipText());
+            item.setToolTipText(Tooltips.text(chip.getToolTipText()));
             item.setEnabled(editable);
             item.addActionListener(e -> actions.select(chip.lane.id()));
             popup.add(item);
@@ -184,7 +185,7 @@ final class LaneBar extends JPanel {
             if (hidden > 0) {
                 String label = "+" + hidden + " ▾";
                 if (!label.equals(overflow.getText())) overflow.setText(label); // only on change: setText revalidates
-                overflow.setToolTipText(hidden + " more actor" + (hidden == 1 ? "" : "s"));
+                overflow.setToolTipText(Tooltips.text(hidden + " more actor" + (hidden == 1 ? "" : "s")));
                 x = place(overflow, x, in.top, height, overflowWidth(label));
             }
             place(add, x, in.top, height, add.getPreferredSize().width);
@@ -276,21 +277,21 @@ final class LaneBar extends JPanel {
             name = capped(lane.name(), new Dot(accent), NAME_WIDTH);
             name.setIconTextGap(5);
             sessionLabel = capped(" · " + session, null, SESSION_WIDTH);
-            sessionLabel.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
+            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(sessionLabel, dev.nquangit.corestra.ui.component.UiPalette::muted);
             sessionLabel.setFont(sessionLabel.getFont().deriveFont(sessionLabel.getFont().getSize2D() - 1f));
             summary.setName("laneSummary"); summary.setOpaque(false); summary.setVisible(false);
             summary.setFont(summary.getFont().deriveFont(Font.BOLD, summary.getFont().getSize2D() - 1f));
             summary.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
             add(name); add(sessionLabel); add(Box.createHorizontalStrut(4)); add(summary);
             String tip = lane.name() + " — " + description + ". Click to select; double-click or Enter to edit; right-click for more.";
-            setToolTipText(tip); name.setToolTipText(tip); sessionLabel.setToolTipText(tip);
+            setToolTipText(Tooltips.text(tip)); name.setToolTipText(Tooltips.text(tip)); sessionLabel.setToolTipText(Tooltips.text(tip));
             getAccessibleContext().setAccessibleName("Actor " + lane.name());
             close.setName("laneRemove");
             close.setOpaque(false); close.setContentAreaFilled(false); close.setBorderPainted(false); close.setFocusPainted(false);
             close.setMargin(new Insets(0, 0, 0, 0)); close.setBorder(BorderFactory.createEmptyBorder()); close.setRolloverEnabled(true);
             close.setHorizontalAlignment(SwingConstants.CENTER); close.setAlignmentY(CENTER_ALIGNMENT);
             close.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            close.setToolTipText("Remove " + lane.name() + " (asks first)");
+            close.setToolTipText(Tooltips.text("Remove " + lane.name() + " (asks first)"));
             close.getAccessibleContext().setAccessibleName("Remove actor " + lane.name());
             close.addActionListener(e -> { if (editable) actions.remove(lane.id()); });
             close.setVisible(laneCount > 1);
@@ -353,7 +354,7 @@ final class LaneBar extends JPanel {
             if (progress == null) return;
             var state = progress.overall();
             summary.setText(progress.shortSummary());
-            summary.setToolTipText(lane.name() + " · last run: " + progress.summary());
+            summary.setToolTipText(Tooltips.text(lane.name() + " · last run: " + progress.summary()));
             summary.setForeground(switch (state) {
                 case FAILED -> dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground();
                 case COMPLETED -> dev.nquangit.corestra.ui.component.UiPalette.Tone.OK.foreground();

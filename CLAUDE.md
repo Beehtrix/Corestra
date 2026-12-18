@@ -46,18 +46,23 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
    runs, evaluation, evidence, findings.
 4. **Manual Testing** — editable request templates (`{{var}}`) run with session selection.
 
-Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Authentication, Session Handler,
-Access Testing, Watch, Global Retry, Log, Project (+ Manual Testing). The root is wrapped in `ui.component.OverlayHost`
+Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Manual Testing, Authentication, Session Handler,
+Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (32 px icon rail; top = views of the selected
+tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, toggled by
+`HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG` Ctrl+Alt+W/G/N; `showTab(name)` falls back to `rail.show`). Rail views
+open as `Drawer`s (`Spec.global` = belongs to no tab, survives tab switches, docks into the selected tab when pinned;
+`Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`). A stashed drawer not opened from the rail gets a
+temporary rail item (`OverlayHost.addDrawerListener`/`stashedTitle`/`restoreStashed`). The root is wrapped in `ui.component.OverlayHost`
 (drawers) and installs the command palette (`ui.palette`, `HotkeyAction.COMMAND_PALETTE` Ctrl+Alt+K, window-wide while
 Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
-- **Log** tab (`ui.log.LogPanel`) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
+- **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
   `debug(area, source, message, Supplier<String>)` (supplier runs only when DEBUG is recorded — use it on hot paths),
   `details(label, value, …)`, `describe(Throwable)` (stack only in DEBUG), `report`/`reportQuarantine`, `sink(area[, level])`.
   Entries carry the per-thread `diagnostics.LogTrace` id (`L-<messageId>` live message, `M`/`F`/`A`/`S`/`T`/`W-n` runs;
   `open`/`openIfAbsent` scopes; capture `current()` before handing work to another thread). Ring buffer 5000 entries
-  (16 KB message, 32 KB details), repeats collapse ×N, badge = unseen ERROR+WARN, never persisted. Log what Corestra *did*
+  (16 KB message, 32 KB details), repeats collapse ×N, rail dot + tooltip count = unseen ERROR+WARN, never persisted. Log what Corestra *did*
   (INFO) and why it skipped (DEBUG), not only failures; no input-validation dialogs. Text shows names, never ids.
   `SessionManager.lastAuthChange(profileId)` (`AuthChangeCause`) is recorded at every generation advance; binding errors name it.
   `RowActions.shownAs(Supplier)` = menu label computed when the menu opens.
@@ -86,7 +91,8 @@ everything and registers tabs, context menus, the session-handling action and HT
   sent with `SEND_EXACT`, which `ManualSessionHttpClient` does not validate or live-extract). Body tab = same `Side`, CardLayout
   request/body editor (`bodyOf`/`withBody` split at the first blank line; leaving Body writes back; `Side.raw()` is what is sent).
   Opening tab: `ManualSwapDialog.View`/`OpenTab`, prefs `corestra.manual.breakpoint.tab` / `.lastTab` (⚙ Options). Watch on manual sends:
-  `manual.ManualWatchHook` late-bound via `ManualSessionHttpClient.setWatchHook` (lane key from `setLaneResolver`).
+  `manual.ManualWatchHook` late-bound via `ManualSessionHttpClient.setWatchHook` (lane key from `setLaneResolver`); no Manual Watch
+  tab: results go to the global Watch view (source "Manual · <lane>"), whose `WatchConsole` holds Run on manual sends / Probe as.
   Compare (off-EDT, cached): `ManualLaneMatrix` (steps × actors, equality groups after `ManualIgnoreRules`,
   key `corestra.manual.compare.ignore`), `ManualPairDiff`, `ManualSeenValues`, `ManualRequestIdentity`,
   `ManualCompareSummary`; marks persisted by `ManualMarkStore` (`corestra.manual.marks`). Toolbar: one Run ⇄ Stop button derived only from
@@ -94,7 +100,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   Render, Reset runtime…); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`
   combo is state only). Variables: `ManualVariablesView` (source badges, key fit that survives Burp's stale header resizing
   column, filter, changed marks, JWT/JSON detail; detail stacks under the table below 600 px). Layout: left column (~450 px) =
-  `StepDetailColumn` (as Flowise): step pane over Variables · Compare · Rules · If/Then · Watch (view kept per flow id), ⧉ pop-out
+  `StepDetailColumn` (as Flowise): step pane over Variables · Rules · If/Then (view kept per flow id; Compare = rail view `addView("Compare", …, this, region)`), ⧉ pop-out
   "Corestra · Manual · flow › Step n: name" (pref `corestra.manual.detailWindow.bounds`); request | response at full height; no Save button
   (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu). Flows: a
   selector-only `FlowTabsPanel` (`TabsHost`, groups in `ProjectSettings.manualFlowGroups`, status dot `FlowStatusDot`) above the
@@ -117,7 +123,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   (scoped session injection), `AutoTriggerHttpHandler` (per-step trigger rules; prerequisites →
   inject → send → **extract from live response before running downstream steps**).
   `CorestraTrafficOrigin` (per-send nonce + message IDs) stops Corestra reprocessing its own traffic.
-- `GlobalRetryHttpHandler` (**Global Retry** tab, `ui.retry.GlobalRetryPanel`; ordered profiles → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
+- `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
   handlers: host cooldown before session injection; retryable responses are resent
   (Corestra-origin) and replaced before Session Handler / Auto Trigger see them.
 
@@ -298,7 +304,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 
 ## UI conventions (`ui.*`)
 
-- `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners.
+- `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners. `addSelectionVeto` checks run
+  before `setActiveFlow`/`setSelectedStep`/`selectFlowSettings` (both return false when refused; the inline rule editor asks there).
 - Flowise layout (`FlowWorkspacePanel`): toolbar (`FlowToolbar`: runs report live step state to the step rows through
   `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (~450 px,
   `StableSidebarSplitPane`, « hides it) = one-line step rows (position · method · name · status code/ms · E/I/⑂ If/⚡
@@ -383,12 +390,15 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `EmptyHint.wrap(table, hint, actions…)` = hint + up to 3 buttons below the header; it replaces the table's own painted hint.
 - Detail panes: `CollapsibleTabs` (⤢ maximize / ▾ collapse, double-click a tab, `HotkeyAction.TOGGLE_DETAILS` Ctrl+Alt+D);
   sidebars collapse to a 28 px strip (`StableSidebarSplitPane`).
+- New per-tab side views go on the rail (`ViewRail.addView(name, icon, title, view, tab, region)`; `setNews` = dot), not as
+  extra detail tabs or root tabs. Workspace first-use screens: `ui.component.EmptyStateCard.create(title, guidance, actions…)`
+  (centred block, guidance ≤ 620 px).
 - Overlays: `Drawer.open(anchor, Spec)` → `Handle` inside the root `OverlayHost` (one drawer at a time, hidden while another
-  root tab is shown, Esc/Close run the close veto). Nav: category titles are muted with a rule, items indented with hover; badges are coloured by text (`Drawer.badgeTone`: error red, warning amber, on/OK green). Record editors use `ui.access.RecordDrawer` (Auth Provider/Profile:
+  root tab is shown unless `Spec.global`, Esc/Close run the close veto). Nav: category titles are muted with a rule, items indented with hover; badges are coloured by text (`Drawer.badgeTone`: error red, warning amber, on/OK green). Record editors use `ui.access.RecordDrawer` (Auth Provider/Profile:
   save on close, Ctrl+S `DRAWER_SAVE`, invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
-- Watch tab: Definition / Console / History; `ui.watch.WatchConsole` (Snapshot baseline, Check now `WATCH_CHECK_NOW` F5,
+- Watch view (rail): Definition / Console / History; `ui.watch.WatchConsole` (Snapshot baseline, Check now `WATCH_CHECK_NOW` F5,
   `WatchPoller` 5 s/30 s/1 min, compare vs baseline/previous/pick 2 via `WatchCompare`/`WatchBodyDiff`). Probes reuse the
   last live request context per watch (`watch.WatchProbeContexts`); `WatchSnapshot.probeBody` is capped at 256 KB.
 - Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits, never shrinks a size the
@@ -402,7 +412,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Burp's `applyThemeToComponent` (now and on every theme change) replaces JList/JComboBox renderers, makes JLists
   unfocusable, resets JTextArea fonts and JTable row heights. `ThemeCoordinator.keepCorestraUi` (run by `applyTheme`, also
   for components added later) undoes those changes when Burp's code made them over a Corestra value; nothing extra to do.
-- Tooltips only where they add something: icon-only buttons, disabled reasons, hotkeys, clipped text, pills. Never echo
+- Tooltips holding user/runtime data (values, bodies, URLs, names, errors) go through `ui.component.Tooltips.text` (≤400 chars,
+  ≤12 lines of ≤120). Tooltips only where they add something: icon-only buttons, disabled reasons, hotkeys, clipped text, pills. Never echo
   visible text; help for a whole table goes on its header (`getTableHeader().setToolTipText`), not the table or a list.
 - Flowise step rule tables are one-column lists of `RuleRowRenderer.Row`: one line = check box (toggles via `copyAs`) ·
   `RuleRowText.line` sentence · pill (last-run value / `no match` / `missing x`, `RuleSummaryPanel.showRunHints`, Flowise

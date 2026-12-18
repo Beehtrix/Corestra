@@ -70,7 +70,7 @@ SNI **Same as Host header**.
 ## Xem đã gửi đi đâu
 
 - Flow Log: dòng tóm tắt có `Target Target rule "X": https://host:443 · Host … · SNI …`.
-- Tab Log: INFO `Step '…' retargeted by …` cho mỗi step đã gửi qua target rule; lỗi render là lỗi của step.
+- Log: INFO `Step '…' retargeted by …` cho mỗi step đã gửi qua target rule; lỗi render là lỗi của step.
 
 ## Lưu trữ
 

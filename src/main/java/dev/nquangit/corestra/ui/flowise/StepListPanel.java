@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.auth.AuthProfile;
@@ -137,7 +138,7 @@ public final class StepListPanel extends JPanel {
         setMinimumSize(new java.awt.Dimension(160, 0));
         setPreferredSize(new java.awt.Dimension(presentation == Presentation.FLOWISE ? FlowWorkspacePanel.LEFT_COLUMN_WIDTH : 260, 300));
 
-        listContainer = new JPanel() {
+        listContainer = new RowsPanel() {
             @Override
             protected void paintChildren(Graphics g) {
                 super.paintChildren(g);
@@ -177,8 +178,11 @@ public final class StepListPanel extends JPanel {
         addFooter.addActionListener(e -> addFooterPressed());
         addFooter.setVisible(false);
         JPanel footer = new JPanel(new BorderLayout());
-        footer.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UiPalette.hairline()),
-                BorderFactory.createEmptyBorder(2, 4, 2, 4)));
+        Runnable footerBorder = () -> footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, UiPalette.hairline()), BorderFactory.createEmptyBorder(2, 4, 2, 4)));
+        footerBorder.run();
+        // Rows bake theme colours when built: rebuild them after Burp switches light/dark.
+        dev.nquangit.corestra.ui.component.ThemeChanges.onChange(this, () -> { footerBorder.run(); rebuildRows(); });
         footer.add(addFooter, BorderLayout.WEST);
         add(footer, BorderLayout.SOUTH);
         // Rows have their own listeners, so only presses on the empty area reach these components.
@@ -261,6 +265,25 @@ public final class StepListPanel extends JPanel {
                 row.scrollRectToVisible(new Rectangle(0, 0, row.getWidth(), row.getHeight()));
                 break;
             }
+        }
+    }
+
+    /** Rebuilds every row (theme change); call on the EDT. */
+    void rebuildRows() {
+        renderedSteps = null;
+        refresh();
+    }
+
+    /** The rows follow the viewport width, so the × at the end of a row is never under the vertical scroll bar. */
+    private static class RowsPanel extends JPanel implements javax.swing.Scrollable {
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(java.awt.Rectangle visible, int orientation, int direction) { return 16; }
+        @Override public int getScrollableBlockIncrement(java.awt.Rectangle visible, int orientation, int direction) {
+            return orientation == javax.swing.SwingConstants.VERTICAL ? visible.height : visible.width;
+        }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() {
+            return getParent() instanceof javax.swing.JViewport viewport && viewport.getHeight() > getPreferredSize().height;
         }
     }
 
@@ -363,7 +386,7 @@ public final class StepListPanel extends JPanel {
         int count = active.rules().activeCount();
         settingsBadge.setText(Integer.toString(count));
         settingsBadge.setVisible(count > 0);
-        settingsBadge.setToolTipText(count + " enabled shared rule(s) and default variable(s)");
+        settingsBadge.setToolTipText(Tooltips.text(count + " enabled shared rule(s) and default variable(s)"));
         settingsBadge.setBackground(UiPalette.Tone.INFO.background());
         settingsBadge.setForeground(UiPalette.Tone.INFO.foreground());
         settingsRow.revalidate();
@@ -383,7 +406,7 @@ public final class StepListPanel extends JPanel {
         ManualRunProgress.Status progress = progressOf(step);
         if (progress != null) {
             row.setBackground(tint(progress, listBg, true)); row.putClientProperty("executionState", progress.state());
-            row.setToolTipText(progressTooltip(progress));
+            row.setToolTipText(Tooltips.text(progressTooltip(progress)));
         }
         // Progress tints describe unselected rows; selection must always take precedence.
         if (selected) row.setBackground(UiPalette.selectionBackground());
@@ -404,13 +427,13 @@ public final class StepListPanel extends JPanel {
         String method = methodOf(tmpl);
         String endpoint = endpointOf(tmpl);
         String tooltip = rowTooltip(step, method, endpoint, progress, null);
-        row.setToolTipText(tooltip);
+        row.setToolTipText(Tooltips.text(tooltip));
         JLabel badge = buildMethodBadge(method.length() > 10 ? method.substring(0, 9) + "…" : method, dark, base);
-        badge.setToolTipText(method + " " + endpoint);
+        badge.setToolTipText(Tooltips.text(method + " " + endpoint));
 
         // ── Text block ────────────────────────────────────────────────────────
         JLabel nameLabel = nameLabel(step, selected, dark, base, 0);
-        nameLabel.setToolTipText(tooltip);
+        nameLabel.setToolTipText(Tooltips.text(tooltip));
         JPanel textBlock = new JPanel(new BorderLayout(0, 1));
         textBlock.setOpaque(false);
         textBlock.setMinimumSize(new java.awt.Dimension(0, 0));
@@ -436,7 +459,7 @@ public final class StepListPanel extends JPanel {
                 ? (dark ? new Color(0xC2D9F5) : new Color(0x35557A))
                 : (dark ? new Color(0xA6B0BD) : new Color(0x697586)));
         if (base != null) counts.setFont(base.deriveFont(base.getSize2D() - 1f));
-        counts.setToolTipText("Extract: " + step.extractRules().size() + " · Inject: " + step.injectRules().size() + " · Conditions/actions: " + step.conditionActionRules().size());
+        counts.setToolTipText(Tooltips.text("Extract: " + step.extractRules().size() + " · Inject: " + step.injectRules().size() + " · Conditions/actions: " + step.conditionActionRules().size()));
         metadata.add(counts, BorderLayout.CENTER);
         if (progress != null) {
             JLabel state = new JLabel(progress.state().label() + (progress.attempt() > 1 ? " #" + progress.attempt() : ""));
@@ -448,7 +471,7 @@ public final class StepListPanel extends JPanel {
                         : (dark ? new Color(0xA6B0BD) : new Color(0x697586));
             });
             if (base != null) state.setFont(base.deriveFont(base.getSize2D() - 1f));
-            state.setToolTipText(progressTooltip(progress));
+            state.setToolTipText(Tooltips.text(progressTooltip(progress)));
             state.setHorizontalAlignment(JLabel.RIGHT);
             state.setPreferredSize(new java.awt.Dimension(state.getFontMetrics(state.getFont()).stringWidth("Running #10") + 3, state.getPreferredSize().height));
             List<ManualRunProgress.Status> lanes = controller.activeFlow() != null && Objects.equals(executionFlowId, controller.activeFlow().id())
@@ -511,8 +534,8 @@ public final class StepListPanel extends JPanel {
     }
 
     /**
-     * Flowise row, one line: [breakpoint] check box · position · method · name · last status (code · ms) · E/I/⑂ If/⚡
-     * badges · ×. The full endpoint, notes and rule counts are in the tooltip.
+     * Flowise row, two lines like Manual Testing: [breakpoint] check box | position · name · last status (code · ms) | ×
+     * over method pill (fixed width) · host/path · E/I/⑂ If/⚡ badges. Notes and rule counts are in the tooltip.
      */
     private JPanel buildLineRow(FlowStep step, int index, boolean dark, Color listBg) {
         boolean selected = step.id().equals(selectedStepId);
@@ -522,52 +545,63 @@ public final class StepListPanel extends JPanel {
         if (progress != null) row.putClientProperty("executionState", progress.state());
         row.setOpaque(true);
         row.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
-                BorderFactory.createEmptyBorder(3, 8, 3, 7)));
+                BorderFactory.createEmptyBorder(6, 8, 6, 7)));
         Font base = UIManager.getFont("Label.font");
-        int height = Math.max(26, row.getFontMetrics(base == null ? row.getFont() : base).getHeight() + 10);
-        row.setMinimumSize(new java.awt.Dimension(0, height));
-        row.setPreferredSize(new java.awt.Dimension(FlowWorkspacePanel.LEFT_COLUMN_WIDTH, height));
-        row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, height));
 
         StoredRequestTemplate tmpl = step.requestTemplate();
         String method = methodOf(tmpl);
         StepExecutionRecord record = lastRecord(step);
         String tooltip = rowTooltip(step, method, endpointSummary(tmpl), progress, record);
-        row.setToolTipText(tooltip);
+        row.setToolTipText(Tooltips.text(tooltip));
 
         JCheckBox enableBox = enableBox(step);
         JButton breakpoint = breakpointGutterEnabled ? breakpointButton(step) : null;
-        JPanel left = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        JPanel controls = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        controls.setOpaque(false);
+        if (breakpoint != null) controls.add(breakpoint);
+        controls.add(enableBox);
+        JPanel left = new JPanel(new BorderLayout());
         left.setOpaque(false);
-        if (breakpoint != null) left.add(breakpoint);
-        left.add(enableBox);
+        left.add(controls, BorderLayout.NORTH);
+
+        // Line 1: position · name · status.
         JLabel position = new JLabel(Integer.toString(index + 1));
         position.setName("stepPosition");
         position.setForeground(UiPalette.muted());
         if (base != null) position.setFont(base.deriveFont(base.getSize2D() - 1f));
-        position.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 6));
-        left.add(position);
+        position.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 5));
+        JLabel nameLabel = nameLabel(step, selected, dark, base, 0);
+        nameLabel.setToolTipText(Tooltips.text(tooltip));
+        JPanel title = new JPanel(new BorderLayout(6, 0));
+        title.setOpaque(false);
+        title.setMinimumSize(new java.awt.Dimension(0, nameLabel.getPreferredSize().height));
+        title.add(position, BorderLayout.WEST);
+        title.add(nameLabel, BorderLayout.CENTER);
+        JLabel status = lineStatusBadge(step, progress, record, dark, base);
+        if (status != null) title.add(status, BorderLayout.EAST);
+
+        // Line 2: fixed-width method pill · host/path · badges.
         JLabel badge = buildMethodBadge(method.length() > 7 ? method.substring(0, 6) + "…" : method, dark, base);
         badge.setName("flowiseMethodBadge");
-        // Same width for common methods so step names line up.
         Dimension pill = badge.getPreferredSize();
         pill.width = Math.max(pill.width, buildMethodBadge("DELETE", dark, base).getPreferredSize().width);
         badge.setPreferredSize(pill);
+        badge.setMinimumSize(pill);
         badge.setMaximumSize(pill);
         badge.setHorizontalAlignment(SwingConstants.CENTER);
-        left.add(badge);
-
-        JLabel nameLabel = nameLabel(step, selected, dark, base, 0);
-        nameLabel.setToolTipText(tooltip);
-        nameLabel.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
-
-        JPanel right = new JPanel();
-        right.setLayout(new BoxLayout(right, BoxLayout.X_AXIS));
-        right.setOpaque(false);
-        JLabel status = lineStatusBadge(step, progress, record, dark, base);
-        if (status != null) { right.add(status); right.add(Box.createHorizontalStrut(4)); }
-        if (!step.extractRules().isEmpty()) addBadge(right, smallBadge("E" + step.extractRules().size(), "Extract rules: " + step.extractRules().size(), UiPalette.Tone.OK, base));
-        if (!step.injectRules().isEmpty()) addBadge(right, smallBadge("I" + step.injectRules().size(), "Inject rules: " + step.injectRules().size(), UiPalette.Tone.INFO, base));
+        badge.setToolTipText(Tooltips.text(method + " " + endpointOf(tmpl)));
+        JLabel endpointLabel = new JLabel(endpointSummary(tmpl));
+        endpointLabel.setName("flowiseEndpoint");
+        endpointLabel.setToolTipText(Tooltips.text(method + " " + endpointOf(tmpl)));
+        endpointLabel.setMinimumSize(new java.awt.Dimension(0, 0));
+        endpointLabel.setForeground(selected ? (dark ? new Color(0xC2D9F5) : new Color(0x35557A))
+                : (dark ? new Color(0xA6B0BD) : new Color(0x5B6778)));
+        if (base != null) endpointLabel.setFont(base.deriveFont(base.getSize2D() - 1f));
+        JPanel badges = new JPanel();
+        badges.setLayout(new BoxLayout(badges, BoxLayout.X_AXIS));
+        badges.setOpaque(false);
+        if (!step.extractRules().isEmpty()) addBadge(badges, smallBadge("E" + step.extractRules().size(), "Extract rules: " + step.extractRules().size(), UiPalette.Tone.OK, base));
+        if (!step.injectRules().isEmpty()) addBadge(badges, smallBadge("I" + step.injectRules().size(), "Inject rules: " + step.injectRules().size(), UiPalette.Tone.INFO, base));
         JLabel ifBadge = null;
         String hint = ConditionActionText.stepHint(step.conditionActionRules());
         if (!hint.isEmpty()) {
@@ -577,19 +611,38 @@ public final class StepListPanel extends JPanel {
             ifBadge.addMouseListener(new MouseAdapter() {
                 @Override public void mouseClicked(MouseEvent e) {
                     if (!SwingUtilities.isLeftMouseButton(e)) return;
-                    controller.setSelectedStep(latest(step));
-                    conditionHintAction.accept(latest(step));
+                    if (controller.setSelectedStep(latest(step))) conditionHintAction.accept(latest(step));
                 }
             });
-            addBadge(right, ifBadge);
+            addBadge(badges, ifBadge);
         }
-        if (step.triggerRule().enabled()) addBadge(right, smallBadge("⚡", "Auto trigger enabled", UiPalette.Tone.MUTED, base));
+        if (step.triggerRule().enabled()) addBadge(badges, smallBadge("⚡", "Auto trigger enabled", UiPalette.Tone.MUTED, base));
+        JPanel endpointLine = new JPanel(new BorderLayout(5, 0));
+        endpointLine.setOpaque(false);
+        endpointLine.setMinimumSize(new java.awt.Dimension(0, 0));
+        endpointLine.add(badge, BorderLayout.WEST);
+        endpointLine.add(endpointLabel, BorderLayout.CENTER);
+        endpointLine.add(badges, BorderLayout.EAST);
+
+        JPanel textBlock = new JPanel(new BorderLayout(0, 3));
+        textBlock.setOpaque(false);
+        textBlock.setMinimumSize(new java.awt.Dimension(0, 0));
+        textBlock.add(title, BorderLayout.NORTH);
+        textBlock.add(endpointLine, BorderLayout.CENTER);
+
         JLabel removeBtn = removeButton(step, base);
-        right.add(removeBtn);
+        JPanel right = new JPanel(new BorderLayout());
+        right.setOpaque(false);
+        right.add(removeBtn, BorderLayout.NORTH);
 
         row.add(left, BorderLayout.WEST);
-        row.add(nameLabel, BorderLayout.CENTER);
+        row.add(textBlock, BorderLayout.CENTER);
         row.add(right, BorderLayout.EAST);
+        java.awt.Insets in = row.getInsets();
+        int height = Math.max(44, textBlock.getPreferredSize().height + in.top + in.bottom);
+        row.setMinimumSize(new java.awt.Dimension(0, height));
+        row.setPreferredSize(new java.awt.Dimension(FlowWorkspacePanel.LEFT_COLUMN_WIDTH, height));
+        row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, height));
 
         Set<Component> excluded = new java.util.HashSet<>(Set.of(enableBox, removeBtn));
         if (breakpoint != null) excluded.add(breakpoint);
@@ -622,8 +675,8 @@ public final class StepListPanel extends JPanel {
         }
         label.setPreferredSize(null);
         label.setMaximumSize(label.getPreferredSize());
-        label.setToolTipText(!live && record == null ? "Captured response: HTTP " + shown.statusCode() : progressTooltip(shown)
-                + (timed ? " · " + duration(record) : ""));
+        label.setToolTipText(Tooltips.text(!live && record == null ? "Captured response: HTTP " + shown.statusCode() : progressTooltip(shown)
+                + (timed ? " · " + duration(record) : "")));
         return label;
     }
 
@@ -634,7 +687,7 @@ public final class StepListPanel extends JPanel {
     private static JLabel smallBadge(String text, String tooltip, UiPalette.Tone tone, Font base) {
         JLabel label = buildRuleBadge("M", tooltip, 0, false, base);
         label.setText(text);
-        label.setToolTipText(tooltip);
+        label.setToolTipText(Tooltips.text(tooltip));
         label.setBackground(tone.background());
         label.setForeground(tone.foreground());
         label.setName("flowiseRuleBadge");
@@ -689,7 +742,7 @@ public final class StepListPanel extends JPanel {
         enableBox.setSelected(step.enabled());
         enableBox.setOpaque(false);
         enableBox.setFocusPainted(false);
-        enableBox.setToolTipText(step.enabled() ? "Step enabled — click to disable" : "Step disabled — click to enable");
+        enableBox.setToolTipText(Tooltips.text(step.enabled() ? "Step enabled — click to disable" : "Step disabled — click to enable"));
         enableBox.setEnabled(!locked);
         enableBox.addActionListener(e -> toggleStepEnabled(step, enableBox.isSelected()));
         return enableBox;
@@ -852,12 +905,12 @@ public final class StepListPanel extends JPanel {
             @Override public String getToolTipText(MouseEvent e) {
                 var boxes = layout(getFontMetrics(font)).boxes();
                 for (int i = 0; i < statuses.size(); i++)
-                    if (boxes.get(i) != null && boxes.get(i).contains(e.getPoint())) return fullName(i) + ": " + progressTooltip(statuses.get(i));
+                    if (boxes.get(i) != null && boxes.get(i).contains(e.getPoint())) return Tooltips.text(fullName(i) + ": " + progressTooltip(statuses.get(i)));
                 var plus = boxes.getLast();
                 if (plus != null && plus.contains(e.getPoint())) {
                     List<String> tips = new ArrayList<>();
                     for (int i = 0; i < statuses.size(); i++) if (boxes.get(i) == null) tips.add(fullName(i) + ": " + progressTooltip(statuses.get(i)));
-                    return String.join(" | ", tips);
+                    return Tooltips.text(String.join(" | ", tips));
                 }
                 return getToolTipText();
             }
@@ -893,7 +946,7 @@ public final class StepListPanel extends JPanel {
         pills.setName("laneStatusDots");
         List<String> tips = new ArrayList<>();
         for (int i = 0; i < statuses.size(); i++) tips.add((i < names.size() ? names.get(i) : "Actor " + (i + 1)) + ": " + progressTooltip(statuses.get(i)));
-        pills.setToolTipText(String.join(" | ", tips));
+        pills.setToolTipText(Tooltips.text(String.join(" | ", tips)));
         return pills;
     }
 
@@ -946,8 +999,8 @@ public final class StepListPanel extends JPanel {
         // Reserve the same width before/after execution; response changes must not resize the sidebar.
         badge.setPreferredSize(new java.awt.Dimension(badge.getFontMetrics(badge.getFont()).stringWidth("999") + 10,
                 badge.getFontMetrics(badge.getFont()).getHeight()));
-        badge.setToolTipText(status.statusCode() > 0 ? progressTooltip(status)
-                : finished ? "No HTTP response · " + progressTooltip(status) : progressTooltip(status));
+        badge.setToolTipText(Tooltips.text(status.statusCode() > 0 ? progressTooltip(status)
+                : finished ? "No HTTP response · " + progressTooltip(status) : progressTooltip(status)));
         return badge;
     }
 
@@ -1126,7 +1179,7 @@ public final class StepListPanel extends JPanel {
         entries.add(new MenuGroup.Entry(MenuGroup.EDIT, OrganizerLogControl.menu(controller, latest(step))));
         if (!Objects.requireNonNullElse(step.notes(), "").isBlank()) {
             JMenuItem clearNote = entry(MenuGroup.DELETE, "Clear note", null, () -> clearNote(step)).item();
-            clearNote.setToolTipText(ChooserPopup.clip(step.notes().replaceAll("\\s*\\R\\s*", " ⏎ "), 120));
+            clearNote.setToolTipText(Tooltips.text(ChooserPopup.clip(step.notes().replaceAll("\\s*\\R\\s*", " ⏎ "), 120)));
             entries.add(new MenuGroup.Entry(MenuGroup.DELETE, clearNote));
         }
         entries.add(entry(MenuGroup.CLIPBOARD, "Copy all rules of step", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copyStepRules(latest(step))));
@@ -1274,7 +1327,7 @@ public final class StepListPanel extends JPanel {
             }
         };
         label.setName("flowiseRuleBadge"); label.setOpaque(false); label.setBackground(background); label.setForeground(foreground);
-        label.setToolTipText(name + ": " + count); label.setBorder(BorderFactory.createEmptyBorder(1, 5, 1, 5));
+        label.setToolTipText(Tooltips.text(name + ": " + count)); label.setBorder(BorderFactory.createEmptyBorder(1, 5, 1, 5));
         if (base != null) label.setFont(base.deriveFont(Font.BOLD, base.getSize2D() - 1.5f));
         label.setMaximumSize(label.getPreferredSize()); return label;
     }

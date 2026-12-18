@@ -8,9 +8,22 @@ Hướng dẫn ngắn về các thành phần giao diện dùng chung ở mọi 
 Gõ vài chữ để:
 
 - chuyển tới một tab, flow, Auth/Session profile hay trang cài đặt;
-- chạy nhanh: Run flow, Run Auth Now, Validate Access project, Toggle details, Open Log.
+- chạy nhanh: Run flow, Run Auth Now, Validate Access project, Toggle details, Open Watch / Open Global Retry / Open Log.
 
 Enter / → để mở, Esc để đóng. Phím tắt chỉ có hiệu lực khi tab Corestra đang hiện.
+
+## Thanh icon bên phải (view rail)
+
+Dải icon rộng 32 px ở mép phải ngoài cùng của Corestra, có ở mọi tab:
+
+- **Nhóm trên**: view của tab đang mở (Manual Testing: **Compare**).
+- **Nhóm dưới** (luôn có): **Watch** (Ctrl+Alt+W), **Global Retry** (Ctrl+Alt+G), **Log** (Ctrl+Alt+N).
+  Watch, Global Retry và Log không còn là tab gốc. Phím đổi được trong Project > Hotkeys.
+- Bấm icon để mở view, bấm lại để ẩn (giữ nguyên trạng thái); view đang ẩn có icon viền rỗng.
+  Chấm trên icon = có tin mới (tooltip của Log ghi số lỗi/cảnh báo mới).
+- View mở thành drawer từ mép phải: kéo mép trái để đổi độ rộng, **ghim** (pin) để drawer chiếm chỗ
+  và nội dung tab co lại thay vì bị che; độ rộng và trạng thái ghim được nhớ theo từng view.
+- Esc hoặc bấm ra ngoài là ẩn view chưa ghim. Watch, Global Retry, Log vẫn mở khi chuyển tab gốc.
 
 ## Drawer (panel trượt)
 
@@ -22,11 +35,13 @@ mở thành panel đè lên bên phải tab thay vì dialog:
   **Keep editing**.
 - Menu bên trái là các mục; huy hiệu cạnh mục cho biết số lỗi/số rule.
 - Chuyển sang tab gốc khác thì drawer tạm ẩn, quay lại vẫn còn.
+- Mỗi lúc chỉ một drawer. Drawer bị ẩn (ví dụ ⚙ Flow settings) hiện thành một icon tạm ở giữa
+  thanh icon bên phải; bấm icon đó hoặc **Ctrl+Alt+B** để mở lại.
 
 ## Cột trái và vùng chi tiết (Flowise, Manual Testing)
 
 - Cột trái (~450 px): danh sách step ở trên, tab chi tiết ở dưới (Flowise: **Rules · Target ·
-  If/Then · Trigger**; Manual Testing: **Variables · Compare · Rules · If/Then · Watch**). Request |
+  If/Then · Trigger**; Manual Testing: **Variables · Rules · If/Then**; Compare nằm trên thanh icon). Request |
   response bên phải chiếm hết chiều cao.
 - **⤢** phóng to vùng tab (danh sách step thành bộ chọn `Step n/N · tên ▾ ◀ ▶`); **▾** thu gọn
   (Ctrl+Alt+D); double-click tên tab cũng phóng to. Chế độ và divider được nhớ theo từng flow.
@@ -86,8 +101,9 @@ bằng bản xem chỉ đọc của cùng message:
 
 ## Watch console
 
-Tab Watch → **Console**: **Snapshot baseline** lưu lần probe hiện tại, **Check now** (F5) probe
+View **Watch** (thanh icon, Ctrl+Alt+W) → **Console**: **Snapshot baseline** lưu lần probe hiện tại, **Check now** (F5) probe
 lại, **Poll** 5 s / 30 s / 1 min. So sánh **vs baseline**, **vs previous** hoặc **pick 2** điểm trên
 timeline (Ctrl+click điểm thứ hai). Bảng Observed keys hiện Baseline / Now / Δ / Expect / Result;
 khung diff (JSON/Raw) liệt kê mọi path đổi, **Watch this JSON path** biến một dòng diff thành
-observation. Probe dùng lại header của request sống gần nhất mà Watch thấy.
+observation. Probe dùng lại header của request sống gần nhất mà Watch thấy. Kết quả từ Manual
+Testing hiện ở đây với nguồn `Manual · <actor>`.

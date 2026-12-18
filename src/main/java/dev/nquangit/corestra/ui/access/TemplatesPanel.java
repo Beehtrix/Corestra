@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.access.importer.ImportError;
 import dev.nquangit.corestra.access.importer.ImportFormat;
@@ -134,8 +135,8 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         importTemplates.setToolTipText("Import templates from an API description; previewed before saving, no HTTP sent.");
         importTemplates.addActionListener(event -> showImportTemplatesDialog());
         JButton insights = StyledButton.neutral("Insights…");
-        insights.setToolTipText("Rank templates by access-control risk, infer operation types,"
-                + " parameterize object ids and see which matrix strategies are ready");
+        insights.setToolTipText(Tooltips.text("Rank templates by access-control risk, infer operation types,"
+                + " parameterize object ids and see which matrix strategies are ready"));
         insights.addActionListener(event -> TemplateInsightsDialog.open(this, controller, this::refresh));
         EnabledToggle.install(table, 7, "template", () -> true, "",
                 modelRow -> controller.templates().stream()
@@ -221,7 +222,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         optionsPage.add(info, BorderLayout.CENTER);
         body.add(optionsPage, "options");
         JLabel step = new JLabel("Step 1 of 2 · Source");
-        step.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(step, () -> UiPalette.muted());
         JLabel error = AccessDrawers.errorLabel();
         JButton back = StyledButton.neutral("‹ Back");
         JButton next = StyledButton.primary("Preview ›");

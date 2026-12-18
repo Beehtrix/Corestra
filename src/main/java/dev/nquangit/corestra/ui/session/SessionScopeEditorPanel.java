@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -108,7 +109,7 @@ final class SessionScopeEditorPanel extends JPanel {
         JPanel right = new JPanel(new BorderLayout(0, 4));
         right.add(heading, BorderLayout.NORTH);
         right.add(EmptyHint.wrap(table,"No conditions. Right-click to add one."), BorderLayout.CENTER);
-        example.setToolTipText(REGEX_TIP);
+        example.setToolTipText(Tooltips.text(REGEX_TIP));
         right.add(example, BorderLayout.SOUTH);
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right);
         split.setResizeWeight(0.2);

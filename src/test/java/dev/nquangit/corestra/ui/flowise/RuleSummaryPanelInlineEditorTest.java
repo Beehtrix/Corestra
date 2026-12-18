@@ -124,7 +124,7 @@ class RuleSummaryPanelInlineEditorTest {
     }
 
     @Test
-    void switchingStepWithChangesAsksAndKeepEditingPutsTheStepBack() throws Exception {
+    void switchingStepWithChangesAsksBeforeTheSelectionChanges() throws Exception {
         setUp(RuleEditSession.Leave.KEEP);
         FlowStep other = RuleSummaryPanelTest.step(List.of(), List.of());
         FlowStep otherStep = new FlowStep("t", "Other", true, "", other.requestTemplate(), List.of(), List.of(), List.of(),
@@ -136,12 +136,12 @@ class RuleSummaryPanelInlineEditorTest {
             panel.selectRows(true, 0, 0);
             panel.editSelectedExtractRule();
             nameField().setText("Changed");
-            controller.setSelectedStep(otherStep);
-        });
-        SwingUtilities.invokeAndWait(() -> { }); // the question waits for the selection change to settle
-        SwingUtilities.invokeAndWait(() -> {
-            assertEquals(1, asked.get());
-            assertEquals("s", controller.selectedStep().id(), "Keep editing selects the edited step again");
+            List<String> shown = new java.util.ArrayList<>();
+            controller.addFlowChangeListener(() -> shown.add(controller.selectedStep() == null ? null : controller.selectedStep().id()));
+            assertFalse(controller.setSelectedStep(otherStep), "Keep editing refuses the change");
+            assertEquals(1, asked.get(), "asked at once, before the selection changes");
+            assertEquals(List.of(), shown, "the other step is never shown");
+            assertEquals("s", controller.selectedStep().id());
             assertNotNull(panel.editorPage());
             panel.setLeaveAsker(() -> RuleEditSession.Leave.SAVE);
             controller.setSelectedStep(otherStep);

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.access.auth.AuthProfile;
@@ -224,7 +225,7 @@ public final class FlowTabsPanel extends JTabbedPane {
             if (idx < 0) return;
             if (idx < entries.size() && entries.get(idx) instanceof FlowGroups.Tab tab) {
                 if (Objects.equals(tab.flow(), controller.activeFlow())) return;
-                if (host.canSelect()) { controller.setActiveFlow(tab.flow()); return; }
+                if (host.canSelect() && controller.setActiveFlow(tab.flow())) return;
                 SwingUtilities.invokeLater(this::selectActiveTab); // refused (run lock): snap back
                 return;
             }
@@ -235,6 +236,14 @@ public final class FlowTabsPanel extends JTabbedPane {
                 if (plus) host.add(this);
             });
         };
+    }
+
+    /** Asks the selection vetoes (unsaved rule editor) before the tab changes, so a refused change never shows. */
+    @Override public void setSelectedIndex(int index) {
+        if (!refreshing && index >= 0 && index < entries.size() && entries.get(index) instanceof FlowGroups.Tab tab
+                && !Objects.equals(tab.flow(), controller.activeFlow()) && host.canSelect()
+                && !controller.maySelect(tab.flow(), tab.flow().steps().isEmpty() ? null : tab.flow().steps().getFirst())) return;
+        super.setSelectedIndex(index);
     }
 
     private void selectActiveTab() {
@@ -286,7 +295,7 @@ public final class FlowTabsPanel extends JTabbedPane {
                 Font af = addLabel.getFont();
                 if (af != null) addLabel.setFont(af.deriveFont(Font.BOLD));
                 addLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                addLabel.setToolTipText(selectorOnly ? "New flow, copy from Flowise…" : "Add new flow");
+                addLabel.setToolTipText(Tooltips.text(selectorOnly ? "New flow, copy from Flowise…" : "Add new flow"));
                 addLabel.addMouseListener(new MouseAdapter() {
                     @Override public void mouseClicked(MouseEvent e) {
                         if (SwingUtilities.isLeftMouseButton(e)) host.add(addLabel);
@@ -327,7 +336,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         final Color accent = group == null ? resolveAccent(flow) : palette()[group.color()];
 
         JLabel name = new JLabel(flow.name(), host.statusIcon(flow), JLabel.LEADING) {
-            @Override public String getToolTipText() { return host.tooltip(flow); } // live: run state changes
+            @Override public String getToolTipText() { return Tooltips.text(host.tooltip(flow)); } // live: run state changes
         };
         name.setName("flowTabName");
         if (name.getIcon() != null) name.setIconTextGap(5);
@@ -552,7 +561,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         if (!others.isEmpty()) menu.addSeparator();
         for (FlowGroup g : others) {
             JMenuItem item = new JMenuItem(ChooserPopup.clip(g.name(), 60), colorSwatch(ACCENT_LIGHT[g.color()]));
-            item.setToolTipText(g.name());
+            item.setToolTipText(Tooltips.text(g.name()));
             item.addActionListener(e -> addToGroup(flow.id(), g.id()));
             menu.add(item);
         }
@@ -745,8 +754,8 @@ public final class FlowTabsPanel extends JTabbedPane {
         panel.add(name);
         panel.add(count);
         panel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        panel.setToolTipText(group.name() + " (" + label.size() + " flows) - click to "
-                + (group.collapsed() ? "expand" : "collapse"));
+        panel.setToolTipText(Tooltips.text(group.name() + " (" + label.size() + " flows) - click to "
+                + (group.collapsed() ? "expand" : "collapse")));
 
         MenuGroup.Entry duplicate = menuEntry(MenuGroup.CREATE, "Duplicate group", () -> duplicateGroup(group.id()));
         duplicate.item().setToolTipText("Copies every flow of the group into a new group placed after it");

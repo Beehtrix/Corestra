@@ -74,7 +74,7 @@ public final class StyledButton extends JButton {
     /** Square bordered button showing {@code glyph} (e.g. "+", "⋯", "⚙"); {@code tooltip} is also its accessible name. */
     public static StyledButton icon(String glyph, String tooltip) {
         StyledButton button = new StyledButton(glyph, Kind.ICON);
-        button.setToolTipText(tooltip);
+        button.setToolTipText(Tooltips.text(tooltip));
         button.getAccessibleContext().setAccessibleName(tooltip);
         return button;
     }

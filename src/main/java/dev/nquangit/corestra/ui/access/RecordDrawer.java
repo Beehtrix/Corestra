@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.actions.HotkeyAction;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Drawer;
@@ -142,7 +143,7 @@ final class RecordDrawer {
         if (error != null) {
             statePill.setTone(UiPalette.Tone.BAD);
             statePill.setText("Not saved: " + ChooserPopup.clip(error, 48));
-            statePill.setToolTipText(error);
+            statePill.setToolTipText(Tooltips.text(error));
         }
     }
 
@@ -170,7 +171,7 @@ final class RecordDrawer {
             c.fill = java.awt.GridBagConstraints.NONE;
             javax.swing.JLabel label = new javax.swing.JLabel(String.valueOf(labelsAndFields[i]));
             label.setLabelFor(field);
-            if (field instanceof JComponent j) label.setToolTipText(j.getToolTipText());
+            if (field instanceof JComponent j) label.setToolTipText(Tooltips.text(j.getToolTipText()));
             form.add(label, c);
             c.gridx = 1;
             c.weightx = 1;
@@ -190,7 +191,7 @@ final class RecordDrawer {
         if (now) {
             statePill.setTone(UiPalette.Tone.WARN);
             statePill.setText("Read-only: plan running");
-            statePill.setToolTipText(AuthenticationPanel.LOCKED);
+            statePill.setToolTipText(Tooltips.text(AuthenticationPanel.LOCKED));
         }
     }
 }

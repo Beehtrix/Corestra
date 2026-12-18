@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.persistence.PersistedObject;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -72,7 +73,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
     private final JTable matrix = new JTable(matrixModel);
     private final JLabel status = new JLabel(" ");
 
-    private final JLabel pairTitle = new JLabel("Select an actor's cell to compare it with the reference.");
+    private final JLabel pairTitle = new JLabel("Select a cell to compare with the reference.");
     /** Pair facts and request-identity facts as small wrapping pills. */
     private final JPanel facts = pillRow(), identity = pillRow();
     private final WrappedText seenHint = new WrappedText("");
@@ -154,6 +155,10 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         split.setResizeWeight(.45); split.setBorder(null);
         add(split, BorderLayout.CENTER);
         add(status, BorderLayout.SOUTH);
+        // One-line labels in the ~450 px column are clipped: the full text is in the tooltip.
+        for (JLabel label : List.of(status, pairTitle))
+            label.addPropertyChangeListener("text", e -> label.setToolTipText(Tooltips.text(label.getText().isBlank() ? null : label.getText())));
+        status.setMinimumSize(new java.awt.Dimension(0, 0));
     }
 
     private JComponent pairPanel() {
@@ -216,6 +221,11 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         scheduleMatrix(false);
     }
 
+    private Consumer<Boolean> onResult;
+
+    /** Called on the EDT after each new matrix build with "some step differs between actors". */
+    public void setOnResult(Consumer<Boolean> onResult) { this.onResult = onResult; }
+
     /** The current mark map (same instance the caller passed). */
     public Map<String, ManualMark> marks() { return marks; }
 
@@ -254,7 +264,8 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
                 if (generation != matrixGeneration) return;
                 result = built;
                 showMatrix();
-                status.setText("Facts only: groups are equal status + body after ignore rules; marks are yours.");
+                if (onResult != null) onResult.accept(built.rows().stream().anyMatch(r -> !r.allEqual()));
+                status.setText("Facts only (no verdict). Groups: equal status + body after ignore rules.");
                 if (pairStep != null) schedulePair(); // refresh the open pair with the new exchanges
             });
         });
@@ -271,7 +282,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         columns.getColumn(matrixModel.markColumn()).setCellEditor(new DefaultCellEditor(new JComboBox<>(ManualMark.Kind.values())));
         int count = ignoreHits();
         ignoreButton.setText("Ignore rules (" + rules.rules().size() + ")…");
-        ignoreButton.setToolTipText("Volatile fields left out when grouping (" + count + " hits in this flow); they stay visible in the diff");
+        ignoreButton.setToolTipText(Tooltips.text("Volatile fields left out when grouping (" + count + " hits in this flow); they stay visible in the diff"));
         // Keep the selected cell on the same step after a rebuild.
         for (int i = 0; i < matrixModel.rows.size(); i++)
             if (matrixModel.rows.get(i).stepId().equals(step) && column >= 0 && column < matrix.getColumnCount()) { matrix.changeSelection(i, column, false, false); return; }
@@ -384,7 +395,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
 
     private void clearPair() {
         detail = null;
-        pairTitle.setText("Select an actor's cell to compare it with the reference.");
+        pairTitle.setText("Select a cell to compare with the reference.");
         setPills(facts, null, List.of()); setPills(identity, null, List.of()); seenHint.setText("");
         fieldModel.set(List.of());
         headerModel.rows = List.of(); headerModel.fireTableDataChanged();
@@ -592,13 +603,13 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
                 if (!selected) setBackground(UiTheme.pick(GROUP_LIGHT[Math.max(0, index)], GROUP_DARK[Math.max(0, index)]));
                 if (!selected) setForeground(cell.status() >= 400 ? UiTheme.pick(new Color(0xa32525), new Color(0xff8a8a))
                         : cell.status() >= 300 ? UiTheme.pick(new Color(0x7a5800), new Color(0xffd27a)) : table.getForeground());
-                setToolTipText(name(lane.id()) + " · " + matrixModel.rows.get(row).stepName() + ": HTTP " + cell.status() + ", " + cell.size() + " bytes"
+                setToolTipText(Tooltips.text(name(lane.id()) + " · " + matrixModel.rows.get(row).stepName() + ": HTTP " + cell.status() + ", " + cell.size() + " bytes"
                         + (cell.redirect().isEmpty() ? "" : ", Location " + cell.redirect()) + ", body group " + cell.group()
                         + ", " + cell.durationMillis() + " ms" + (cell.seen() > 0 ? ", " + cell.seen() + " reference value(s) seen ("
-                        + cell.seenEcho() + " also in its request)" : "") + ". Facts only.");
+                        + cell.seenEcho() + " also in its request)" : "") + ". Facts only."));
             } else if (!selected) {
                 setBackground(table.getBackground()); setForeground(table.getForeground());
-                setToolTipText(name(lane.id()) + " has no retained response for this step.");
+                setToolTipText(Tooltips.text(name(lane.id()) + " has no retained response for this step."));
             }
             return this;
         }
@@ -613,7 +624,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
             boolean grey = flagged.test(table.convertRowIndexToModel(row));
             setFont(grey ? table.getFont().deriveFont(Map.of(TextAttribute.STRIKETHROUGH, TextAttribute.STRIKETHROUGH_ON)) : table.getFont());
             if (!selected) setForeground(grey ? Color.GRAY : table.getForeground());
-            setToolTipText(value == null ? null : value.toString());
+            setToolTipText(Tooltips.text(value == null ? null : value.toString()));
             return this;
         }
     }

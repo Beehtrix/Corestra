@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StepTriggerRule;
@@ -148,7 +149,7 @@ public final class TriggerPanel extends JPanel {
         strip.setOpaque(false);
         enabledBox.setOpaque(false);
         strip.add(enabledBox, BorderLayout.WEST);
-        summary.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(summary, () -> UiPalette.muted());
         strip.add(summary, BorderLayout.CENTER);
         return strip;
     }
@@ -182,7 +183,7 @@ public final class TriggerPanel extends JPanel {
         stopRow.add(new JLabel("Stop after:"), BorderLayout.WEST);
         stopRow.add(scopeStepCombo, BorderLayout.CENTER);
         scopeStepCombo.setPrototypeDisplayValue(new ScopeStepEntry("", "A step name of moderate length"));
-        scopeWarningLabel.setForeground(UiPalette.Tone.WARN.foreground());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(scopeWarningLabel, () -> UiPalette.Tone.WARN.foreground());
         JPanel body = new JPanel(new BorderLayout(0, 4));
         body.setOpaque(false);
         body.add(scopeRow, BorderLayout.NORTH);
@@ -322,7 +323,7 @@ public final class TriggerPanel extends JPanel {
                 methodBoxes.put(method, box);
                 methodPanel.add(box);
             }
-            errorLabel.setForeground(UiPalette.Tone.BAD.foreground());
+            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(errorLabel, () -> UiPalette.Tone.BAD.foreground());
 
             GridBagConstraints lc = new GridBagConstraints();
             lc.anchor = GridBagConstraints.WEST; lc.insets = new Insets(3, 0, 3, 8); lc.gridx = 0;
@@ -362,12 +363,12 @@ public final class TriggerPanel extends JPanel {
                 default -> "Header name:";
             });
             patternLabel.setText(method ? "Or custom regex:" : "Pattern (regex):");
-            patternField.setToolTipText(type == MatchType.JSON_PATH
+            patternField.setToolTipText(Tooltips.text(type == MatchType.JSON_PATH
                     ? "Regex over each selected value (any match counts); empty = the path only has to exist"
                     : type.needsSelector() ? "Empty = the " + selectorLabel.getText()
-                    .replace(" name:", "").toLowerCase() + " only has to be present" : "Empty = matches anything");
-            selectorField.setToolTipText(type == MatchType.JSON_PATH
-                    ? "JSONPath, e.g. $.user.role, $..id, $.items[?(@.type=='admin')], $['a.b'] (a.b also works)" : null);
+                    .replace(" name:", "").toLowerCase() + " only has to be present" : "Empty = matches anything"));
+            selectorField.setToolTipText(Tooltips.text(type == MatchType.JSON_PATH
+                    ? "JSONPath, e.g. $.user.role, $..id, $.items[?(@.type=='admin')], $['a.b'] (a.b also works)" : null));
         }
 
         /** Validates the form; shows the problem inline and returns empty when it is not acceptable. */
