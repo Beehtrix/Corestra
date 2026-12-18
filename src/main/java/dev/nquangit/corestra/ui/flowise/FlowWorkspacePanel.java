@@ -127,6 +127,7 @@ public final class FlowWorkspacePanel extends JPanel {
         mainSplit.setMaxSidebarRatio(MAX_LEFT_RATIO);
         mainSplit.setName("flowRequestListSplit");
         leftSplit.bindToggleKey(this);
+        reqResp.highlight().bindToggleKey(this);
 
         AddStepActions addStep = new AddStepActions(controller, api);
         stepList.setAddAction("Paste raw request…", () -> addStep.pasteRaw(this));
@@ -268,6 +269,7 @@ public final class FlowWorkspacePanel extends JPanel {
                 controller, requestResponsePanel::regexSelection, accessController, requestResponsePanel::displayedResponse);
         rules.showRunHints(true);
         tabs.addTab("Rules", rules);
+        requestResponsePanel.highlight().linkRules(rules, () -> tabs.setSelectedComponent(rules));
         tabs.addTab("Target", new StepTargetPanel(controller));
         tabs.addTab("If/Then", new ConditionActionPanel(controller));
         tabs.addTab("Trigger", new TriggerTab(controller, accessController));

@@ -220,6 +220,9 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
 - Rule clipboard/copy: `flow.rule.RuleClipboard` + `flow.rule.RuleCopy`, UI in `ui.flowise.RuleTransfer`. Read and
   write rule JSON only through `RuleClipboard` (never concatenate strings).
 - UI kit, drawers, palette, CollapsibleTabs and Watch console: see the UI conventions in `CLAUDE.md`.
+- Flowise Highlight view (`ui.flowise.highlight`): `RuleHighlighter` locates rules with the runtime's own code (never a
+  second matcher); `HighlightText` (pretty JSON + phantom lines, exact offsets) and `HighlightPalette` are pure and
+  unit-tested; `HighlightPane` owns the switch, worker and cache. Flowise only (Manual Testing has its own editors).
 - Form dialogs go through `ui.component.FormDialogs.showForm`; inline-editable tables must commit
   on focus loss and on OK. Layouts must work in a ~1280x720 Burp window (`WrapLayout` toolbars,
   `StableSidebarSplitPane`, no large fixed preferred sizes).

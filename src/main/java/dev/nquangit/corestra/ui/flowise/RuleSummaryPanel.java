@@ -189,6 +189,64 @@ public final class RuleSummaryPanel extends JPanel {
                 && shown.rule() instanceof ExtractRule rule ? Optional.of(rule) : Optional.empty();
     }
 
+    // ---- Highlight view links (kept together and self-contained) ----------------------------------------------
+
+    /** Receives the ids of the rules selected in both tables whenever the selection settles. */
+    public void addRuleSelectionListener(java.util.function.Consumer<java.util.Set<String>> listener) {
+        javax.swing.event.ListSelectionListener fire = event -> {
+            if (event.getValueIsAdjusting()) return;
+            java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+            for (JTable table : new JTable[] {extractTable, injectTable}) {
+                for (int row : table.getSelectedRows()) {
+                    String id = ruleIdAt(table, row);
+                    if (id != null) ids.add(id);
+                }
+            }
+            listener.accept(ids);
+        };
+        extractTable.getSelectionModel().addListSelectionListener(fire);
+        injectTable.getSelectionModel().addListSelectionListener(fire);
+    }
+
+    /** Receives the id of the rule row under the mouse, or null when the mouse leaves the rows. */
+    public void addRuleHoverListener(java.util.function.Consumer<String> listener) {
+        for (JTable table : new JTable[] {extractTable, injectTable}) {
+            java.awt.event.MouseAdapter hover = new java.awt.event.MouseAdapter() {
+                @Override public void mouseMoved(java.awt.event.MouseEvent event) {
+                    listener.accept(ruleIdAt(table, table.rowAtPoint(event.getPoint())));
+                }
+
+                @Override public void mouseExited(java.awt.event.MouseEvent event) {
+                    listener.accept(null);
+                }
+            };
+            table.addMouseMotionListener(hover);
+            table.addMouseListener(hover);
+        }
+    }
+
+    /** Selects and reveals the step rule with this id; false when it is not a row here (e.g. a shared flow rule). */
+    public boolean selectRule(String ruleId) {
+        for (JTable table : new JTable[] {extractTable, injectTable}) {
+            for (int row = 0; row < table.getRowCount(); row++) {
+                if (Objects.equals(ruleId, ruleIdAt(table, row))) {
+                    (table == extractTable ? injectTable : extractTable).clearSelection();
+                    table.setRowSelectionInterval(row, row);
+                    table.scrollRectToVisible(table.getCellRect(row, 0, true));
+                    table.requestFocusInWindow();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String ruleIdAt(JTable table, int row) {
+        if (row < 0 || row >= table.getRowCount()) return null;
+        Object value = table.getValueAt(row, 0);
+        return value instanceof ExtractRule extract ? extract.id() : value instanceof InjectRule inject ? inject.id() : null;
+    }
+
     private static DefaultTableModel readOnlyModel(String[] columns) {
         return new DefaultTableModel(columns, 0) {
             @Override
