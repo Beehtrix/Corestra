@@ -298,7 +298,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 
 ## UI conventions (`ui.*`)
 
-- `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners.
+- `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners. `addSelectionVeto` checks run
+  before `setActiveFlow`/`setSelectedStep`/`selectFlowSettings` (both return false when refused; the inline rule editor asks there).
 - Flowise layout (`FlowWorkspacePanel`): toolbar (`FlowToolbar`: runs report live step state to the step rows through
   `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (~450 px,
   `StableSidebarSplitPane`, « hides it) = one-line step rows (position · method · name · status code/ms · E/I/⑂ If/⚡
@@ -402,7 +403,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Burp's `applyThemeToComponent` (now and on every theme change) replaces JList/JComboBox renderers, makes JLists
   unfocusable, resets JTextArea fonts and JTable row heights. `ThemeCoordinator.keepCorestraUi` (run by `applyTheme`, also
   for components added later) undoes those changes when Burp's code made them over a Corestra value; nothing extra to do.
-- Tooltips only where they add something: icon-only buttons, disabled reasons, hotkeys, clipped text, pills. Never echo
+- Tooltips holding user/runtime data (values, bodies, URLs, names, errors) go through `ui.component.Tooltips.text` (≤400 chars,
+  ≤12 lines of ≤120). Tooltips only where they add something: icon-only buttons, disabled reasons, hotkeys, clipped text, pills. Never echo
   visible text; help for a whole table goes on its header (`getTableHeader().setToolTipText`), not the table or a list.
 - Flowise step rule tables are one-column lists of `RuleRowRenderer.Row`: one line = check box (toggles via `copyAs`) ·
   `RuleRowText.line` sentence · pill (last-run value / `no match` / `missing x`, `RuleSummaryPanel.showRunHints`, Flowise

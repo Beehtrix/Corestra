@@ -34,6 +34,8 @@ public final class FlowWorkspaceController {
     private final FlowEngine flowEngine;
     private final List<FlowDefinition> flows;
     private final List<Runnable> changeListeners;
+    // Asked before a user-visible selection change; any false keeps the current selection.
+    private final List<java.util.function.BiPredicate<FlowDefinition, FlowStep>> selectionVetoes = new CopyOnWriteArrayList<>();
 
     private FlowDefinition activeFlow;
     private FlowStep selectedStep;
@@ -105,7 +107,8 @@ public final class FlowWorkspaceController {
      *
      * @param flow the flow definition to make active, or {@code null} to clear the selection
      */
-    public void setActiveFlow(FlowDefinition flow) {
+    public boolean setActiveFlow(FlowDefinition flow) {
+        if (!maySelect(flow, flow == null || flow.steps().isEmpty() ? null : flow.steps().getFirst())) return false;
         this.activeFlow = flow;
         this.flowSettingsShown = false;
         this.flowSettingsSelected = false;
@@ -113,6 +116,22 @@ public final class FlowWorkspaceController {
                 ? null
                 : flow.steps().getFirst();
         notifyListeners();
+        return true;
+    }
+
+    /**
+     * Adds a check run before the active flow / selected step changes ({@link #setActiveFlow}, {@link #setSelectedStep},
+     * {@link #selectFlowSettings}): it gets the flow and step that would be shown (step null = none / Flow settings)
+     * and returns false to keep the current selection, e.g. after asking about unsaved changes.
+     */
+    public void addSelectionVeto(java.util.function.BiPredicate<FlowDefinition, FlowStep> veto) {
+        selectionVetoes.add(Objects.requireNonNull(veto, "veto"));
+    }
+
+    /** True when every selection veto allows showing {@code flow} / {@code step}; callers ask before changing their own view. */
+    public boolean maySelect(FlowDefinition flow, FlowStep step) {
+        for (var veto : selectionVetoes) if (!veto.test(flow, step)) return false;
+        return true;
     }
 
     /**
@@ -164,15 +183,17 @@ public final class FlowWorkspaceController {
      *
      * @param step the step to select, or {@code null} to clear the selection
      */
-    public void setSelectedStep(FlowStep step) {
+    public boolean setSelectedStep(FlowStep step) {
+        if (!maySelect(activeFlow, step)) return false;
         this.selectedStep = step;
         this.flowSettingsSelected = false;
         notifyListeners();
+        return true;
     }
 
     /** Selects the active flow's pinned "Flow settings" row; clears the step selection. */
     public void selectFlowSettings() {
-        if (activeFlow == null) return;
+        if (activeFlow == null || !maySelect(activeFlow, null)) return;
         this.selectedStep = null;
         this.flowSettingsSelected = true;
         notifyListeners();

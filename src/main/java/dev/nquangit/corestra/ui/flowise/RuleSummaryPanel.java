@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -350,11 +351,11 @@ public final class RuleSummaryPanel extends JPanel {
     private static JPanel buildSection(TableHeaderBar header, boolean extract, JTable table, Runnable onSuggest, String emptyHint) {
         JPanel section = new JPanel(new BorderLayout(0, 2));
         section.setBorder(BorderFactory.createEmptyBorder(2, 6, 4, 6));
-        header.setToolTipText("Right-click or ⋯ to add, edit, copy or remove; double-click or Enter edits; Delete removes; "
-                + "Ctrl+Alt+C copies the selected rules, Ctrl+V pastes rules");
+        header.setToolTipText(Tooltips.text("Right-click or ⋯ to add, edit, copy or remove; double-click or Enter edits; Delete removes; "
+                + "Ctrl+Alt+C copies the selected rules, Ctrl+V pastes rules"));
         StyledButton suggestBtn = StyledButton.neutral(extract ? "Auto extract" : "Suggest");
-        suggestBtn.setToolTipText(extract ? "Analyze the displayed response and choose fields to extract; no request is sent"
-                : "Suggest extract/inject rules by matching values captured from earlier steps, and by extractor names");
+        suggestBtn.setToolTipText(Tooltips.text(extract ? "Analyze the displayed response and choose fields to extract; no request is sent"
+                : "Suggest extract/inject rules by matching values captured from earlier steps, and by extractor names"));
         suggestBtn.addActionListener(event -> onSuggest.run());
         header.addTrailing(suggestBtn);
         section.add(header, BorderLayout.NORTH);
@@ -380,6 +381,12 @@ public final class RuleSummaryPanel extends JPanel {
         dev.nquangit.corestra.ui.component.HotkeyBinder.bind(cards, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
                 dev.nquangit.corestra.actions.HotkeyAction.RULE_EDITOR_SAVE, "corestra.ruleEditorSave");
         cards.getActionMap().put("corestra.ruleEditorSave", pageAction(this::saveEditor));
+        // Ask before another step/flow is selected, so Keep editing never shows the other step first.
+        controller.addSelectionVeto((flow, step) -> {
+            RuleEditorPage current = page;
+            if (current == null || restoring || !current.session.leftBy(flow == null ? null : flow.id(), step == null ? null : step.id())) return true;
+            return confirmLeaveEditor();
+        });
     }
 
     /** An action enabled only while the page is open, so the keys reach the tables otherwise. */
@@ -821,7 +828,7 @@ public final class RuleSummaryPanel extends JPanel {
             boxColumn.add(box, BorderLayout.NORTH);
             JPanel row = new JPanel(new BorderLayout(4, 0));
             row.setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 4));
-            row.setToolTipText(value.tooltip());
+            row.setToolTipText(Tooltips.text(value.tooltip()));
             row.setBackground(values.getBackground());
             row.add(boxColumn, BorderLayout.WEST);
             row.add(label, BorderLayout.CENTER);
@@ -838,8 +845,8 @@ public final class RuleSummaryPanel extends JPanel {
         });
         JPanel content = new JPanel(new BorderLayout(0, 6));
         JLabel hint = new JLabel("Tick the correlations to apply. New extractors are added to their producer step.");
-        hint.setToolTipText("Matched by value against earlier steps' captured responses and by name. "
-                + "LOW items (values that also appear in an earlier request) are not pre-selected.");
+        hint.setToolTipText(Tooltips.text("Matched by value against earlier steps' captured responses and by name. "
+                + "LOW items (values that also appear in an earlier request) are not pre-selected."));
         content.add(hint, BorderLayout.NORTH);
         JScrollPane scroll = new JScrollPane(list, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
