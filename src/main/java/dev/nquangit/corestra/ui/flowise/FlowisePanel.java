@@ -91,6 +91,12 @@ public final class FlowisePanel extends JPanel {
         flowTabsPanel.setManualTestingAction(copy);
     }
 
+    /** Adds "Copy group to Manual Testing" to group label menus. */
+    public void setManualGroupAction(java.util.function.BiConsumer<dev.nquangit.corestra.flow.FlowGroup,
+            java.util.List<dev.nquangit.corestra.flow.FlowDefinition>> copy) {
+        flowTabsPanel.setManualGroupAction(copy);
+    }
+
     // -------------------------------------------------------------------------
     // Internal
     // -------------------------------------------------------------------------
