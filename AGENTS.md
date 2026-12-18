@@ -220,7 +220,7 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
 - Rule clipboard/copy: `flow.rule.RuleClipboard` + `flow.rule.RuleCopy`, UI in `ui.flowise.RuleTransfer`. Read and
   write rule JSON only through `RuleClipboard` (never concatenate strings).
 - UI kit, drawers, palette, CollapsibleTabs and Watch console: see the UI conventions in `CLAUDE.md`.
-- Flowise detail pop-out (`ui.component.PopOutWindow`, one reused JFrame per workspace, real tabs reparented, bounds pref
+- Flowise and Manual Testing detail pop-out (`ui.flowise.StepDetailColumn` + `ui.component.PopOutWindow`, one reused JFrame per workspace, real tabs reparented, bounds pref
   `corestra.detailWindow.bounds` clamped to connected screens): see the Flowise layout bullet in `CLAUDE.md`.
 - Flowise Highlight view (`ui.flowise.highlight`): `RuleHighlighter` locates rules with the runtime's own code (never a
   second matcher); `HighlightText` (pretty JSON + phantom lines, exact offsets) and `HighlightPalette` are pure and

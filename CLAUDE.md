@@ -93,7 +93,9 @@ everything and registers tabs, context menus, the session-handling action and HT
   `running`/`stopping` (`applyRunState`; 400 ms double-click guard, clicks ignored 700 ms after a run ends) + ▾ (Run selected,
   Render, Reset runtime…); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`
   combo is state only). Variables: `ManualVariablesView` (source badges, key fit that survives Burp's stale header resizing
-  column, filter, changed marks, JWT/JSON detail). Layout: no Save button
+  column, filter, changed marks, JWT/JSON detail; detail stacks under the table below 600 px). Layout: left column (~450 px) =
+  `StepDetailColumn` (as Flowise): step pane over Variables · Compare · Rules · If/Then · Watch (view kept per flow id), ⧉ pop-out
+  "Corestra · Manual · flow › Step n: name" (pref `corestra.manual.detailWindow.bounds`); request | response at full height; no Save button
   (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu). Flows: a
   selector-only `FlowTabsPanel` (`TabsHost`, groups in `ProjectSettings.manualFlowGroups`, status dot `FlowStatusDot`) above the
   single workspace (empty state card when no flow); run lock = host `canSelect`/`canEdit` (tab snaps back + status line). "+" tab:
@@ -303,6 +305,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   badges; endpoint, notes and counts in the tooltip; "Clear note" in the menu, no notes editor) over the detail tabs
   Rules · Target · If/Then · Trigger (`CollapsibleTabs`, `MODE_PROPERTY`; maximized = "Step n/N · name ▾ ◀ ▶" selector,
   Ctrl+Alt+D collapses the tabs; mode/divider kept per flow in `ViewState`); request | response on the right at full height.
+  The column (split, selector, pop-out) is `ui.flowise.StepDetailColumn`, shared with Manual Testing.
   No Execution or Notes tab. Trigger tab = `TriggerTab` (summary card, Edit… shows the one-column `TriggerPanel`, step
   aggregation check box via `AggregationPanel.Part.STEP`; flow aggregation is the ⚙ Flow settings "Aggregation" page).
   If/Then rows: `ConditionActionText` sentences + last-run pill. Target tab: pill + one line + Override….
