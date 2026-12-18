@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui;
 
 import burp.api.montoya.MontoyaApi;
+import dev.nquangit.corestra.actions.HotkeyAction;
 import dev.nquangit.corestra.ui.access.AccessTestingPanel;
 import dev.nquangit.corestra.ui.access.AuthenticationPanel;
 import dev.nquangit.corestra.ui.flowise.FlowisePanel;
@@ -8,6 +9,7 @@ import dev.nquangit.corestra.ui.project.ProjectPanel;
 import dev.nquangit.corestra.ui.session.SessionHandlerPanel;
 import dev.nquangit.corestra.ui.component.OverlayHost;
 import dev.nquangit.corestra.ui.component.UiPolish;
+import dev.nquangit.corestra.ui.component.ViewRail;
 
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
@@ -17,12 +19,15 @@ import java.util.Objects;
 /**
  * The root Swing panel registered as a Burp Suite tab for the Corestra extension.
  *
- * <p>Uses a {@link JTabbedPane} with {@link JTabbedPane#TOP} tab placement as the outer shell.
- * Authentication is a shared workspace used by Flowise, Session Handler, and Access Testing.</p>
+ * <p>Root tabs ({@link JTabbedPane#TOP}): Flowise, Manual Testing, Authentication, Session Handler, Access Testing,
+ * Project. Authentication is a shared workspace used by Flowise, Session Handler, and Access Testing. The tabs sit in
+ * an {@link OverlayHost} (drawers); a {@link ViewRail} at the right edge, outside the host, holds the selected tab's
+ * views on top and the global views Watch, Global Retry and Log at the bottom (each with a show/hide hotkey).</p>
  */
 public final class CorestraRootPanel extends JPanel {
     private final JTabbedPane tabs;
     private JPanel manualTesting;
+    private final ViewRail rail;
 
     /**
      * Creates the root panel and applies the active Burp theme.
@@ -58,7 +63,7 @@ public final class CorestraRootPanel extends JPanel {
         Objects.requireNonNull(accessTestingPanel, "accessTestingPanel");
         Objects.requireNonNull(api, "api");
 
-        // Up to ten top-level tabs: scroll instead of stacking rows on small windows.
+        // Scroll instead of stacking rows on small windows.
         tabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
         tabs.addTab("Flowise", flowisePanel);
         tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Build and run reusable multi-step HTTP flows.");
@@ -95,6 +100,9 @@ public final class CorestraRootPanel extends JPanel {
             UiPolish.apply(component);
         });
         add(overlayHost, BorderLayout.CENTER);
+        // Outside the host: a drawer never covers the rail.
+        rail = new ViewRail(overlayHost, tabs);
+        add(rail, BorderLayout.EAST);
 
         ThemeCoordinator.applyTheme(this, api);
         UiPolish.apply(this);
@@ -104,56 +112,67 @@ public final class CorestraRootPanel extends JPanel {
         if (manualTesting != null) throw new IllegalStateException("Manual workspace already installed");
         manualTesting = Objects.requireNonNull(panel);
         tabs.insertTab("Manual Testing", null, panel, "Edit independent request templates and test flows manually.", 1);
+        if (panel instanceof dev.nquangit.corestra.ui.manual.ManualTestingPanel manual) manual.setViewRail(rail);
         ThemeCoordinator.applyTheme(panel, api); UiPolish.apply(panel);
     }
 
     /**
-     * Installs the Watch configuration tab immediately before the last (Project) tab.
+     * Installs Watch as a global view on the rail ({@link HotkeyAction#VIEW_WATCH}).
      *
      * @param panel Watch panel
      * @param api   Montoya API used for theming
      */
     public void installWatch(JPanel panel, MontoyaApi api) {
-        Objects.requireNonNull(panel);
-        tabs.insertTab("Watch", null, panel,
-                "Before/after state checks around Repeater requests (e.g. balance after a transfer).",
-                Math.max(0, tabs.getTabCount() - 1));
-        ThemeCoordinator.applyTheme(panel, api); UiPolish.apply(panel);
+        installGlobalView("Watch", ViewRail.Icon.EYE, "Watch: before/after state checks around Repeater requests",
+                panel, HotkeyAction.VIEW_WATCH, api);
     }
 
     /**
-     * Installs the Global Retry tab immediately before the last (Project) tab.
+     * Installs Global Retry as a global view on the rail ({@link HotkeyAction#VIEW_GLOBAL_RETRY}).
      *
      * @param panel Global Retry panel
      * @param api   Montoya API used for theming
      */
     public void installGlobalRetry(JPanel panel, MontoyaApi api) {
-        Objects.requireNonNull(panel);
-        tabs.insertTab("Global Retry", null, panel,
-                "Retry rate-limited / WAF-blocked responses on live Proxy, Repeater, Intruder and Scanner traffic.",
-                Math.max(0, tabs.getTabCount() - 1));
-        ThemeCoordinator.applyTheme(panel, api); UiPolish.apply(panel);
+        installGlobalView("Global Retry", ViewRail.Icon.RETRY,
+                "Global Retry: retry rate-limited / WAF-blocked responses on live traffic", panel,
+                HotkeyAction.VIEW_GLOBAL_RETRY, api);
     }
 
     /**
-     * Installs the Log tab immediately before the last (Project) tab. A red pill beside its title shows the
-     * number of errors and warnings reported since the tab was last shown.
+     * Installs Log as a global view on the rail ({@link HotkeyAction#VIEW_LOG}). A dot on its icon marks errors and
+     * warnings reported since the Log was last on screen (the tooltip says how many).
      *
      * @param panel Log panel
      * @param api   Montoya API used for theming
      */
     public void installLog(dev.nquangit.corestra.ui.log.LogPanel panel, MontoyaApi api) {
+        installGlobalView("Log", ViewRail.Icon.LOG, "Log: everything Corestra did at runtime (memory only)", panel,
+                HotkeyAction.VIEW_LOG, api);
+        panel.setUnseenListener(count -> rail.setNews("Log", count > 0
+                ? count + " new error" + (count == 1 ? "" : "s") + "/warning" + (count == 1 ? "" : "s") : null));
+        // Seen once the Log is really on screen (drawer shown, not stashed or behind another drawer).
+        panel.addHierarchyListener(event -> { if (panel.isShowing()) panel.markSeen(); });
+    }
+
+    private void installGlobalView(String name, ViewRail.Icon icon, String title, JPanel panel, HotkeyAction key, MontoyaApi api) {
         Objects.requireNonNull(panel);
-        tabs.insertTab("Log", null, panel, "Everything Corestra did at runtime (kept in memory only, never saved).",
-                Math.max(0, tabs.getTabCount() - 1));
-        // Tab component (title + pill): moves with the tab when later tabs are inserted; the title text stays "Log".
-        var badge = new dev.nquangit.corestra.ui.log.LogTabBadge("Log");
-        tabs.setTabComponentAt(tabs.indexOfComponent(panel), badge);
-        panel.setUnseenListener(badge::setCount);
-        tabs.addChangeListener(event -> {
-            if (tabs.getSelectedComponent() == panel) panel.markSeen();
+        rail.addView(name, icon, title, panel);
+        rail.setHotkey(name, key);
+        String id = "corestra.rail." + key.id();
+        getActionMap().put(id, new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { rail.toggle(name); }
+
+            // Window-wide, but only while Corestra is shown (like the command palette).
+            @Override public boolean isEnabled() { return isShowing(); }
         });
+        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_IN_FOCUSED_WINDOW, key, id);
         ThemeCoordinator.applyTheme(panel, api); UiPolish.apply(panel);
+    }
+
+    /** The view rail at Corestra's right edge. */
+    public ViewRail viewRail() {
+        return rail;
     }
 
     /** Titles of every top-level tab, in order. */
@@ -163,10 +182,11 @@ public final class CorestraRootPanel extends JPanel {
         return titles;
     }
 
-    /** Selects the top-level tab titled {@code title}; returns its component, or null when there is none. */
+    /** Selects the top-level tab titled {@code title}, or opens the rail view of that name (e.g. "Log"); returns its
+     *  component, or null when there is neither. */
     public java.awt.Component showTab(String title) {
         int index = tabs.indexOfTab(title);
-        if (index < 0) return null;
+        if (index < 0) return rail.show(title);
         tabs.setSelectedIndex(index);
         return tabs.getComponentAt(index);
     }

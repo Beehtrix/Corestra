@@ -408,18 +408,13 @@ public final class CorestraBootstrap {
         var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
         manualWatch.setProbeContexts(watchProbeContexts);
         manualTransport.setWatchHook(manualWatch);
-        var manualWatchPanel = manualPanel.installWatch(manualWatch);
+        manualPanel.installWatch(manualWatch);
         manualWatch.addListener(result -> javax.swing.SwingUtilities.invokeLater(() -> watchPanel.showResult(
-                result.result(), "Manual · " + manualWatchPanel.laneLabel(result.laneKey()),
+                result.result(), "Manual · " + manualPanel.watchLaneLabel(result.laneKey()),
                 new dev.nquangit.corestra.ui.watch.WatchResultHistory.Trigger(
                         dev.nquangit.corestra.integration.RequestLogText.of(result.request()), result.request(), result.variables()))));
-        // Watch console: context picker + the manual-send toggle / "Probe as" (the Manual Watch tab links there).
-        watchPanel.setContextSources(watchProbeContexts, manualWatch, manualWatchPanel::laneLabel);
-        manualWatchPanel.setOpenWatchTab(() -> {
-            if (javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JTabbedPane.class, watchPanel)
-                    instanceof javax.swing.JTabbedPane tabs) tabs.setSelectedComponent(watchPanel);
-            watchPanel.showConsole();
-        });
+        // Watch console: context picker + the manual-send toggle / "Probe as" (manual results land in its Results list).
+        watchPanel.setContextSources(watchProbeContexts, manualWatch, manualPanel::watchLaneLabel);
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
         rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);

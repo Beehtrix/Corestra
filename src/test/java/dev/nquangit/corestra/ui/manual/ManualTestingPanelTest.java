@@ -110,7 +110,7 @@ class ManualTestingPanelTest {
             var column=field("leftColumn",dev.nquangit.corestra.ui.flowise.StepDetailColumn.class);
             var tabs=field("details",JTabbedPane.class);var steps=field("steps",java.awt.Component.class);
             var split=column.split();
-            assertEquals(List.of("Variables","Compare","Rules","If/Then"),java.util.stream.IntStream.range(0,tabs.getTabCount()).mapToObj(tabs::getTitleAt).toList());
+            assertEquals(List.of("Variables","Rules","If/Then"),java.util.stream.IntStream.range(0,tabs.getTabCount()).mapToObj(tabs::getTitleAt).toList());
             assertTrue(SwingUtilities.isDescendingFrom(steps,split.getTopComponent()),"steps on top");
             assertTrue(SwingUtilities.isDescendingFrom(tabs,split.getBottomComponent()),"detail tabs below");
             var main=(javax.swing.JSplitPane)named(panel,"manualRequestListSplit");
@@ -143,12 +143,12 @@ class ManualTestingPanelTest {
     }
     @Test void detailViewIsKeptPerFlow() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();var first=manual.activeFlow();
-            var tabs=field("details",JTabbedPane.class);tabs.setSelectedIndex(3);
+            var tabs=field("details",JTabbedPane.class);tabs.setSelectedIndex(2);
             var second=validFlow("second");source.addFlow(second);panel.copyFrom(second);
             assertEquals(0,tabs.getSelectedIndex(),"new flow starts on Variables");
             tabs.setSelectedIndex(1);
             manual.setActiveFlow(manual.flows().stream().filter(f->f.id().equals(first.id())).findFirst().orElseThrow());
-            assertEquals(3,tabs.getSelectedIndex());
+            assertEquals(2,tabs.getSelectedIndex());
         });
     }
     private static java.awt.Component named(java.awt.Container root,String name){
@@ -435,6 +435,9 @@ class ManualTestingPanelTest {
             assertEquals(2,runs.size());
             runs.forEach((runId,key)->assertEquals(key.laneId(),panel.watchLaneKey(runId)));
             assertEquals("other-run",panel.watchLaneKey("other-run"));
+            // Labels in the global Watch results ("Manual · <lane>"): lane name, else a stable "Run N".
+            assertEquals(lane(1).name(),panel.watchLaneLabel(lane(1).id()));
+            assertEquals("Run 1",panel.watchLaneLabel("other-run"));assertEquals("Run 2",panel.watchLaneLabel("another"));assertEquals("Run 1",panel.watchLaneLabel("other-run"));
             assertTrue(field("progressLabel",JLabel.class).getText().contains(lane(1).name()));
             assertTrue(tabName(0).getToolTipText().startsWith("Last run per actor: Done · Done · "),tabName(0).getToolTipText());
             // Lane dots are labelled with actor names.
@@ -471,7 +474,11 @@ class ManualTestingPanelTest {
         SwingUtilities.invokeAndWait(()->{
             var compare=field("compareView",ManualCompareView.class);
             assertTrue(java.util.stream.IntStream.range(0,field("details",JTabbedPane.class).getTabCount())
-                    .anyMatch(i->"Compare".equals(field("details",JTabbedPane.class).getTitleAt(i))));
+                    .noneMatch(i->"Compare".equals(field("details",JTabbedPane.class).getTitleAt(i))),"Compare is a rail view, not a detail tab");
+            var root=new JTabbedPane();root.addTab("Manual Testing",panel);
+            var rail=new dev.nquangit.corestra.ui.component.ViewRail(new dev.nquangit.corestra.ui.component.OverlayHost(root),root);
+            panel.setViewRail(rail);
+            assertSame(compare,rail.show("Compare"));
             var row=compare.result().rows().getFirst();
             var cells=List.copyOf(row.cells().values());
             assertEquals(201,cells.get(0).status());assertEquals(403,cells.get(1).status());

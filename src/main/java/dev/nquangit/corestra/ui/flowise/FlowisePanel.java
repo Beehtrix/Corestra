@@ -1,22 +1,14 @@
 package dev.nquangit.corestra.ui.flowise;
 
-import dev.nquangit.corestra.ui.component.WrappedText;
 
 import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.SwingConstants;
-import javax.swing.UIManager;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
-import java.awt.Font;
-import java.awt.GridBagLayout;
 import java.util.Objects;
 
 /**
@@ -102,38 +94,12 @@ public final class FlowisePanel extends JPanel {
     // -------------------------------------------------------------------------
 
     private JPanel buildEmptyState() {
-        JLabel title = new JLabel("Build your first HTTP flow", SwingConstants.CENTER);
-        Font base = UIManager.getFont("Label.font");
-        if (base != null) title.setFont(base.deriveFont(Font.BOLD, base.getSize2D() + 2f));
-
-        var hint = new WrappedText(
-                "Capture a request from Burp or create a flow, then add extraction, "
-                        + "injection, conditions, and execution rules.");
-        hint.setForeground(UIManager.getColor("Label.disabledForeground"));
-
         StyledButton createBtn = StyledButton.primary("+ New Flow");
         createBtn.setToolTipText("Create the first flow");
         createBtn.addActionListener(e -> addFlow());
-
-        JPanel inner = new JPanel();
-        inner.setLayout(new BoxLayout(inner, BoxLayout.Y_AXIS));
-        inner.setOpaque(false);
-        title.setAlignmentX(0.5f);
-        hint.setAlignmentX(0.5f);
-        createBtn.setAlignmentX(0.5f);
-        inner.add(title);
-        inner.add(Box.createVerticalStrut(6));
-        inner.add(hint);
-        inner.add(Box.createVerticalStrut(14));
-        inner.add(createBtn);
-
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(javax.swing.BorderFactory.createEmptyBorder(24, 24, 24, 24));
-        java.awt.GridBagConstraints constraints = new java.awt.GridBagConstraints();
-        constraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        constraints.weightx = 1;
-        panel.add(inner, constraints);
-        return panel;
+        return dev.nquangit.corestra.ui.component.EmptyStateCard.create("Build your first HTTP flow",
+                "Capture a request from Burp or create a flow, then add extraction, "
+                        + "injection, conditions, and execution rules.", createBtn);
     }
 
     private void refresh() {

@@ -224,12 +224,12 @@ public final class FormDialogs {
         return size.width + "x" + size.height;
     }
 
-    private static String read(String key) {
+    static String read(String key) {
         Function<String, String> reader = sizeReader;
         return reader == null ? null : reader.apply(SIZE_PREFIX + key);
     }
 
-    private static void write(String key, String value) {
+    static void write(String key, String value) {
         BiConsumer<String, String> writer = sizeWriter;
         if (writer != null) writer.accept(SIZE_PREFIX + key, value);
     }

@@ -145,23 +145,31 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JCheckBox keepVariables = new JCheckBox("Keep variables when changing session");
     private final JCheckBox applyInjectRules = new JCheckBox("Apply inject rules for this request", true);
     private JTabbedPane details;
-    /** Steps over the detail tabs (Variables · Compare · Rules · If/Then · Watch); view kept per flow. */
+    /** Steps over the detail tabs (Variables · Rules · If/Then); view kept per flow. */
     private final StepDetailColumn leftColumn;
     private final Map<String, StepDetailColumn.ViewState> viewStates = new HashMap<>();
     java.util.function.Supplier<dev.nquangit.corestra.ui.component.PopOutWindow> popOutFactory; // tests: a headless window
     static final int LEFT_COLUMN_WIDTH = 450;
     static final String POP_OUT_BOUNDS_KEY = "corestra.manual.detailWindow.bounds";
     private final ManualCompareView compareView;
-    private ManualWatchPanel watchPanel;
+    private dev.nquangit.corestra.ui.component.ViewRail rail;
+    private JComponent railRegion;
 
-    /** Adds the Watch details tab (run toggle, Probe as, results) over the shared manual Watch hook. */
-    public ManualWatchPanel installWatch(dev.nquangit.corestra.manual.ManualWatchHook hook) {
-        if (watchPanel == null) {
-            watchPanel = new ManualWatchPanel(hook); details.addTab("Watch", watchPanel);
-            hook.setLaneResolver(this::watchLaneKey);
-            watchPanel.setLaneNames(this::laneName);
-        }
-        return watchPanel;
+    /** Puts this tab's Compare view on the root rail; it floats over the request | response area; news dot when actors differ. */
+    public void setViewRail(dev.nquangit.corestra.ui.component.ViewRail rail) {
+        this.rail = rail;
+        rail.addView("Compare", dev.nquangit.corestra.ui.component.ViewRail.Icon.COMPARE, "Compare actors (steps × actors matrix, pair diff)", compareView, this, railRegion);
+        compareView.setOnResult(differs -> rail.setNews("Compare", differs));
+    }
+
+    /** Resolves manual runs to their lane for the shared Watch hook; results are shown in the global Watch view. */
+    public void installWatch(dev.nquangit.corestra.manual.ManualWatchHook hook) { hook.setLaneResolver(this::watchLaneKey); }
+    private final Map<String, String> watchRunNames = new LinkedHashMap<>();
+    /** Display name of a Watch lane key: its lane name, else "Run N" (stable per key). EDT. */
+    public String watchLaneLabel(String key) {
+        String name = laneName(key);
+        if (name != null && !name.isBlank()) return name;
+        return watchRunNames.computeIfAbsent(key, k -> "Run " + (watchRunNames.size() + 1));
     }
     /** Watch lane key of a manual run: its lane id; unknown runs keep their run id (shown as "Run N"). Any thread. */
     String watchLaneKey(String runId) { var key = runLanes.get(runId); return key == null ? runId : key.laneId(); }
@@ -256,11 +264,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         responseView.add(rightHeader, BorderLayout.NORTH);
         viewChanged();
         for (JPanel view : List.of(requestView, responseView)) { view.setMinimumSize(new Dimension(0, 0)); view.setPreferredSize(new Dimension(100, 100)); }
-        JSplitPane messages = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, requestView, responseView); messages.setResizeWeight(.5);
+        // Keeps its ratio when a pinned drawer or a theme change resizes the area (a plain JSplitPane drifts to one side).
+        JSplitPane messages = new dev.nquangit.corestra.ui.component.ProportionalSplitPane(JSplitPane.HORIZONTAL_SPLIT, requestView, responseView, .5);
         editors.add(messages, BorderLayout.CENTER);
         details = new JTabbedPane();
         details.addTab("Variables", variablePanel());
-        details.addTab("Compare", compareView);
         JPanel rules = new JPanel(new BorderLayout());
         JPanel ruleControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         applyInjectRules.setName("manualApplyInjectRules");
@@ -280,9 +288,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         leftColumn = new StepDetailColumn("manual", controller, left, details, "Manual",
                 () -> popOutFactory != null ? popOutFactory.get() : StepDetailColumn.window(api, POP_OUT_BOUNDS_KEY));
         leftColumn.bindToggleKey(this);
-        var split = new StableSidebarSplitPane(leftColumn, dev.nquangit.corestra.ui.flowise.FlowSettingsPanel.withStepDetail(controller,
+        JComponent editorArea = dev.nquangit.corestra.ui.flowise.FlowSettingsPanel.withStepDetail(controller,
                 new FlowEditorLogPanel(editors, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)),
-                new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access)), LEFT_COLUMN_WIDTH);
+                new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access));
+        railRegion = editorArea; // rail views (root rail, right edge) float over the request | response area
+        var split = new StableSidebarSplitPane(leftColumn, editorArea, LEFT_COLUMN_WIDTH);
         split.setMaxSidebarRatio(0.45); // the editors keep at least 55% of the width
         split.setName("manualRequestListSplit");
         stepHeader.add(split.collapseButton(), BorderLayout.EAST); // top row of the sidebar, like Flowise's toolbar toggle
@@ -579,29 +589,14 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
 
     /** Shown instead of the workspace while there is no manual flow (like Flowise's first-flow screen). */
     private JComponent emptyState() {
-        JLabel title = new JLabel("Start a manual test", SwingConstants.CENTER);
-        Font base = UIManager.getFont("Label.font");
-        if (base != null) title.setFont(base.deriveFont(Font.BOLD, base.getSize2D() + 2f));
-        var hint = new WrappedText("Copy a Flowise flow or group, send requests from Burp (Corestra → Send to Manual Testing), "
-                + "or create an empty flow. Requests are sent only by Run buttons.");
-        hint.setForeground(UIManager.getColor("Label.disabledForeground"));
         StyledButton create = StyledButton.primary("+ New flow");
         create.setName("manualEmptyNew");
         create.addActionListener(e -> guarded(this::newDraft).run());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 0)); buttons.setOpaque(false);
-        buttons.add(create);
-        for (var entry : List.<Map.Entry<String, Runnable>>of(Map.entry("Copy from Flowise…", this::chooseSource),
-                Map.entry("Copy Flowise group…", this::chooseSourceGroup))) {
-            JButton b = StyledButton.neutral(entry.getKey()); b.addActionListener(e -> guarded(entry.getValue()).run()); buttons.add(b);
-        }
-        JPanel inner = new JPanel(); inner.setLayout(new BoxLayout(inner, BoxLayout.Y_AXIS)); inner.setOpaque(false);
-        for (JComponent c : List.<JComponent>of(title, hint, buttons)) c.setAlignmentX(0.5f);
-        inner.add(title); inner.add(Box.createVerticalStrut(6)); inner.add(hint); inner.add(Box.createVerticalStrut(14)); inner.add(buttons);
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
-        GridBagConstraints c = new GridBagConstraints(); c.fill = GridBagConstraints.HORIZONTAL; c.weightx = 1;
-        panel.add(inner, c);
-        return panel;
+        JButton copy = StyledButton.neutral("Copy from Flowise…"); copy.addActionListener(e -> guarded(this::chooseSource).run());
+        JButton copyGroup = StyledButton.neutral("Copy Flowise group…"); copyGroup.addActionListener(e -> guarded(this::chooseSourceGroup).run());
+        return dev.nquangit.corestra.ui.component.EmptyStateCard.create("Start a manual test",
+                "Copy a Flowise flow or group, send requests from Burp (Corestra → Send to Manual Testing), "
+                        + "or create an empty flow. Requests are sent only by Run buttons.", create, copy, copyGroup);
     }
 
     private JButton button(String label, Runnable action) {

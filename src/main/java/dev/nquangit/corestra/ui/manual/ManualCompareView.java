@@ -221,6 +221,11 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         scheduleMatrix(false);
     }
 
+    private Consumer<Boolean> onResult;
+
+    /** Called on the EDT after each new matrix build with "some step differs between actors". */
+    public void setOnResult(Consumer<Boolean> onResult) { this.onResult = onResult; }
+
     /** The current mark map (same instance the caller passed). */
     public Map<String, ManualMark> marks() { return marks; }
 
@@ -259,6 +264,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
                 if (generation != matrixGeneration) return;
                 result = built;
                 showMatrix();
+                if (onResult != null) onResult.accept(built.rows().stream().anyMatch(r -> !r.allEqual()));
                 status.setText("Facts only (no verdict). Groups: equal status + body after ignore rules.");
                 if (pairStep != null) schedulePair(); // refresh the open pair with the new exchanges
             });

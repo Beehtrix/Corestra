@@ -220,7 +220,7 @@ public final class FlowSettingsPanel extends JPanel {
                 drawer[0] = Drawer.open(panel, new Drawer.Spec("Flow settings · " + ChooserPopup.clip(flow.name(), 40))
                         .sections(settings.drawerSections())
                         .footerText("Saved automatically · Esc to close")
-                        .width(0.7, 520, 1100)
+                        .width(0.7, 520, 1100).key("flowise.flowSettings")
                         .onClosed(() -> {
                             controller.showFlowSettings(false);
                             if (controller.flowSettingsSelected()) {
