@@ -212,7 +212,7 @@ class FlowisePerformanceTest {
       JPanel host = (JPanel) tabs.getComponentAt(0);
       var workspace = (FlowWorkspacePanel) host.getComponent(0);
       var split = (JSplitPane) workspace.getComponent(0);
-      var stepList = (StepListPanel) split.getLeftComponent();
+      var stepList = component(workspace, StepListPanel.class);
       var scroll = (JScrollPane) stepList.getComponent(0);
       var rows = (JPanel) scroll.getViewport().getView();
       java.awt.Color selectedBackground = rows.getComponent(0).getBackground();
@@ -239,13 +239,18 @@ class FlowisePerformanceTest {
       assertEquals(normalBackground, rows.getComponent(2).getBackground());
       // A click on a nested label must follow the same selection path as a row click.
       var row = (JPanel) rows.getComponent(1);
-      var text = (JPanel) ((java.awt.BorderLayout) row.getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
-      clickRequest(text.getComponent(0));
+      clickRequest(((java.awt.BorderLayout) row.getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER));
       assertEquals(second.id(), controller.selectedStep().id());
       assertEquals(selectedBackground, rows.getComponent(1).getBackground());
       controller.setSelectedStep(null);
       for (int index = 0; index < 3; index++) assertEquals(normalBackground, rows.getComponent(index).getBackground());
     });
+  }
+
+  static <T extends java.awt.Component> T component(java.awt.Component root, Class<T> type) {
+    if (type.isInstance(root)) return type.cast(root);
+    if (root instanceof java.awt.Container c) for (var child : c.getComponents()) { var found = component(child, type); if (found != null) return found; }
+    return null;
   }
 
   private static void clickRequest(java.awt.Component component) {
@@ -357,9 +362,17 @@ class FlowisePerformanceTest {
               if (selectedBackground == null) selectedBackground = selected.getBackground();
               assertEquals(selectedBackground, selected.getBackground(), "Progress must not overwrite selection");
               assertEquals(state, selected.getClientProperty("executionState"));
-              assertTrue(labelTexts(selected).contains(state.label()));
-              assertTrue(contrast(findLabel(selected, state.label()).getForeground(), selected.getBackground()) >= 4.5,
-                  "Execution state must stay readable on the selection background");
+              if (presentation == StepListPanel.Presentation.COMPACT) {
+                assertTrue(labelTexts(selected).contains(state.label()));
+                assertTrue(contrast(findLabel(selected, state.label()).getForeground(), selected.getBackground()) >= 4.5,
+                    "Execution state must stay readable on the selection background");
+              } else if (state != dev.nquangit.corestra.manual.ManualRunProgress.State.NOT_RUN
+                  && state != dev.nquangit.corestra.manual.ManualRunProgress.State.SKIPPED) {
+                // One-line Flowise rows: the run state is the status pill (code or ✗ / … / ■) and the row tooltip.
+                var pill = (JLabel) named(selected, "requestHttpStatus");
+                assertEquals(StepListPanel.pillText(progress), pill.getText(), state.toString());
+                assertTrue(selected.getToolTipText().contains(state.label()), selected.getToolTipText());
+              }
               var name = findLabel(selected, first.name());
               assertTrue(contrast(name.getForeground(), selected.getBackground()) >= 4.5, "Selected name must be readable");
               controller.setSelectedStep(second);
@@ -418,7 +431,7 @@ class FlowisePerformanceTest {
   }
   private static double linear(int channel) { double value = channel / 255.; return value <= .04045 ? value / 12.92 : Math.pow((value + .055) / 1.055, 2.4); }
 
-  @Test void flowiseUsesRoomierRowsWithSmallRuleBadgesWhileCompactLayoutStaysUnchanged() throws Exception {
+  @Test void flowiseUsesOneLineRowsAndALeftColumnWithStepsOverDetailTabs() throws Exception {
     SwingUtilities.invokeAndWait(() -> {
       try {
         var persistence = persistence();
@@ -432,29 +445,62 @@ class FlowisePerformanceTest {
         var action = new dev.nquangit.corestra.flow.control.StepAction("a", "Stop", true, dev.nquangit.corestra.flow.control.StepActionType.BREAK_FLOW, Map.of());
         var conditions = new dev.nquangit.corestra.flow.control.StepConditionActionRule("c", "Rules", true,
             dev.nquangit.corestra.flow.control.ConditionMatchPolicy.ALL, List.of(), List.of(action));
-        var step = f.steps().getFirst().withExtractRules(List.of(extract)).withInjectRules(List.of(inject)).withConditionActionRules(List.of(conditions));
+        var step = f.steps().getFirst().withExtractRules(List.of(extract)).withInjectRules(List.of(inject))
+            .withConditionActionRules(List.of(conditions)).withNotes("remember the nonce");
         controller.addFlow(new FlowDefinition(f.id(), f.name(), f.description(), true, List.of(step), f.rules(), f.aggregation(), f.triggerConfig()));
         controller.setActiveFlow(controller.flows().getFirst());
         var tabs = new FlowTabsPanel(controller, api(persistence), null, new FlowExecutionLog());
         var field = FlowTabsPanel.class.getDeclaredField("workspace"); field.setAccessible(true);
         var workspace = (FlowWorkspacePanel) field.get(tabs); var split = (JSplitPane) workspace.getComponent(0);
-        split.setSize(1100, 650); split.doLayout(); assertEquals((1100 - split.getDividerSize()) / 3, split.getLeftComponent().getWidth());
-        split.setSize(1900, 650); split.doLayout(); assertEquals(380, split.getLeftComponent().getWidth());
+        split.setSize(1900, 650); split.doLayout(); assertEquals(FlowWorkspacePanel.LEFT_COLUMN_WIDTH, split.getLeftComponent().getWidth());
+        split.setSize(900, 650); split.doLayout(); assertEquals((int) ((900 - split.getDividerSize()) * FlowWorkspacePanel.MAX_LEFT_RATIO), split.getLeftComponent().getWidth());
         assertEquals(1, count(workspace, "requestSendMode"));
         assertFalse(stepHeaderPresent(workspace), "step header row (name field) must be gone; rename lives in the step list");
-        var flowise = (StepListPanel) split.getLeftComponent(); var compact = new StepListPanel(controller);
-        var method = (JLabel) named(flowise, "flowiseMethodBadge"); assertNotNull(method);
-        var badges = new ArrayList<JLabel>(); ruleBadges(flowise, badges); assertEquals(3, badges.size());
-        assertEquals(List.of("E 1", "I 1", "C 1"), badges.stream().map(JLabel::getText).toList());
-        for (var b : badges) { assertTrue(b.getFont().getSize2D() < method.getFont().getSize2D()); assertTrue(b.getPreferredSize().height < method.getPreferredSize().height); }
+
+        // Left column = steps over detail tabs; the request/response editors are on the right.
+        var column = (JPanel) split.getLeftComponent();
+        assertEquals("flowLeftColumn", column.getName());
+        var leftSplit = component(column, dev.nquangit.corestra.ui.component.CollapsibleTabs.class);
+        assertTrue(leftSplit.getTopComponent() instanceof StepListPanel);
+        var detail = component(leftSplit.getBottomComponent(), javax.swing.JTabbedPane.class);
+        var titles = new ArrayList<String>();
+        for (int i = 0; i < detail.getTabCount(); i++) titles.add(detail.getTitleAt(i));
+        assertEquals(List.of("Rules", "Target", "If/Then", "Trigger"), titles);
+        assertNull(component(column, RequestResponsePanel.class));
+        assertNotNull(component(split.getRightComponent(), RequestResponsePanel.class));
+
+        // Maximized tabs hide the steps behind the one-line selector; restoring brings the list back.
+        var selector = named(column, "flowStepSelector");
+        assertFalse(selector.isVisible());
+        leftSplit.setMode(dev.nquangit.corestra.ui.component.CollapsibleTabs.Mode.MAXIMIZED);
+        assertTrue(selector.isVisible());
+        assertTrue(((javax.swing.JButton) named(column, "flowStepPicker")).getText().startsWith("Step 1/1 · "));
+        leftSplit.setMode(dev.nquangit.corestra.ui.component.CollapsibleTabs.Mode.COLLAPSED);
+        assertFalse(selector.isVisible());
+        assertTrue(leftSplit.getTopComponent() instanceof StepListPanel, "collapse keeps the steps in the column");
+        leftSplit.setMode(dev.nquangit.corestra.ui.component.CollapsibleTabs.Mode.NORMAL);
+
+        // One-line rows: position, method, name, E/I/⑂ If badges; endpoint and notes only in the tooltip.
+        var flowise = (StepListPanel) leftSplit.getTopComponent(); var compact = new StepListPanel(controller);
+        assertNotNull(named(flowise, "flowiseMethodBadge"));
+        var badges = new ArrayList<JLabel>(); ruleBadges(flowise, badges);
+        assertEquals(List.of("E1", "I1"), badges.stream().map(JLabel::getText).toList());
+        assertEquals("⑂ If", ((JLabel) named(flowise, "stepIfThenBadge")).getText());
         assertNull(named(compact, "flowiseRuleBadge")); assertTrue(labelTexts(compact).contains("E1 · I1 · C1"));
         var rowsField = StepListPanel.class.getDeclaredField("listContainer"); rowsField.setAccessible(true);
-        assertTrue(((JPanel) rowsField.get(flowise)).getComponent(0).getPreferredSize().height > ((JPanel) rowsField.get(compact)).getComponent(0).getPreferredSize().height);
-        layoutTree(flowise);
         var row = (JPanel) ((JPanel) rowsField.get(flowise)).getComponent(0);
-        var text = (JPanel) ((java.awt.BorderLayout) row.getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
-        var name = text.getComponent(0);
-        assertTrue(SwingUtilities.convertPoint(name, 0, name.getHeight(), row).y <= SwingUtilities.convertPoint(method, 0, 0, row).y);
+        assertTrue(row.getPreferredSize().height < ((JPanel) rowsField.get(compact)).getComponent(0).getPreferredSize().height);
+        assertTrue(row.getToolTipText().contains("Notes: remember the nonce"), row.getToolTipText());
+        assertTrue(row.getToolTipText().contains("Extract 1 · Inject 1 · If/Then 1"), row.getToolTipText());
+        assertFalse(labelTexts(row).contains("remember the nonce"));
+
+        // The ⑂ If badge opens the If/Then tab.
+        detail.setSelectedIndex(0);
+        var ifBadge = named(row, "stepIfThenBadge");
+        long now = System.currentTimeMillis();
+        ifBadge.dispatchEvent(new java.awt.event.MouseEvent(ifBadge, java.awt.event.MouseEvent.MOUSE_CLICKED, now, 0, 2, 2, 1, false,
+            java.awt.event.MouseEvent.BUTTON1));
+        assertEquals(FlowWorkspacePanel.IF_THEN_TAB, detail.getSelectedIndex());
         assertEquals(4, created);
       } catch (Exception e) { throw new RuntimeException(e); }
     });
