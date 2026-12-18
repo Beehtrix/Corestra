@@ -191,6 +191,7 @@ public final class CorestraBootstrap {
         ServiceRegistry registry = new ServiceRegistry(api, flowRepository, flowEngine);
         registry.registerCloseable(() -> CorestraLog.install(null));
         registry.registerCloseable(TransformGroups::reset);
+        registry.registerCloseable(dev.nquangit.corestra.ui.component.PopOutWindow::disposeAll);
         registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpReplayGuard::reset);
         registry.registerCloseable(() -> dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(0));
         registry.registerCloseable(() -> dev.nquangit.corestra.integration.ResponseDebugHeaders.setEnabled(false));

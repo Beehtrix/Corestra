@@ -6,19 +6,31 @@ import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
+import dev.nquangit.corestra.actions.HotkeyAction;
+import dev.nquangit.corestra.ui.ThemeCoordinator;
 import dev.nquangit.corestra.ui.component.CollapsibleTabs;
+import dev.nquangit.corestra.ui.component.HotkeyBinder;
+import dev.nquangit.corestra.ui.component.IconButton;
 import dev.nquangit.corestra.ui.component.MenuGroup;
+import dev.nquangit.corestra.ui.component.PopOutWindow;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UiPolish;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.util.ArrayList;
@@ -36,6 +48,8 @@ import java.util.Objects;
  *       one-line "Step n/N · name ▾" selector with ◀ ▶; collapsing them (Ctrl+Alt+D) gives the steps the column.</li>
  *   <li><b>Right:</b> {@link RequestResponsePanel} (request | response) at full height.</li>
  * </ul>
+ * The ⧉ strip button moves the detail tabs themselves (never a copy) into one {@link PopOutWindow} per workspace,
+ * e.g. on a second monitor; the left column then shows the steps at full height over a "Bring back · Focus" bar.
  */
 public final class FlowWorkspacePanel extends JPanel {
 
@@ -44,7 +58,17 @@ public final class FlowWorkspacePanel extends JPanel {
     /** The request/response editors keep at least 55% of the width. */
     static final double MAX_LEFT_RATIO = 0.45;
     static final int RULES_TAB = 0, TARGET_TAB = 1, IF_THEN_TAB = 2, TRIGGER_TAB = 3;
+    static final String POP_OUT_BOUNDS_KEY = "corestra.detailWindow.bounds";
+    private static final String TOGGLE_DETAILS = "corestra.flowise.toggleDetails";
+    private static final String POP_OUT_TIP = "Pop out details to a separate window";
     private final FlowWorkspaceController controller;
+    private final MontoyaApi api;
+    private final StepListPanel stepList;
+    private final JPanel leftColumn = new JPanel(new BorderLayout());
+    private final IconButton popOutButton = new IconButton(IconButton.Glyph.POP_OUT, POP_OUT_TIP, null, this::togglePopOut);
+    private PopOutWindow popOut; // created on first use; disposed when this panel leaves the UI or on unload
+    private JPanel poppedColumn; // steps + "Details are in a separate window" bar, while popped out
+    java.util.function.Supplier<PopOutWindow> popOutFactory; // tests: a headless window
     private final JTabbedPane detailTabs;
     private final CollapsibleTabs leftSplit;
     private final StableSidebarSplitPane mainSplit;
@@ -88,9 +112,9 @@ public final class FlowWorkspacePanel extends JPanel {
             FlowExecutionLog executionLog) {
         super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller, "controller");
-        Objects.requireNonNull(api, "api");
+        this.api = Objects.requireNonNull(api, "api");
 
-        StepListPanel stepList = new StepListPanel(controller, accessController, StepListPanel.Presentation.FLOWISE);
+        stepList = new StepListPanel(controller, accessController, StepListPanel.Presentation.FLOWISE);
         RequestResponsePanel reqResp = new RequestResponsePanel(controller, api, executionLog);
         detailTabs = buildDetailTabs(controller, reqResp, accessController);
 
@@ -113,8 +137,8 @@ public final class FlowWorkspacePanel extends JPanel {
             }
         });
         leftSplit.addPropertyChangeListener(CollapsibleTabs.MODE_PROPERTY, event -> updateStepSelector());
+        leftSplit.addStripButton(popOutButton);
 
-        JPanel leftColumn = new JPanel(new BorderLayout());
         leftColumn.setName("flowLeftColumn");
         leftColumn.add(buildStepSelector(), BorderLayout.NORTH);
         leftColumn.add(leftSplit, BorderLayout.CENTER);
@@ -126,7 +150,12 @@ public final class FlowWorkspacePanel extends JPanel {
         mainSplit = new StableSidebarSplitPane(leftColumn, FlowSettingsPanel.withStepDetail(controller, editorLog, settings), LEFT_COLUMN_WIDTH);
         mainSplit.setMaxSidebarRatio(MAX_LEFT_RATIO);
         mainSplit.setName("flowRequestListSplit");
-        leftSplit.bindToggleKey(this);
+        getActionMap().put(TOGGLE_DETAILS, new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent event) {
+                if (isPoppedOut()) popOut.focus(); else leftSplit.toggleCollapsed();
+            }
+        });
+        HotkeyBinder.bind(this, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, HotkeyAction.TOGGLE_DETAILS, TOGGLE_DETAILS);
         reqResp.highlight().bindToggleKey(this);
 
         AddStepActions addStep = new AddStepActions(controller, api);
@@ -138,7 +167,106 @@ public final class FlowWorkspacePanel extends JPanel {
         add(new FlowToolbar(controller, accessController, mainSplit.collapseButton(),
                 new RequestSendModeControl(controller), editorLog.viewSwitch(), stepList::setExecutionStatuses), BorderLayout.NORTH);
         controller.addFlowChangeListener(this::updateStepSelector);
+        controller.addFlowChangeListener(this::updatePopOutTitle);
         updateStepSelector();
+    }
+
+    /** Leaving the UI for good (not a flow switch, which re-adds this panel at once) closes the detail window. */
+    @Override public void removeNotify() {
+        super.removeNotify();
+        SwingUtilities.invokeLater(() -> {
+            if (!isDisplayable() && popOut != null) {
+                popOut.dispose();
+                popOut = null;
+            }
+        });
+    }
+
+    boolean isPoppedOut() {
+        return popOut != null && popOut.isOpen();
+    }
+
+    private void togglePopOut() {
+        if (isPoppedOut()) popOut.close(); else popOut();
+    }
+
+    /** Moves the detail tabs (not a copy) into the detail window; already out = brings that window to front. */
+    void popOut() {
+        if (isPoppedOut()) {
+            popOut.focus();
+            return;
+        }
+        if (popOut == null) popOut = popOutFactory != null ? popOutFactory.get() : newPopOutWindow();
+        Component tabs = leftSplit.getBottomComponent(); // the tabs with their strip buttons
+        JPanel content = new JPanel(new BorderLayout());
+        content.add(tabs, BorderLayout.CENTER);
+        poppedColumn = new JPanel(new BorderLayout());
+        poppedColumn.add(stepList, BorderLayout.CENTER);
+        poppedColumn.add(poppedBar(), BorderLayout.SOUTH);
+        leftColumn.remove(leftSplit);
+        leftColumn.add(poppedColumn, BorderLayout.CENTER);
+        leftColumn.revalidate();
+        leftColumn.repaint();
+        leftSplit.setSplitButtonsVisible(false);
+        popOutButton.setGlyph(IconButton.Glyph.DOCK, "Bring details back (Esc in the window)");
+        updatePopOutTitle();
+        popOut.open(content, () -> dock(tabs));
+        updateStepSelector();
+    }
+
+    /** Puts the tabs back into the left column, keeping the split's divider and mode (also if changed meanwhile). */
+    private void dock(Component tabs) {
+        int divider = leftSplit.normalDividerLocation();
+        CollapsibleTabs.Mode mode = leftSplit.mode();
+        leftColumn.remove(poppedColumn);
+        poppedColumn = null;
+        leftSplit.setTopComponent(stepList);
+        leftSplit.setBottomComponent(tabs);
+        leftColumn.add(leftSplit, BorderLayout.CENTER);
+        leftSplit.setSplitButtonsVisible(true);
+        popOutButton.setGlyph(IconButton.Glyph.POP_OUT, POP_OUT_TIP);
+        leftColumn.revalidate();
+        leftColumn.repaint();
+        SwingUtilities.invokeLater(() -> { // after the split has its size again
+            if (divider > 0) leftSplit.setDividerLocation(divider);
+            leftSplit.setMode(mode);
+            updateStepSelector();
+        });
+    }
+
+    private PopOutWindow newPopOutWindow() {
+        var prefs = api.persistence().preferences();
+        return PopOutWindow.frame(api.userInterface().swingUtils().suiteFrame(), root -> {
+            ThemeCoordinator.applyTheme(root, api); // Burp re-themes this tree on theme changes
+            UiPolish.apply(root);
+        }, POP_OUT_BOUNDS_KEY, prefs::getString, prefs::setString);
+    }
+
+    private JPanel poppedBar() {
+        JPanel bar = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 3));
+        bar.setName("flowDetailsPoppedOut");
+        bar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UiPalette.hairline()));
+        JLabel text = new JLabel("Details are in a separate window ·");
+        text.setForeground(UiPalette.muted());
+        StyledButton back = StyledButton.ghost("Bring back");
+        back.addActionListener(event -> { if (popOut != null) popOut.close(); });
+        StyledButton focus = StyledButton.ghost("Focus");
+        focus.addActionListener(event -> { if (popOut != null) popOut.focus(); });
+        bar.add(text);
+        bar.add(back);
+        bar.add(focus);
+        return bar;
+    }
+
+    private void updatePopOutTitle() {
+        if (popOut != null) popOut.setTitle(popOutTitle(controller.activeFlow(), controller.selectedStep()));
+    }
+
+    /** "Corestra · flow › Step n: step" for the detail window. */
+    static String popOutTitle(FlowDefinition flow, FlowStep step) {
+        String title = "Corestra · " + (flow == null ? "no flow" : flow.name());
+        int index = flow == null || step == null ? -1 : indexOf(flow, step.id());
+        return index < 0 ? title : title + " › Step " + (index + 1) + ": " + step.name();
     }
 
     // Preserve per-flow view preferences without retaining another native editor workspace.
@@ -179,7 +307,8 @@ public final class FlowWorkspacePanel extends JPanel {
     /** Selects detail tab {@code index}, un-collapsing the detail section when needed. */
     void showDetailTab(int index) {
         detailTabs.setSelectedIndex(index);
-        if (leftSplit.mode() == CollapsibleTabs.Mode.COLLAPSED) leftSplit.setMode(CollapsibleTabs.Mode.NORMAL);
+        if (isPoppedOut()) popOut.focus();
+        else if (leftSplit.mode() == CollapsibleTabs.Mode.COLLAPSED) leftSplit.setMode(CollapsibleTabs.Mode.NORMAL);
     }
 
     // -------------------------------------------------------------------------
@@ -212,7 +341,7 @@ public final class FlowWorkspacePanel extends JPanel {
     }
 
     private void updateStepSelector() {
-        boolean listHidden = leftSplit.mode() == CollapsibleTabs.Mode.MAXIMIZED;
+        boolean listHidden = !isPoppedOut() && leftSplit.mode() == CollapsibleTabs.Mode.MAXIMIZED;
         FlowDefinition flow = controller.activeFlow();
         FlowStep step = controller.selectedStep();
         int index = flow == null || step == null ? -1 : indexOf(flow, step.id());

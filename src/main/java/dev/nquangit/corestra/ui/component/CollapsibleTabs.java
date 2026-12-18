@@ -41,6 +41,7 @@ public final class CollapsibleTabs extends JSplitPane {
     private static final String TOGGLE_ACTION = "corestra.toggleDetails";
     private final JTabbedPane tabs;
     private final IconButton maximize, collapse;
+    private final JPanel buttons;
     private State state = State.NORMAL;
     private boolean internal;
     private final AWTEventListener tabMouse = this::tabMouse;
@@ -51,7 +52,7 @@ public final class CollapsibleTabs extends JSplitPane {
         this.tabs = Objects.requireNonNull(tabs, "tabs");
         maximize = new IconButton(IconButton.Glyph.MAXIMIZE, "Maximize details (double-click a tab)", null, this::toggleMaximized);
         collapse = new IconButton(IconButton.Glyph.CHEVRON_DOWN, "Collapse details", HotkeyAction.TOGGLE_DETAILS, this::toggleCollapsed);
-        JPanel buttons = new JPanel(new GridBagLayout()); // centres the buttons vertically in the tab row
+        buttons = new JPanel(new GridBagLayout()); // centres the buttons vertically in the tab row
         buttons.setOpaque(false);
         GridBagConstraints gap = new GridBagConstraints();
         gap.insets = new Insets(0, 1, 0, 1);
@@ -77,6 +78,21 @@ public final class CollapsibleTabs extends JSplitPane {
         setBottomComponent(bottom);
         editors.setMinimumSize(new Dimension(0, 0));
         bottom.setMinimumSize(new Dimension(0, 0));
+    }
+
+    /** Puts {@code button} first in the tab-strip button group (before maximize / collapse). */
+    public void addStripButton(JComponent button) {
+        GridBagConstraints gap = new GridBagConstraints();
+        gap.insets = new Insets(0, 1, 0, 1);
+        buttons.add(button, gap, 0);
+        if (buttons.getParent() != null) buttons.getParent().setMinimumSize(buttons.getPreferredSize()); // never pushed out
+        buttons.revalidate();
+    }
+
+    /** Hides maximize / collapse while the tabs are shown outside this split (pop-out window). */
+    public void setSplitButtonsVisible(boolean visible) {
+        maximize.setVisible(visible);
+        collapse.setVisible(visible);
     }
 
     /** Binds the customizable collapse key ({@link HotkeyAction#TOGGLE_DETAILS}) while focus is inside {@code scope}. */
