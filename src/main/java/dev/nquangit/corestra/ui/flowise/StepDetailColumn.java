@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.actions.HotkeyAction;
 import dev.nquangit.corestra.flow.FlowDefinition;
@@ -63,6 +64,7 @@ public final class StepDetailColumn extends JPanel {
     private final IconButton popOutButton = new IconButton(IconButton.Glyph.POP_OUT, POP_OUT_TIP, null, this::togglePopOut);
     private PopOutWindow popOut; // created on first use; disposed when this column leaves the UI or on unload
     private JPanel poppedColumn; // steps + "Details are in a separate window" bar, while popped out
+    private JComponent hotkeyScope; // the panel whose hotkeys (Ctrl+S, Ctrl+Alt+D, …) also work inside the detail window
     private final JPanel stepSelector = new JPanel(new BorderLayout(2, 0));
     private final StyledButton stepPicker = StyledButton.ghost("");
     private final StyledButton previous = StyledButton.icon("◀", "Previous step");
@@ -122,9 +124,12 @@ public final class StepDetailColumn extends JPanel {
 
     /** Binds {@link HotkeyAction#TOGGLE_DETAILS} in {@code scope}: collapses the tabs, or focuses the detail window. */
     public void bindToggleKey(JComponent scope) {
+        hotkeyScope = scope;
         scope.getActionMap().put(TOGGLE_DETAILS, new AbstractAction() {
             @Override public void actionPerformed(ActionEvent event) {
-                if (isPoppedOut()) popOut.focus(); else split.toggleCollapsed();
+                if (!isPoppedOut()) split.toggleCollapsed();
+                else if (event.getSource() instanceof Component source && inDetailWindow(source)) popOut.close(); // pressed in the window: dock
+                else popOut.focus();
             }
         });
         HotkeyBinder.bind(scope, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, HotkeyAction.TOGGLE_DETAILS, TOGGLE_DETAILS);
@@ -161,7 +166,9 @@ public final class StepDetailColumn extends JPanel {
         if (popOut == null) popOut = windows.get();
         Component detail = split.getBottomComponent(); // the tabs with their strip buttons
         JPanel content = new JPanel(new BorderLayout());
+        content.setName(name + "PoppedDetail");
         content.add(detail, BorderLayout.CENTER);
+        inheritHotkeys(content);
         poppedColumn = new JPanel(new BorderLayout());
         poppedColumn.add(steps, BorderLayout.CENTER);
         poppedColumn.add(poppedBar(), BorderLayout.SOUTH);
@@ -174,6 +181,22 @@ public final class StepDetailColumn extends JPanel {
         updatePopOutTitle();
         popOut.open(content, () -> dock(detail));
         updateStepSelector();
+    }
+
+    /**
+     * The window is outside the panel, so its key bindings never see focus there: the window's content looks them up in
+     * the panel's maps (parents, so hotkey changes and later bindings apply too).
+     */
+    void inheritHotkeys(JComponent content) {
+        if (hotkeyScope == null) return;
+        content.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .setParent(hotkeyScope.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT));
+        content.getActionMap().setParent(hotkeyScope.getActionMap());
+    }
+
+    private boolean inDetailWindow(Component source) {
+        java.awt.Window window = SwingUtilities.getWindowAncestor(source);
+        return window != null && window != SwingUtilities.getWindowAncestor(this);
     }
 
     /** Puts the tabs back, keeping the split's divider and mode (also if changed meanwhile). */
@@ -286,7 +309,7 @@ public final class StepDetailColumn extends JPanel {
         String text = controller.flowSettingsShown() ? "⚙ Flow settings"
                 : index < 0 ? "No step selected" : "Step " + (index + 1) + "/" + count + " · " + step.name();
         stepPicker.setText(ChooserPopup.clip(text, 60) + "  ▾");
-        stepPicker.setToolTipText(text.length() > 60 ? text : "Pick another step");
+        stepPicker.setToolTipText(Tooltips.text(text.length() > 60 ? text : "Pick another step"));
         previous.setEnabled(index > 0);
         next.setEnabled(index >= 0 && index < count - 1);
         if (stepSelector.isVisible() != listHidden) {
@@ -313,7 +336,7 @@ public final class StepDetailColumn extends JPanel {
             for (int i = 0; i < flow.steps().size(); i++) {
                 FlowStep step = flow.steps().get(i);
                 JMenuItem item = new JMenuItem((i + 1) + ". " + ChooserPopup.clip(step.name(), 60));
-                if (step.name().length() > 60) item.setToolTipText(step.name());
+                if (step.name().length() > 60) item.setToolTipText(Tooltips.text(step.name()));
                 item.addActionListener(event -> controller.setSelectedStep(step));
                 entries.add(new MenuGroup.Entry(MenuGroup.EDIT, item));
             }

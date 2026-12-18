@@ -122,6 +122,15 @@ class ManualTestingPanelTest {
             assertFalse(SwingUtilities.isDescendingFrom(tabs,column));
             assertTrue(SwingUtilities.isDescendingFrom(steps,column));
             assertEquals("Corestra · Manual · source (manual) › Step 1: One",dev.nquangit.corestra.ui.component.PopOutTestWindows.title(windows.getFirst()));
+            // Panel hotkeys (Ctrl+S, Ctrl+Alt+D) resolve inside the detail window too.
+            var popped=(javax.swing.JComponent)SwingUtilities.getAncestorNamed("manualPoppedDetail",tabs);
+            assertNotNull(popped);
+            var save=dev.nquangit.corestra.actions.Hotkeys.stroke(dev.nquangit.corestra.actions.HotkeyAction.MANUAL_SAVE);
+            var name=popped.getInputMap(javax.swing.JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(save);
+            assertEquals("manualSave",name);
+            assertNotNull(popped.getActionMap().get(name));
+            assertNotNull(popped.getActionMap().get(popped.getInputMap(javax.swing.JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                    .get(dev.nquangit.corestra.actions.Hotkeys.stroke(dev.nquangit.corestra.actions.HotkeyAction.TOGGLE_DETAILS))));
             column.popOut(); assertEquals(1,windows.size()); // again: focus only
             windows.getFirst().close();
             assertFalse(column.isPoppedOut());
