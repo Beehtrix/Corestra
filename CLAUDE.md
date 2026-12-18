@@ -94,7 +94,11 @@ everything and registers tabs, context menus, the session-handling action and HT
   Render, Reset runtime…); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`
   combo is state only). Variables: `ManualVariablesView` (source badges, key fit that survives Burp's stale header resizing
   column, filter, changed marks, JWT/JSON detail). Layout: no Save button
-  (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu), flows reorder via `moveFlow`.
+  (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu). Flows: a
+  selector-only `FlowTabsPanel` (`TabsHost`, groups in `ProjectSettings.manualFlowGroups`, status dot `FlowStatusDot`) above the
+  single workspace (empty state card when no flow); run lock = host `canSelect`/`canEdit` (tab snaps back + status line). "+" tab:
+  New flow… / Copy from Flowise… / Copy Flowise group… (`copyGroupFrom` → `ManualFlowImporter.copyAll`, one id map, shared
+  children copied once, after the members). Burp menu "One flow per request, in a new group…" = `FlowSender.sendAsGroup`.
   Promote: `ManualPromotionPlanner` →
   `ManualPromoteDialog`; promoted targets set `AccessFlowTarget.inlineTemplates` (Access runner renders manual
   `{{var}}` itself). No automatic verdict anywhere in Manual Testing. UI shows raw values (no masking);
@@ -309,7 +313,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   layout in `flow.FlowGroups` (`layout` → Label/Tab entries, collapsed group keeps the active flow). `FlowTabsPanel` maps tab
   index → entry; groups are pruned only on explicit edits. Drag and drop: `FlowGroups.moveFlow`/`moveGroup` (pure) →
   `FlowWorkspaceController.reorderFlows` + saved groups; label menu Add flow… (`ChooserPopup`) / Duplicate group (flow names kept, group gets "(copy)").
-  Flow labels in pickers use `FlowGroups.displayName` ("Group → Flow"; registry installed by bootstrap), then `UniqueLabels`. No "run group". Manual Testing grouping is a planned phase 2.
+  Flow labels in pickers use `FlowGroups.displayName` ("Group → Flow"; registry installed by bootstrap), then `UniqueLabels`. No "run group". Other workspaces reuse the strip through `FlowTabsPanel.Host`
+  (Manual Testing: `FlowTabsPanel(controller, api, host)`, scroll layout, no per-tab content; Flowise = built-in `FlowiseHost`); pickers of
+  manual flows use `FlowGroups.displayName(flow, manualGroups)` (`FlowSender.label`). Flowise group label: Copy group to Manual Testing.
 - Table copy: `RowActions.copy` (Ctrl+C, usually the `{{placeholder}}`) / `copyValue` (Ctrl+Shift+C); replaces
   JTable copy/cut so raw cells (secrets) never reach the clipboard. Feedback via `ui.component.Toast`.
 - Context menus: every item has a `ui.component.MenuGroup` (CREATE blue, EDIT plain, CLIPBOARD purple, RUN green,
