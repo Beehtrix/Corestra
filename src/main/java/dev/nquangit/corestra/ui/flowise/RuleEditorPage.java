@@ -108,6 +108,13 @@ final class RuleEditorPage extends JPanel {
     void focusFirstField() {
         JTextComponent first = firstField(form);
         if (first != null) first.requestFocusInWindow();
+        // The live test's message area moves the caret on load and drags the scroll down; start at the name field.
+        javax.swing.SwingUtilities.invokeLater(() -> {
+            if (first != null && javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, first)
+                    instanceof javax.swing.JScrollPane scroll) {
+                scroll.getViewport().setViewPosition(new java.awt.Point(0, 0));
+            }
+        });
     }
 
     private static JTextComponent firstField(Component component) {
