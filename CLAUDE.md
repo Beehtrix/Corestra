@@ -295,6 +295,15 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners.
 - Flowise request/response editors (`RequestResponsePanel`): Template/Last sent and Saved/Last run combos; last-run
   views read the shared Flow Log via `LastRunPreview` (view only: no render, never rewrites `lastResponseRaw`).
+- Highlight view (`ui.flowise.highlight`, Flowise only): `Editor | ◉ Highlight` switch next to those combos
+  (`HotkeyAction.FLOWISE_HIGHLIGHT` Ctrl+Alt+I, on/off remembered per flow) swaps each Burp editor for a `HighlightView`
+  of the message shown. `RuleHighlighter` (pure) finds extract sources / inject targets with the runtime's code
+  (`regexInput`, `ExtractionService.regexConfiguration`, `JsonBodyInjector.valueSpans`/`creationPoint`,
+  `InjectionService.notUrlencodedReason`); values = earlier steps' extracts on saved messages + defaults; rules that
+  add something are phantom insertions (own line or inline); JSON strings without quotes; body > 512 KB = notice, no
+  spans. `HighlightText` pretty-prints JSON with an exact offset map; `HighlightPalette` = 8 fixed colours by first
+  appearance in the flow. `HighlightPane` computes off the EDT, caches per (flow instance, step, message hashes) and
+  links `RuleSummaryPanel.addRuleSelectionListener`/`addRuleHoverListener`/`selectRule` (shared rule → Flow settings).
   `setActiveFlow()` clears `selectedStep` — validate step membership before refreshing fields.
 - `StepListPanel` drag listener: pass interactive children (checkboxes) as `excluded` to
   `installOnTree(c, ma, excluded)`.

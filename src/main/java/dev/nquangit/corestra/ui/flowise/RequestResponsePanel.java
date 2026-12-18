@@ -10,6 +10,7 @@ import burp.api.montoya.ui.editor.HttpResponseEditor;
 import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.http.extract.RegexSelection;
+import dev.nquangit.corestra.ui.flowise.highlight.HighlightPane;
 
 import javax.swing.BorderFactory;
 import javax.swing.JComboBox;
@@ -35,6 +36,7 @@ public final class RequestResponsePanel extends JPanel {
     private final JComboBox<String> requestView = new JComboBox<>(new String[]{"Template", "Last sent"});
     private final JComboBox<String> responseView = new JComboBox<>(new String[]{"Saved", "Last run"});
     private final JLabel lastRunLabel = new JLabel();
+    private final HighlightPane highlight;
 
     public RequestResponsePanel(
             FlowWorkspaceController workspaceController,
@@ -48,8 +50,13 @@ public final class RequestResponsePanel extends JPanel {
         requestEditor = api.userInterface().createHttpRequestEditor(EditorOptions.READ_ONLY);
         responseEditor = api.userInterface().createHttpResponseEditor(EditorOptions.READ_ONLY);
 
+        highlight = new HighlightPane(workspaceController, requestEditor, responseEditor,
+                api.userInterface()::currentEditorFont);
         reqRespController = new RequestResponseController(
-                workspaceController, requestEditor, responseEditor, api, executionLog, lastRunLabel::setText);
+                workspaceController, requestEditor, responseEditor, api, executionLog, label -> {
+                    lastRunLabel.setText(label);
+                    highlight.refresh(); // after every editor refresh (flow/step change, Flow Log update)
+                });
         requestView.addActionListener(event -> {
             reqRespController.setShowLastSent("Last sent".equals(requestView.getSelectedItem()));
             updateLastRunLabelVisibility();
@@ -68,12 +75,12 @@ public final class RequestResponsePanel extends JPanel {
         JPanel reqWrapper = new JPanel(new BorderLayout());
         reqWrapper.setPreferredSize(equalPref);
         reqWrapper.setMinimumSize(new Dimension(0, 0));
-        reqWrapper.add(requestEditor.uiComponent(), BorderLayout.CENTER);
+        reqWrapper.add(highlight.requestCard(requestEditor.uiComponent()), BorderLayout.CENTER);
 
         JPanel respWrapper = new JPanel(new BorderLayout());
         respWrapper.setPreferredSize(equalPref);
         respWrapper.setMinimumSize(new Dimension(0, 0));
-        respWrapper.add(responseEditor.uiComponent(), BorderLayout.CENTER);
+        respWrapper.add(highlight.responseCard(responseEditor.uiComponent()), BorderLayout.CENTER);
 
         JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, reqWrapper, respWrapper);
         splitPane.setResizeWeight(0.5);
@@ -84,6 +91,7 @@ public final class RequestResponsePanel extends JPanel {
         selectors.add(requestView);
         selectors.add(new JLabel("Response:"));
         selectors.add(responseView);
+        selectors.add(highlight.toggle());
         JPanel previewBar = new JPanel(new BorderLayout(8, 0));
         previewBar.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
         previewBar.add(selectors, BorderLayout.WEST);
@@ -146,6 +154,11 @@ public final class RequestResponsePanel extends JPanel {
             return byteOffset == 0 ? 0 : raw.subArray(0, byteOffset).toString().length();
         }
         return head.length() + raw.subArray(bodyOffset, byteOffset).toString().length();
+    }
+
+    /** The extract/inject Highlight view of both editors (wired to the rule tables by the workspace). */
+    public HighlightPane highlight() {
+        return highlight;
     }
 
     /** Returns the response currently shown for optional extraction discovery. */
