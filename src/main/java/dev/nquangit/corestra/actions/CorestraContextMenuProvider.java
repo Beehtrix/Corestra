@@ -154,8 +154,15 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
                 quickManual.addActionListener(e -> sender.send(manualController, activeId, pairs, anchor));
                 root.add(quickManual);
             }
-            root.add(flowMenu("Send to Manual Testing", "New manual flow…", manualController, pairs, anchor,
-                    keys.sendToManual()));
+            JMenu manualMenu = flowMenu("Send to Manual Testing", "New manual flow…", manualController, pairs, anchor,
+                    keys.sendToManual());
+            if (pairs.size() > 1) {
+                JMenuItem asGroup = new JMenuItem(FlowSender.GROUP_LABEL);
+                asGroup.setToolTipText("Each of the " + pairs.size() + " requests becomes its own manual flow; the flows share one new group");
+                asGroup.addActionListener(e -> sender.sendAsGroup(pairs, anchor));
+                manualMenu.add(asGroup);
+            }
+            root.add(manualMenu);
         }
         if (sessionHeaders != null && SessionHeaderAction.editable(event)) {
             event.messageEditorRequestResponse().ifPresent(editor -> root.add(sessionHeaderMenu(editor, anchor,
@@ -287,7 +294,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
                            List<HttpRequestResponse> pairs, Component anchor, String hotkey) {
         JMenu menu = new JMenu(title + CorestraHotkeys.suffix(hotkey));
         for (FlowDefinition flow : target.flows()) {
-            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(dev.nquangit.corestra.flow.FlowGroups.displayName(flow), 60) + "  (" + flow.steps().size() + " steps)");
+            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(sender.label(target, flow), 60) + "  (" + flow.steps().size() + " steps)");
             String flowId = flow.id();
             item.addActionListener(e -> sender.send(target, flowId, pairs, anchor));
             menu.add(item);
