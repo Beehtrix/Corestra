@@ -644,6 +644,7 @@ public final class HighlightView extends JPanel {
                             ? String.valueOf(numbers[line]) : "";
                     g.setColor(UiPalette.muted());
                     int baseline = (int) row.getY() + metrics.getAscent() + (int) Math.max(0, (row.getHeight() - metrics.getHeight()) / 2);
+                    if (label.equals("↩") && !g.getFont().canDisplay('↩')) label = "»"; // Burp's mono font may lack U+21A9
                     g.drawString(label, numberRight - metrics.stringWidth(label), baseline);
                     if (first) paintMarks(g, marks.getOrDefault(line, List.of()), numberRight + 4, (int) row.getY(), (int) row.getHeight());
                     int end = Utilities.getRowEnd(text, offset);

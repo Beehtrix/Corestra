@@ -35,6 +35,7 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
+import javax.swing.SwingConstants;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
@@ -548,6 +549,12 @@ public final class StepListPanel extends JPanel {
         left.add(position);
         JLabel badge = buildMethodBadge(method.length() > 7 ? method.substring(0, 6) + "…" : method, dark, base);
         badge.setName("flowiseMethodBadge");
+        // Same width for common methods so step names line up.
+        Dimension pill = badge.getPreferredSize();
+        pill.width = Math.max(pill.width, buildMethodBadge("DELETE", dark, base).getPreferredSize().width);
+        badge.setPreferredSize(pill);
+        badge.setMaximumSize(pill);
+        badge.setHorizontalAlignment(SwingConstants.CENTER);
         left.add(badge);
 
         JLabel nameLabel = nameLabel(step, selected, dark, base, 0);
