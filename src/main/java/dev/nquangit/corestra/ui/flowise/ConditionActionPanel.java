@@ -51,14 +51,16 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Displays and edits post-step condition/action rules for the selected flow step.
+ * Displays and edits post-step If/Then (condition &amp; action) rules for the selected flow step: one line per rule
+ * ({@link ConditionActionText}), a check box toggles it, a pill shows what it did in the last run of the flow.
  */
 public final class ConditionActionPanel extends JPanel {
-    private static final String[] COLUMNS = {"Enabled", "Name", "Match", "Conditions", "Actions"};
+    private static final String[] COLUMNS = {"Rule"};
 
     private final FlowWorkspaceController controller;
     private final DefaultTableModel model;
     private final JTable table;
+    private final TableHeaderBar bar;
 
     /**
      * Creates a condition/action editor panel.
@@ -69,19 +71,50 @@ public final class ConditionActionPanel extends JPanel {
         super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller, "controller");
         this.model = readOnlyModel();
-        this.table = EnumLabels.install(new JTable(model));
+        this.table = new JTable(model) {
+            @Override public javax.swing.JToolTip createToolTip() {
+                javax.swing.JToolTip tip = new dev.nquangit.corestra.ui.component.MultiLineToolTip();
+                tip.setComponent(this);
+                return tip;
+            }
+
+            @Override public String getToolTipText(java.awt.event.MouseEvent event) {
+                int row = rowAtPoint(event.getPoint());
+                return row < 0 ? null : tooltip(row);
+            }
+        };
+        javax.swing.ToolTipManager.sharedInstance().registerComponent(table);
+        RuleRowRenderer renderer = new RuleRowRenderer();
+        table.setDefaultRenderer(Object.class, renderer);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setFillsViewportHeight(true);
-        table.getTableHeader().setReorderingAllowed(false);
-        TableHeaderBar bar = RowActions.on(table).add("Add rule", this::addRule).edit(this::editRule)
+        table.setTableHeader(null);
+        table.setShowGrid(false);
+        table.setIntercellSpacing(new Dimension(0, 1));
+        table.setRowHeight(renderer.rowHeight(table));
+        table.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mousePressed(java.awt.event.MouseEvent event) {
+                int row = table.rowAtPoint(event.getPoint());
+                if (row < 0 || !javax.swing.SwingUtilities.isLeftMouseButton(event) || event.getClickCount() != 1
+                        || event.getX() > RuleRowRenderer.CHECK_WIDTH) return;
+                table.setRowSelectionInterval(row, row);
+                toggleRule();
+                event.consume();
+            }
+        });
+        bar = RowActions.on(table).add("Add rule", this::addRule).edit(this::editRule)
                 .item("Duplicate", this::duplicateRule)
-                .item("Enable / disable", this::toggleRule).remove(this::removeRule)
-                .clearAll("rules", this::clearAllRules).install().headerBar("Conditions & actions");
+                .item("Enable / disable", this::toggleRule)
+                .item("Move up", dev.nquangit.corestra.actions.HotkeyAction.MOVE_UP, () -> moveRule(-1))
+                .item("Move down", dev.nquangit.corestra.actions.HotkeyAction.MOVE_DOWN, () -> moveRule(1))
+                .remove(this::removeRule)
+                .clearAll("rules", this::clearAllRules).install().headerBar("If / Then · 0");
+        bar.setToolTipText("Rules run after this step's response, top to bottom: retry, sleep, stop or run another flow. "
+                + "Click the check box to turn one off; double-click edits.");
         JPanel content = new JPanel(new BorderLayout(0, 2));
         content.setBorder(BorderFactory.createEmptyBorder(2, 6, 4, 6));
         content.add(bar, BorderLayout.NORTH);
-        content.add(EmptyHint.wrap(table, "No rules. They run after this step's response (retry, sleep, stop, trigger a flow).",
-                EmptyHint.action("+ Add rule", this::addRule)), BorderLayout.CENTER);
+        content.add(EmptyHint.wrap(table, "No If/Then rules: the flow continues after this step's response."), BorderLayout.CENTER);
         add(content, BorderLayout.CENTER);
         controller.addFlowChangeListener(this::refresh);
         refresh();
@@ -97,19 +130,61 @@ public final class ConditionActionPanel extends JPanel {
     }
 
     private void refresh() {
+        int selected = table.getSelectedRow();
         model.setRowCount(0);
         FlowStep step = controller.selectedStep();
+        bar.setTitle("If / Then · " + (step == null ? 0 : step.conditionActionRules().size()));
         if (step == null) {
             return;
         }
+        FlowDefinition flow = controller.activeFlow();
+        var result = controller.lastExecutionResult();
+        boolean sameFlow = flow != null && result != null && result.flowId().equals(flow.id());
         for (StepConditionActionRule rule : step.conditionActionRules()) {
-            model.addRow(new Object[]{
-                    rule.enabled(),
-                    rule.name(),
-                    rule.matchPolicy(),
-                    rule.conditions().size(),
-                    rule.actions().size()});
+            ConditionActionText.LastRun last = sameFlow && rule.enabled() ? ConditionActionText.lastRun(rule, step.id(), result) : null;
+            UiPalette.Tone tone = last == null ? null : switch (last.outcome()) {
+                case FIRED -> UiPalette.Tone.OK;
+                case FAILED -> UiPalette.Tone.BAD;
+                case NOT_MATCHED -> UiPalette.Tone.MUTED;
+            };
+            model.addRow(new Object[]{new RuleRowRenderer.Row(rule, ConditionActionText.line(rule, this::flowName), rule.enabled(),
+                    false, false, last == null ? null : last.text(), tone)});
         }
+        if (selected >= 0 && selected < model.getRowCount()) table.setRowSelectionInterval(selected, selected);
+    }
+
+    private String flowName(String flowId) {
+        return FlowLabels.flowLabels(controller.flows()).get(flowId);
+    }
+
+    /** Name, then each enabled condition and action on its own line. */
+    private String tooltip(int row) {
+        FlowStep step = controller.selectedStep();
+        if (step == null || row >= step.conditionActionRules().size()) return null;
+        StepConditionActionRule rule = step.conditionActionRules().get(row);
+        List<String> lines = new ArrayList<>();
+        lines.add(rule.name() + (rule.enabled() ? "" : " (off)"));
+        List<StepCondition> conditions = rule.conditions().stream().filter(StepCondition::enabled).toList();
+        lines.add(conditions.isEmpty() ? "When: always" : "When " + (rule.matchPolicy() == ConditionMatchPolicy.ANY ? "any" : "all") + " of:");
+        conditions.forEach(condition -> lines.add("  " + ConditionActionText.condition(condition)));
+        lines.add("Then:");
+        rule.actions().stream().filter(StepAction::enabled).forEach(action -> lines.add("  " + ConditionActionText.action(action, this::flowName)));
+        Object value = model.getValueAt(row, 0);
+        if (value instanceof RuleRowRenderer.Row shown && shown.pill() != null) lines.add("Last run: " + shown.pill());
+        return String.join("\n", lines);
+    }
+
+    private void moveRule(int direction) {
+        FlowStep step = controller.selectedStep();
+        int row = table.getSelectedRow();
+        int target = row + direction;
+        if (step == null || row < 0 || row >= step.conditionActionRules().size() || target < 0 || target >= step.conditionActionRules().size()) {
+            return;
+        }
+        List<StepConditionActionRule> rules = new ArrayList<>(step.conditionActionRules());
+        rules.add(target, rules.remove(row));
+        saveStep(step.withConditionActionRules(rules));
+        table.setRowSelectionInterval(target, target);
     }
 
     private void addRule() {

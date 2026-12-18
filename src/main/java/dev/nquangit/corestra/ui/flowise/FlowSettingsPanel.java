@@ -172,19 +172,28 @@ public final class FlowSettingsPanel extends JPanel {
         refresh();
     }
 
-    /** Shows "Enable this flow" and "Register as session-handling prerequisite" on the Flow page (Flowise). */
+    /**
+     * Flowise: shows "Enable this flow" and "Register as session-handling prerequisite" on the Flow page, and adds the
+     * Aggregation page (live response aggregation of auto-triggered runs).
+     */
     public void showFlowSwitches() {
         flowSwitches.setVisible(true);
+        if (aggregationPage == null) aggregationPage = new AggregationPanel(controller, AggregationPanel.Part.FLOW);
     }
 
-    /** The overlay pages: Shared rules, Default variables, Target, Flow. */
+    /** The overlay pages: Shared rules, Default variables, Target, [Aggregation,] Flow. */
     List<Drawer.Section> drawerSections() {
-        return List.of(
+        List<Drawer.Section> sections = new java.util.ArrayList<>(List.of(
                 new Drawer.Section("Shared rules", () -> badge(rules().sharedInjectRules().size() + rules().sharedExtractRules().size()), rulesPage),
                 new Drawer.Section("Default variables", () -> badge(rules().defaultVariables().size()), variablesPage),
-                new Drawer.Section("Target", () -> badge(rules().targetRules().size()), targetPage),
-                new Drawer.Section("Flow", null, flowPage));
+                new Drawer.Section("Target", () -> badge(rules().targetRules().size()), targetPage)));
+        if (aggregationPage != null) sections.add(new Drawer.Section("Aggregation",
+                () -> controller.activeFlow() != null && controller.activeFlow().aggregation().enabled() ? "on" : null, aggregationPage));
+        sections.add(new Drawer.Section("Flow", null, flowPage));
+        return sections;
     }
+
+    private javax.swing.JComponent aggregationPage;
 
     private static String badge(int count) {
         return count == 0 ? null : Integer.toString(count);

@@ -131,8 +131,12 @@ class FlowSettingsPanelTest {
         FlowDefinition flow = controller.activeFlow();
         FlowDefinition withSettings = new FlowDefinition(flow.id(), flow.name(), "", true, flow.steps(),
                 new FlowRuleSet(List.of(), List.of(header("ua", "User-Agent", "A")), Map.of("ua", List.of("step-2")), null), null, null);
-        assertTrue(RuleSummaryPanel.sharedRulesNote(withSettings, withSettings.steps().getFirst()).contains("ua (Header User-Agent)"));
-        assertEquals("", RuleSummaryPanel.sharedRulesNote(withSettings, withSettings.steps().get(1)));
+        var first = RuleSummaryPanel.sharedRules(withSettings, withSettings.steps().getFirst());
+        assertEquals(List.of("ua"), first.inject().keySet().stream().map(rule -> rule.name()).toList());
+        assertFalse(first.inject().values().iterator().next(), "applies, not overridden");
+        assertTrue(RuleSummaryPanel.sharedRules(withSettings, withSettings.steps().get(1)).inject().isEmpty(), "excluded step");
+        var own = withSettings.steps().getFirst().withInjectRules(List.of(header("own", "User-Agent", "B")));
+        assertTrue(RuleSummaryPanel.sharedRules(withSettings, own).inject().values().iterator().next(), "a step rule on the same header overrides it");
     }
 
     private static Component find(Container root, String name) {
@@ -147,11 +151,11 @@ class FlowSettingsPanelTest {
     }
 
 
-    @Test void flowPageSavesEnableAndSessionPrerequisiteSwitchesAndListsFourOverlayPages() throws Exception {
+    @Test void flowPageSavesEnableAndSessionPrerequisiteSwitchesAndListsTheOverlayPages() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             FlowSettingsPanel panel = new FlowSettingsPanel(controller, null);
             panel.showFlowSwitches();
-            assertEquals(List.of("Shared rules", "Default variables", "Target", "Flow"),
+            assertEquals(List.of("Shared rules", "Default variables", "Target", "Aggregation", "Flow"),
                     panel.drawerSections().stream().map(dev.nquangit.corestra.ui.component.Drawer.Section::name).toList());
             assertTrue(panel.flowEnabledBox.isSelected());
             panel.flowEnabledBox.doClick();
