@@ -277,6 +277,114 @@ public final class JsonBodyInjector {
                 "body reserialised (" + reason + "): formatting and escapes outside the value may have changed");
     }
 
+    /**
+     * Character spans {@code [start, end)} in {@code body} of every existing value {@code jsonPath} selects, found as
+     * {@link #inject} finds them (simple paths walk the same steps, queries use {@link JsonPathSelector#locations}).
+     * A string value's span includes its quotes. Empty when the body is not JSON or nothing matches; reads only.
+     */
+    public static List<int[]> valueSpans(String body, String jsonPath) {
+        if (body == null || body.isBlank() || jsonPath == null || jsonPath.isBlank()) return List.of();
+        ObjectMapper mapper = readMapper();
+        try {
+            JsonNode root = mapper.readTree(body);
+            if (root == null) return List.of();
+            Map<List<Object>, int[]> spans = JsonSpans.index(body, mapper);
+            List<PathStep> steps = parsePath(jsonPath);
+            if (steps == null) {
+                Map<JsonNode, List<Object>> paths = new IdentityHashMap<>();
+                treePaths(root, new ArrayList<>(), paths);
+                List<int[]> out = new ArrayList<>();
+                for (JsonPathSelector.Location location : JsonPathSelector.locations(root, jsonPath)) {
+                    List<Object> path = new ArrayList<>(location.parent() == null ? List.of()
+                            : paths.getOrDefault(location.parent(), List.of()));
+                    if (location.parent() != null) path.add(location.field() == null ? location.index() : location.field());
+                    int[] span = spans.get(path);
+                    if (span != null) out.add(span.clone());
+                }
+                return out;
+            }
+            List<Object> path = walk(root, steps);
+            int[] span = path == null ? null : spans.get(path);
+            return span == null ? List.of() : List.of(span.clone());
+        } catch (JsonProcessingException | RuntimeException notJson) {
+            return List.of();
+        }
+    }
+
+    /**
+     * Where {@link #inject} would create {@code jsonPath} in {@code body} when it does not exist yet: the offset right
+     * after the last member of the deepest existing object on the path (right after <code>{</code> when it is empty)
+     * and the field names that would be created there, outermost first. Empty when the path exists, is a query
+     * (queries never create), or cannot be created (a missing array element, a non-object on the way).
+     */
+    public static java.util.Optional<Creation> creationPoint(String body, String jsonPath) {
+        if (body == null || body.isBlank() || jsonPath == null || jsonPath.isBlank()) return java.util.Optional.empty();
+        List<PathStep> steps = parsePath(jsonPath);
+        if (steps == null) return java.util.Optional.empty();
+        ObjectMapper mapper = readMapper();
+        try {
+            JsonNode current = mapper.readTree(body);
+            if (!(current instanceof ObjectNode) && !(current instanceof ArrayNode)) return java.util.Optional.empty();
+            List<Object> path = new ArrayList<>();
+            for (int i = 0; i < steps.size(); i++) {
+                PathStep step = steps.get(i).resolve(current);
+                if (step.isIndex()) {
+                    if (!(current instanceof ArrayNode array) || step.index() >= array.size()) return java.util.Optional.empty();
+                    current = array.get(step.index());
+                    path.add(step.index());
+                    continue;
+                }
+                if (!(current instanceof ObjectNode object)) return java.util.Optional.empty();
+                if (object.has(step.field())) {
+                    current = object.get(step.field());
+                    path.add(step.field());
+                    continue;
+                }
+                List<String> created = new ArrayList<>();
+                for (int j = i; j < steps.size(); j++) {
+                    if (steps.get(j).isIndex()) return java.util.Optional.empty(); // the injector never creates elements
+                    created.add(steps.get(j).field());
+                }
+                int[] span = JsonSpans.index(body, mapper).get(path);
+                if (span == null) return java.util.Optional.empty();
+                int close = span[1] - 1; // the object's '}'
+                int at = close;
+                while (at > span[0] + 1 && Character.isWhitespace(body.charAt(at - 1))) at--;
+                return java.util.Optional.of(new Creation(at, List.copyOf(created)));
+            }
+            return java.util.Optional.empty();
+        } catch (JsonProcessingException | RuntimeException notJson) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** A JSON field {@link #inject} would create: insertion offset in the body and the new field names. */
+    public record Creation(int offset, List<String> fields) { }
+
+    /** Path of the node {@code steps} reach the way {@link #inject} walks them, or null when one is missing. */
+    private static List<Object> walk(JsonNode root, List<PathStep> steps) {
+        JsonNode current = root;
+        List<Object> path = new ArrayList<>();
+        for (PathStep raw : steps) {
+            PathStep step = raw.resolve(current);
+            if (step.isIndex()) {
+                if (!(current instanceof ArrayNode array) || step.index() >= array.size()) return null;
+                current = array.get(step.index());
+                path.add(step.index());
+            } else {
+                if (!(current instanceof ObjectNode object) || !object.has(step.field())) return null;
+                current = object.get(step.field());
+                path.add(step.field());
+            }
+        }
+        return path;
+    }
+
+    private static ObjectMapper readMapper() {
+        return new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).setNodeFactory(EXACT_NODES);
+    }
+
     /** Records the path of every container node, by identity, so query locations can be found in the text. */
     private static void treePaths(JsonNode node, List<Object> path, Map<JsonNode, List<Object>> out) {
         if (!node.isContainerNode()) return;

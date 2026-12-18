@@ -436,7 +436,7 @@ public final class InjectionService {
     }
 
     /** Why {@code body} is not an urlencoded form, or null when it is (or is empty). Never echoes the body. */
-    private static String notUrlencodedReason(List<String> headers, String body) {
+    public static String notUrlencodedReason(List<String> headers, String body) {
         for (String header : headers) {
             int colon = header.indexOf(':');
             if (colon > 0 && header.substring(0, colon).strip().equalsIgnoreCase("Content-Type")) {
