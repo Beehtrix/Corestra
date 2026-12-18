@@ -187,10 +187,33 @@ public final class EmptyHint {
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g.setColor(hintColor());
             g.setFont(component.getFont());
-            int x = visible.x + Math.max(8, (visible.width - g.getFontMetrics().stringWidth(hint)) / 2);
-            g.drawString(hint, x, visible.y + 12 + g.getFontMetrics().getAscent());
+            java.awt.FontMetrics metrics = g.getFontMetrics();
+            int y = visible.y + 12 + metrics.getAscent();
+            for (String line : lines(hint, metrics::stringWidth, visible.width - 16)) { // wraps in narrow columns
+                g.drawString(line, visible.x + Math.max(8, (visible.width - metrics.stringWidth(line)) / 2), y);
+                y += metrics.getHeight();
+            }
         } finally {
             g.dispose();
         }
+    }
+
+    /** {@code hint} split at spaces into lines no wider than {@code width} (a single long word keeps its own line). */
+    static java.util.List<String> lines(String hint, java.util.function.ToIntFunction<String> widthOf, int width) {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        for (String word : hint.split(" ")) {
+            String candidate = line.isEmpty() ? word : line + " " + word;
+            if (!line.isEmpty() && widthOf.applyAsInt(candidate) > width) {
+                lines.add(line.toString());
+                line.setLength(0);
+                line.append(word);
+            } else {
+                line.setLength(0);
+                line.append(candidate);
+            }
+        }
+        if (!line.isEmpty()) lines.add(line.toString());
+        return lines;
     }
 }
