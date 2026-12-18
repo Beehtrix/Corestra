@@ -93,6 +93,30 @@ class HighlightViewTest {
     }
 
     @Test
+    void narrowLegendWrapsInsteadOfRunningUnderFind() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            HttpMessageSnapshot response = new HttpMessageSnapshot("HTTP/1.1 200 OK", List.of(), "{}");
+            List<ExtractRule> rules = new ArrayList<>();
+            for (int i = 0; i < 8; i++) rules.add(ex("variable_number_" + i, ExtractRule.ExtractorType.HEADER, "X-H" + i));
+            HighlightView view = new HighlightView("response", () -> FONT);
+            view.show(HighlightView.model(RuleHighlighter.highlight(response, rules, List.of(), Map.of()), Map.of()));
+            view.setSize(420, 300);
+            layoutTree(view); layoutTree(view); // twice: the wrapped legend's height depends on its width
+            var legend = view.legendPanel();
+            var search = view.searchField();
+            assertTrue(legend.getHeight() > legend.getComponent(0).getHeight() * 2, "chips wrap onto more lines");
+            int legendRight = SwingUtilities.convertPoint(legend, legend.getWidth(), 0, view).x;
+            int searchLeft = SwingUtilities.convertPoint(search, 0, 0, view).x;
+            assertTrue(searchLeft >= legendRight, legendRight + " > " + searchLeft);
+        });
+    }
+
+    private static void layoutTree(Component c) {
+        c.doLayout();
+        if (c instanceof java.awt.Container k) for (Component child : k.getComponents()) layoutTree(child);
+    }
+
+    @Test
     void searchCountsMatchesAndLargeBodiesShowTheNotice() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             HttpMessageSnapshot response = new HttpMessageSnapshot("HTTP/1.1 200 OK", List.of("X-A: token"),

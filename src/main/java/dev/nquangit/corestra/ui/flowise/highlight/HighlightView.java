@@ -92,10 +92,10 @@ public final class HighlightView extends JPanel {
 
     private final String side;
     private final Supplier<Font> font;
-    private final JPanel legend = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+    private final JPanel legend = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(FlowLayout.LEFT, 8, 2)); // wraps, never under Find
     private final JLabel banner = toneLabel(UiPalette.Tone.WARN);
     private final JLabel notice = toneLabel(UiPalette.Tone.INFO);
-    private final JTextField search = new JTextField(12);
+    private final JTextField search = new JTextField(8);
     private final JLabel searchCount = new JLabel();
     private final JTextPane text = new JTextPane() {
         @Override public String getToolTipText(MouseEvent event) { return Tooltips.text(tooltipAt(event)); }
