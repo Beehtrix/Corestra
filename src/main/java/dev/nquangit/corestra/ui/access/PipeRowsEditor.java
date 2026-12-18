@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.FormDialogs;
@@ -86,9 +87,9 @@ final class PipeRowsEditor extends JPanel {
                 table.getColumnModel().getColumn(column).setMaxWidth(70);
             }
         }
-        table.getTableHeader().setToolTipText(String.join(" · ", columns.stream()
+        table.getTableHeader().setToolTipText(Tooltips.text(String.join(" · ", columns.stream()
                 .filter(column -> !column.tooltip().isBlank())
-                .map(column -> column.title() + ": " + column.tooltip()).toList()));
+                .map(column -> column.title() + ": " + column.tooltip()).toList())));
         RowActions.on(table)
                 .add("Add row", this::addRow)
                 .item("Duplicate", () -> withRow(row -> {
@@ -107,8 +108,8 @@ final class PipeRowsEditor extends JPanel {
         model.addTableModelListener(event -> changed());
 
         textArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, textArea.getFont().getSize()));
-        textArea.setToolTipText("Stored format: " + String.join("|", columns.stream().map(PipeRows.Column::title).toList())
-                + (";".equals(format.separator()) ? ", items separated by ';'" : ", one per line"));
+        textArea.setToolTipText(Tooltips.text("Stored format: " + String.join("|", columns.stream().map(PipeRows.Column::title).toList())
+                + (";".equals(format.separator()) ? ", items separated by ';'" : ", one per line")));
         textArea.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { changed(); }
             @Override public void removeUpdate(DocumentEvent e) { changed(); }

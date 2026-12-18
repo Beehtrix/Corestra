@@ -9,22 +9,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A tooltip that shows {@code \n}-separated lines as separate lines (plain text, no HTML); lines longer than
- * {@link #MAX_CHARS} characters wrap. Return it from a component's {@code createToolTip()}.
+ * A tooltip that shows {@code \n}-separated lines as separate lines (plain text, no HTML), capped and wrapped by
+ * {@link Tooltips#text}. Return it from a component's {@code createToolTip()}.
  */
 public final class MultiLineToolTip extends JToolTip {
-    static final int MAX_CHARS = 110;
+    static final int MAX_CHARS = Tooltips.LINE_CHARS;
     private static final int PAD = 3;
 
-    /** Splits {@code text} into display lines: one per {@code \n}, long lines cut every {@link #MAX_CHARS} characters. */
+    /** Display lines of {@code text} after {@link Tooltips#text}: one per {@code \n}. */
     static List<String> lines(String text) {
-        List<String> lines = new ArrayList<>();
-        if (text == null) return lines;
-        for (String line : text.split("\\R", -1)) {
-            if (line.isEmpty()) { lines.add(""); continue; }
-            for (int start = 0; start < line.length(); start += MAX_CHARS) lines.add(line.substring(start, Math.min(line.length(), start + MAX_CHARS)));
-        }
-        return lines;
+        String capped = Tooltips.text(text);
+        return capped == null ? new ArrayList<>() : List.of(capped.split("\n", -1));
     }
 
     @Override public Dimension getPreferredSize() {

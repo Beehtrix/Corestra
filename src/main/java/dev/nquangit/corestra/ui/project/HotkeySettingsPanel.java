@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.project;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.actions.HotkeyAction;
 import dev.nquangit.corestra.actions.Hotkeys;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
@@ -226,7 +227,7 @@ public final class HotkeySettingsPanel extends JPanel {
             if (column == SHORTCUT && "".equals(value)) shown = "(off)";
             JLabel label = (JLabel) super.getTableCellRendererComponent(t, shown, isSelected, focus, row, column);
             String error = errors.get(action);
-            label.setToolTipText(column == SHORTCUT && error != null ? error : null);
+            label.setToolTipText(Tooltips.text(column == SHORTCUT && error != null ? error : null));
             label.setFont(t.getFont().deriveFont(column == SHORTCUT && !Objects.equals(edited.get(action), saved.get(action))
                     ? java.awt.Font.BOLD : java.awt.Font.PLAIN));
             if (column == SHORTCUT && error != null) {

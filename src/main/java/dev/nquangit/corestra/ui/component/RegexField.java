@@ -106,7 +106,7 @@ public final class RegexField extends JPanel {
     @Override
     public void setToolTipText(String text) {
         baseTooltip = text;
-        field.setToolTipText(error != null ? "Invalid regex: " + error : text);
+        field.setToolTipText(Tooltips.text(error != null ? "Invalid regex: " + error : text));
     }
 
     @Override
@@ -124,7 +124,7 @@ public final class RegexField extends JPanel {
     private void validatePattern() {
         String text = field.getText();
         error = text.isEmpty() ? null : RegexEval.compile(text).error();
-        field.setToolTipText(error != null ? "Invalid regex: " + error : baseTooltip);
+        field.setToolTipText(Tooltips.text(error != null ? "Invalid regex: " + error : baseTooltip));
         field.getAccessibleContext().setAccessibleDescription(error);
         repaint();
     }

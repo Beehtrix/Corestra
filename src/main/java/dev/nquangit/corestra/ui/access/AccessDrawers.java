@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.StyledButton;
@@ -85,7 +86,7 @@ final class AccessDrawers {
                 toast = run.get();
             } catch (RuntimeException exception) {
                 error.setText(clip(rootMessage(exception)));
-                error.setToolTipText(rootMessage(exception));
+                error.setToolTipText(Tooltips.text(rootMessage(exception)));
                 return;
             }
             Drawer.Handle opened = handle.get();

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.log;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.CorestraLog.Level;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -347,7 +348,7 @@ public final class LogPanel extends JPanel implements AutoCloseable {
     /** Shows the record level on the ⚙ button (tooltip and accessible name). */
     private void showRecordLevel() {
         String text = "Record level: " + label(log.recordLevel()) + " (click to change)";
-        recordButton.setToolTipText(text);
+        recordButton.setToolTipText(Tooltips.text(text));
         recordButton.getAccessibleContext().setAccessibleName(text);
     }
 

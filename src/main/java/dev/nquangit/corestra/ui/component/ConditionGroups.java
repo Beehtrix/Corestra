@@ -163,7 +163,7 @@ public final class ConditionGroups<R> extends JPanel implements Scrollable {
         boolean full = ConditionGrouping.numberedGroups(
                 ConditionGrouping.addGroup(groups, List.of(blank.get())), loneGroup) > maxGroups;
         addGroup.setEnabled(!full);
-        addGroup.setToolTipText(full ? "At most " + maxGroups + " groups" : "Add a group that matches on its own (OR)");
+        addGroup.setToolTipText(Tooltips.text(full ? "At most " + maxGroups + " groups" : "Add a group that matches on its own (OR)"));
         addGroup.addActionListener(e -> apply(ConditionGrouping.addGroup(groups, List.of(blank.get())), true));
         bottom.add(addGroup);
         if (!presets.isEmpty()) {
@@ -172,7 +172,7 @@ public final class ConditionGroups<R> extends JPanel implements Scrollable {
                 List<MenuGroup.Entry> items = new ArrayList<>();
                 for (Preset<R> p : presets) {
                     JMenuItem item = new JMenuItem(ChooserPopup.clip(p.name(), 80));
-                    item.setToolTipText(p.name());
+                    item.setToolTipText(Tooltips.text(p.name()));
                     item.addActionListener(a -> addPreset(p));
                     items.add(new MenuGroup.Entry(MenuGroup.CREATE, item));
                 }
@@ -349,7 +349,7 @@ public final class ConditionGroups<R> extends JPanel implements Scrollable {
 
         static Flat icon(String glyph, String tooltip) {
             Flat b = new Flat(glyph, false);
-            b.setToolTipText(tooltip);
+            b.setToolTipText(Tooltips.text(tooltip));
             b.getAccessibleContext().setAccessibleName(tooltip);
             return b;
         }

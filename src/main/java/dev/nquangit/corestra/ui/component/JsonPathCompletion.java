@@ -266,7 +266,7 @@ public final class JsonPathCompletion {
                 () -> popup.setVisible(false));
         list.addListSelectionListener(event -> list.ensureIndexIsVisible(list.getSelectedIndex()));
         String tip = Objects.requireNonNullElse(field.getToolTipText(), "");
-        field.setToolTipText((tip.isEmpty() ? "" : tip + " ") + "Ctrl+Space lists paths from the sample JSON body.");
+        field.setToolTipText(Tooltips.text((tip.isEmpty() ? "" : tip + " ") + "Ctrl+Space lists paths from the sample JSON body."));
     }
 
     /** Binds a key; when {@code popup} is given the key only acts while it is open, else the old binding runs. */

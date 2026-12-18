@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise.highlight;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.flowise.highlight.HighlightText.Display;
@@ -97,7 +98,7 @@ public final class HighlightView extends JPanel {
     private final JTextField search = new JTextField(12);
     private final JLabel searchCount = new JLabel();
     private final JTextPane text = new JTextPane() {
-        @Override public String getToolTipText(MouseEvent event) { return tooltipAt(event); }
+        @Override public String getToolTipText(MouseEvent event) { return Tooltips.text(tooltipAt(event)); }
         @Override public boolean getScrollableTracksViewportWidth() { return true; } // wrap
     };
     private final Gutter gutter = new Gutter();
@@ -278,7 +279,7 @@ public final class HighlightView extends JPanel {
             };
             chip.setBorder(BorderFactory.createEmptyBorder(1, 3, 1, 3));
             chip.setOpaque(false);
-            chip.setToolTipText(describe(spans.getFirst()) + (variable.equals(focusedVariable) ? "  (click to show all)" : ""));
+            chip.setToolTipText(Tooltips.text(describe(spans.getFirst()) + (variable.equals(focusedVariable) ? "  (click to show all)" : "")));
             chip.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             chip.addMouseListener(new MouseAdapter() {
                 @Override public void mouseClicked(MouseEvent event) {
@@ -458,7 +459,7 @@ public final class HighlightView extends JPanel {
 
     private void installSearch() {
         search.putClientProperty("JTextField.placeholderText", "Find…");
-        search.setToolTipText("Find in this " + side + " (Ctrl+F, Enter = next, Shift+Enter = previous, Esc = clear)");
+        search.setToolTipText(Tooltips.text("Find in this " + side + " (Ctrl+F, Enter = next, Shift+Enter = previous, Esc = clear)"));
         search.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { runSearch(true); }
             @Override public void removeUpdate(DocumentEvent e) { runSearch(true); }
@@ -594,7 +595,7 @@ public final class HighlightView extends JPanel {
                 String part = describe(placed.span());
                 if (!parts.contains(part)) parts.add(part);
             }
-            return String.join("   |   ", parts);
+            return Tooltips.text(String.join("   |   ", parts));
         }
 
         /** Spans that start on the logical line of the row at {@code y} (none for a continuation row). */

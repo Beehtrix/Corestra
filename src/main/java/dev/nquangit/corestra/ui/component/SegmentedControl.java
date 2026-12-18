@@ -58,7 +58,7 @@ public final class SegmentedControl<T> extends JPanel {
     /** Appends a segment; the first one added becomes selected. {@code tooltip} may be null. */
     public SegmentedControl<T> addSegment(T value, String label, String tooltip) {
         Segment segment = new Segment(value, Objects.requireNonNull(label, "label"));
-        segment.setToolTipText(tooltip);
+        segment.setToolTipText(Tooltips.text(tooltip));
         segments.add(segment);
         group.add(segment);
         add(segment);

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -72,8 +73,8 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         this.table = EnumLabels.install(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(7));
-        table.getTableHeader().setToolTipText("Flow targets are snapshots: later edits to the source flow do not update them"
-                + " (Stale = Yes).");
+        table.getTableHeader().setToolTipText(Tooltips.text("Flow targets are snapshots: later edits to the source flow do not update them"
+                + " (Stale = Yes)."));
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 showPreview();
@@ -439,8 +440,8 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
             JButton selectAll = StyledButton.neutral("Select All");
             JButton clear = StyledButton.neutral("Clear");
             JButton applyDefaults = StyledButton.neutral("Apply Defaults");
-            applyDefaults.setToolTipText("Set every row's Expected and Run Mode to the defaults above."
-                    + " Rows are created disabled; no HTTP is sent.");
+            applyDefaults.setToolTipText(Tooltips.text("Set every row's Expected and Run Mode to the defaults above."
+                    + " Rows are created disabled; no HTTP is sent."));
             selectAll.addActionListener(event -> setSelectedForAll(true));
             clear.addActionListener(event -> setSelectedForAll(false));
             applyDefaults.addActionListener(event -> applyDefaults());

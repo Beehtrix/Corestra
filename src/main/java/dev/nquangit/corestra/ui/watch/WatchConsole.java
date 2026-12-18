@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.watch;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.core.ByteArray;
 import dev.nquangit.corestra.actions.HotkeyAction;
@@ -234,15 +235,15 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     // ── layout ──────────────────────────────────────────────────────────────
 
     private JComponent controls() {
-        context.setToolTipText("What the probe is sent with: request variables and inherited headers (Cookie, Authorization…)"
-                + " from the last live request this watch matched, or the last request of a Manual Testing lane.");
+        context.setToolTipText(Tooltips.text("What the probe is sent with: request variables and inherited headers (Cookie, Authorization…)"
+                + " from the last live request this watch matched, or the last request of a Manual Testing lane."));
         context.addPopupMenuListener(onOpen(this::refreshContexts));
         context.addActionListener(e -> { if (!adjusting) updateStatus(); });
-        manualRun.setToolTipText("Runs the first enabled Watch whose scope matches around each manual send (BEFORE probe, send,"
-                + " AFTER probe). Slows matching sends; runtime only.");
+        manualRun.setToolTipText(Tooltips.text("Runs the first enabled Watch whose scope matches around each manual send (BEFORE probe, send,"
+                + " AFTER probe). Slows matching sends; runtime only."));
         manualRun.addActionListener(e -> { if (hook != null && !adjusting) hook.setEnabled(manualRun.isSelected()); });
-        probeAs.setToolTipText("Headers the probe of a manual send inherits: the sending lane itself, or the last request an owner"
-                + " lane sent to the same origin.");
+        probeAs.setToolTipText(Tooltips.text("Headers the probe of a manual send inherits: the sending lane itself, or the last request an owner"
+                + " lane sent to the same origin."));
         probeAs.addPopupMenuListener(onOpen(this::reloadProbeAs));
         probeAs.addActionListener(e -> {
             if (hook != null && !adjusting && probeAs.getSelectedItem() instanceof Choice choice) hook.setProbeAs(choice.key);
@@ -260,7 +261,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
 
         snapshotButton.setToolTipText("Capture the probe now and keep it as the baseline of this watch.");
         snapshotButton.addActionListener(e -> captureNow(WatchResultHistory.Kind.BASELINE));
-        checkButton.setToolTipText("Capture again and compare with the baseline (sends only the probe)" + Hotkeys.hint(HotkeyAction.WATCH_CHECK_NOW));
+        checkButton.setToolTipText(Tooltips.text("Capture again and compare with the baseline (sends only the probe)" + Hotkeys.hint(HotkeyAction.WATCH_CHECK_NOW)));
         checkButton.addActionListener(e -> captureNow(WatchResultHistory.Kind.CHECK));
         HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, HotkeyAction.WATCH_CHECK_NOW, "watchCheckNow");
         getActionMap().put("watchCheckNow", new AbstractAction() {

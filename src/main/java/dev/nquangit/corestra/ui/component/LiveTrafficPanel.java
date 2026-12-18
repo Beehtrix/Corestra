@@ -394,7 +394,7 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
 
     private JButton quick(String label, String tooltip, Runnable action) {
         JButton button = StyledButton.ghost(label);
-        button.setToolTipText(tooltip);
+        button.setToolTipText(Tooltips.text(tooltip));
         button.addActionListener(e -> action.run());
         quickButtons.add(button);
         return button;
@@ -454,8 +454,8 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
             }
             text.getAccessibleContext().setAccessibleName("Path pattern");
             kind.setSelectedItem(row.kind());
-            kind.setToolTipText("Regex · i = case-insensitive regex; Contains / Prefix = literal text, case-insensitive;"
-                    + " Advanced regex = stored as typed");
+            kind.setToolTipText(Tooltips.text("Regex · i = case-insensitive regex; Contains / Prefix = literal text, case-insensitive;"
+                    + " Advanced regex = stored as typed"));
             JPanel west = flow();
             west.add(on);
             JPanel east = flow();

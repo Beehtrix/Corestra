@@ -83,7 +83,7 @@ public final class ChipField extends JPanel {
             input = new JTextField(10);
             input.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
             input.setOpaque(false);
-            input.setToolTipText(placeholder);
+            input.setToolTipText(Tooltips.text(placeholder));
             input.getAccessibleContext().setAccessibleDescription(placeholder);
             installInput();
             setBorder(new BoxBorder());
@@ -439,7 +439,7 @@ public final class ChipField extends JPanel {
             setMargin(new Insets(0, 0, 0, 0));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             if (options != null) {
-                setToolTipText(error != null ? error : (on ? "On" : "Off") + " — click or Space to toggle");
+                setToolTipText(Tooltips.text(error != null ? error : (on ? "On" : "Off") + " — click or Space to toggle"));
                 getAccessibleContext().setAccessibleName(value);
                 addActionListener(e -> {
                     List<String> next = new ArrayList<>(values);
@@ -448,7 +448,7 @@ public final class ChipField extends JPanel {
                     edit(next);
                 });
             } else {
-                setToolTipText(error != null ? error : value + " — ✕ or Delete removes");
+                setToolTipText(Tooltips.text(error != null ? error : value + " — ✕ or Delete removes"));
                 getAccessibleContext().setAccessibleName(value + (error != null ? " (invalid)" : ""));
                 getAccessibleContext().setAccessibleDescription("Press Delete to remove");
                 setModel(new ToggleButtonModel() {

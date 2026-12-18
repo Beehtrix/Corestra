@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.persistence.HttpSendMode;
@@ -31,7 +32,7 @@ public final class RequestSendModeControl extends JPanel {
         choices.setName("requestSendMode");
         JLabel label = new JLabel("Send via");
         label.setForeground(UiPalette.muted());
-        label.setToolTipText(TOOLTIP);
+        label.setToolTipText(Tooltips.text(TOOLTIP));
         add(label, BorderLayout.WEST);
         add(choices, BorderLayout.CENTER);
         choices.addChangeListener(choice -> {
@@ -50,7 +51,7 @@ public final class RequestSendModeControl extends JPanel {
     /** Builds a "Send via" submenu for one step's right-click menu; choosing an item selects that step and saves it. */
     public static JMenu menu(FlowWorkspaceController controller, FlowStep step) {
         JMenu menu = new JMenu("Send via");
-        menu.setToolTipText(TOOLTIP);
+        menu.setToolTipText(Tooltips.text(TOOLTIP));
         ButtonGroup group = new ButtonGroup();
         for (Choice choice : Choice.values()) {
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(choice.label, choice.mode == step.sendModeOverride());

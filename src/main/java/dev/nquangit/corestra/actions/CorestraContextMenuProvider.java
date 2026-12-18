@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.actions;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.ui.contextmenu.ContextMenuEvent;
@@ -158,7 +159,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
                     keys.sendToManual());
             if (pairs.size() > 1) {
                 JMenuItem asGroup = new JMenuItem(FlowSender.GROUP_LABEL);
-                asGroup.setToolTipText("Each of the " + pairs.size() + " requests becomes its own manual flow; the flows share one new group");
+                asGroup.setToolTipText(Tooltips.text("Each of the " + pairs.size() + " requests becomes its own manual flow; the flows share one new group"));
                 asGroup.addActionListener(e -> sender.sendAsGroup(pairs, anchor));
                 manualMenu.add(asGroup);
             }
@@ -189,7 +190,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         if (offer.variables().isEmpty()) {
             JMenuItem none = new JMenuItem(title + "  (none yet)");
             none.setEnabled(false);
-            none.setToolTipText(InsertVariableAction.NONE);
+            none.setToolTipText(Tooltips.text(InsertVariableAction.NONE));
             return none;
         }
         InsertVariableAction.Target target = InsertVariableAction.target(editor, anchor); // before the menu takes focus
@@ -218,7 +219,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         if (entries.isEmpty()) {
             JMenuItem none = new JMenuItem(title + "  (no credentials)");
             none.setEnabled(false);
-            none.setToolTipText(CredentialCopyAction.NONE);
+            none.setToolTipText(Tooltips.text(CredentialCopyAction.NONE));
             return none;
         }
         JMenu menu = new JMenu(title);
@@ -257,7 +258,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
             JMenuItem item = new JMenuItem(SessionSelectAction.label(candidate) + "  \u2014  "
                     + dev.nquangit.corestra.ui.component.ChooserPopup.clip(detail, 60)); // full text in the tooltip
             item.setEnabled(candidate.selectable());
-            item.setToolTipText(detail);
+            item.setToolTipText(Tooltips.text(detail));
             item.addActionListener(e -> SessionSelectAction.apply(editor, candidate, anchor));
             menu.add(item);
         }
@@ -270,7 +271,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         if (choices.isEmpty()) {
             JMenuItem none = new JMenuItem(title + "  (none configured)");
             none.setEnabled(false);
-            none.setToolTipText(SessionHeaderAction.NO_CHOICES);
+            none.setToolTipText(Tooltips.text(SessionHeaderAction.NO_CHOICES));
             return none;
         }
         if (choices.size() == 1) { // a single choice needs no submenu
@@ -283,7 +284,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         JMenu menu = new JMenu(title);
         for (SessionHeaderChoice choice : choices) {
             JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(choice.displayText(), 80));
-            item.setToolTipText(choice.displayText());
+            item.setToolTipText(Tooltips.text(choice.displayText()));
             item.addActionListener(e -> SessionHeaderAction.insert(editor, choice, anchor));
             menu.add(item);
         }

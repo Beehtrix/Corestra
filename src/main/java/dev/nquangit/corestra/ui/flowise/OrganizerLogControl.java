@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.OrganizerLogMode;
@@ -20,7 +21,7 @@ public final class OrganizerLogControl {
     /** "Organizer log" submenu for one step: same as flow, or the step's own mode. */
     static JMenu menu(FlowWorkspaceController controller, FlowStep step) {
         JMenu menu = new JMenu("Organizer log");
-        menu.setToolTipText(HINT);
+        menu.setToolTipText(Tooltips.text(HINT));
         FlowDefinition flow = controller.activeFlow();
         ButtonGroup group = new ButtonGroup();
         String inherited = flow == null ? OrganizerLogMode.FULL.label() : flow.rules().organizerLog().label();
@@ -56,7 +57,7 @@ public final class OrganizerLogControl {
     static JComboBox<OrganizerLogMode> flowSelector() {
         JComboBox<OrganizerLogMode> box = new JComboBox<>(OrganizerLogMode.values());
         box.setName("flowOrganizerLog");
-        box.setToolTipText(HINT);
+        box.setToolTipText(Tooltips.text(HINT));
         javax.swing.ListCellRenderer<? super OrganizerLogMode> base = box.getRenderer();
         box.setRenderer((list, value, index, selected, focus) -> {
             java.awt.Component c = base.getListCellRendererComponent(list, value, index, selected, focus);

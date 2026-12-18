@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
@@ -109,8 +110,8 @@ public final class ConditionActionPanel extends JPanel {
                 .item("Move down", dev.nquangit.corestra.actions.HotkeyAction.MOVE_DOWN, () -> moveRule(1))
                 .remove(this::removeRule)
                 .clearAll("rules", this::clearAllRules).install().headerBar("If / Then · 0");
-        bar.setToolTipText("Rules run after this step's response, top to bottom: retry, sleep, stop or run another flow. "
-                + "Click the check box to turn one off; double-click edits.");
+        bar.setToolTipText(Tooltips.text("Rules run after this step's response, top to bottom: retry, sleep, stop or run another flow. "
+                + "Click the check box to turn one off; double-click edits."));
         JPanel content = new JPanel(new BorderLayout(0, 2));
         content.setBorder(BorderFactory.createEmptyBorder(2, 6, 4, 6));
         content.add(bar, BorderLayout.NORTH);
@@ -444,10 +445,10 @@ public final class ConditionActionPanel extends JPanel {
                     });
             ConditionalCells.install(table, 6, row -> applies(row, 6), null, row -> "Tick to compare case-sensitively");
             setConditions(conditions);
-            table.getTableHeader().setToolTipText("EXECUTION_FAILURE / EQUALS / true matches failed execution, not HTTP 403/429. "
+            table.getTableHeader().setToolTipText(Tooltips.text("EXECUTION_FAILURE / EQUALS / true matches failed execution, not HTTP 403/429. "
                     + "FAILURE_TYPE: TIMEOUT, CONNECTION_ERROR, CONNECTION_REFUSED, DNS_ERROR, TLS_ERROR, NO_RESPONSE, "
                     + "TRANSPORT_ERROR (IN for a list). RESPONSE_STATUS / NOT_EXISTS = no HTTP response. "
-                    + "Input, session binding and cancellation errors remain terminal.");
+                    + "Input, session binding and cancellation errors remain terminal."));
             Runnable addCondition = () -> model.addRow(new Object[]{
                     true,
                     StepConditionSource.RESPONSE_STATUS,
@@ -586,10 +587,10 @@ public final class ConditionActionPanel extends JPanel {
                 };
             });
             setActions(actions);
-            table.getTableHeader().setToolTipText("Parameter: Sleep = seconds (0–" + FlowEngine.MAX_SLEEP_SECONDS
+            table.getTableHeader().setToolTipText(Tooltips.text("Parameter: Sleep = seconds (0–" + FlowEngine.MAX_SLEEP_SECONDS
                     + "); Retry = additional attempts (0–" + FlowEngine.MAX_RETRY_LIMIT + ", default "
                     + FlowEngine.DEFAULT_RETRY_LIMIT + "); Trigger flow = flow to run. "
-                    + "Actions run top to bottom: place Sleep before Retry. Exhausted retries stop the flow.");
+                    + "Actions run top to bottom: place Sleep before Retry. Exhausted retries stop the flow."));
             Runnable addAction = () -> model.addRow(new Object[]{
                             true,
                             StepActionType.BREAK_FLOW,

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowRuleSet;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -154,7 +155,7 @@ public final class FlowSettingsPanel extends JPanel {
         flowSwitches.setVisible(false); // Flowise only; Manual Testing flows are never triggered
         JLabel organizerLabel = new JLabel("Steps without their own:");
         organizerLabel.setLabelFor(organizerLog);
-        organizerLabel.setToolTipText(OrganizerLogControl.HINT);
+        organizerLabel.setToolTipText(Tooltips.text(OrganizerLogControl.HINT));
         JPanel organizer = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
         organizer.setOpaque(false);
         organizer.add(organizerLabel);

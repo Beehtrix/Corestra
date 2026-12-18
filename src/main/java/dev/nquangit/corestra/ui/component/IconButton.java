@@ -46,7 +46,7 @@ public final class IconButton extends JButton {
     /** Changes the glyph and tooltip, e.g. collapse ↔ restore. */
     public void setGlyph(Glyph glyph, String tooltip) {
         this.glyph = glyph;
-        setToolTipText(tooltip);
+        setToolTipText(Tooltips.text(tooltip));
         getAccessibleContext().setAccessibleName(tooltip);
         repaint();
     }

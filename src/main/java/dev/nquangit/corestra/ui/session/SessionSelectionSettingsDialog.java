@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.session.SessionCriterionType;
@@ -41,9 +42,9 @@ final class SessionSelectionSettingsDialog extends JDialog {
         table.getColumnModel().getColumn(0).setCellEditor(new DefaultCellEditor(EnumLabels.combo(SessionCriterionType.values())));
         JPanel content = new JPanel(new BorderLayout(8, 10));
         content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-        enabled.setToolTipText("Matching live requests ask which enabled, unexpired session to use. Cancel, timeout"
+        enabled.setToolTipText(Tooltips.text("Matching live requests ask which enabled, unexpired session to use. Cancel, timeout"
                 + " or no usable session stops the request. The selection scope overrides the chosen profile's scope;"
-                + " its tool filters still apply.");
+                + " its tool filters still apply."));
         JPanel header = new JPanel(new GridLayout(0, 1, 0, 4));
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         top.add(enabled); top.add(new JLabel("Tools")); top.add(toolOptions);

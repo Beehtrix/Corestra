@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StepTriggerRule;
@@ -362,12 +363,12 @@ public final class TriggerPanel extends JPanel {
                 default -> "Header name:";
             });
             patternLabel.setText(method ? "Or custom regex:" : "Pattern (regex):");
-            patternField.setToolTipText(type == MatchType.JSON_PATH
+            patternField.setToolTipText(Tooltips.text(type == MatchType.JSON_PATH
                     ? "Regex over each selected value (any match counts); empty = the path only has to exist"
                     : type.needsSelector() ? "Empty = the " + selectorLabel.getText()
-                    .replace(" name:", "").toLowerCase() + " only has to be present" : "Empty = matches anything");
-            selectorField.setToolTipText(type == MatchType.JSON_PATH
-                    ? "JSONPath, e.g. $.user.role, $..id, $.items[?(@.type=='admin')], $['a.b'] (a.b also works)" : null);
+                    .replace(" name:", "").toLowerCase() + " only has to be present" : "Empty = matches anything"));
+            selectorField.setToolTipText(Tooltips.text(type == MatchType.JSON_PATH
+                    ? "JSONPath, e.g. $.user.role, $..id, $.items[?(@.type=='admin')], $['a.b'] (a.b also works)" : null));
         }
 
         /** Validates the form; shows the problem inline and returns empty when it is not acceptable. */

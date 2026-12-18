@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.retry;
 
+import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.flow.control.StepConditionOperator;
 import dev.nquangit.corestra.http.retry.RetryCondition;
@@ -127,8 +128,8 @@ public final class GlobalRetryPanel extends JPanel {
         for (String tool : RetryProfile.SUPPORTED_TOOLS) {
             JCheckBox box = new JCheckBox(tool);
             if (tool.equals("SCANNER")) {
-                box.setToolTipText("Retry waits add to the measured response time and can cause false positives"
-                        + " in time-based checks (e.g. blind SQLi).");
+                box.setToolTipText(Tooltips.text("Retry waits add to the measured response time and can cause false positives"
+                        + " in time-based checks (e.g. blind SQLi)."));
             }
             tools.put(tool, box);
         }
@@ -159,8 +160,8 @@ public final class GlobalRetryPanel extends JPanel {
 
     private JPanel topBar() {
         JButton save = StyledButton.primary("Save");
-        save.setToolTipText("Store the profiles and rules. Nothing is applied before Save: a rule is often briefly"
-                + " incomplete while you edit it, and the whole configuration is validated together.");
+        save.setToolTipText(Tooltips.text("Store the profiles and rules. Nothing is applied before Save: a rule is often briefly"
+                + " incomplete while you edit it, and the whole configuration is validated together."));
         JButton revert = StyledButton.neutral("Revert");
         JButton defaults = StyledButton.neutral("Load defaults");
         save.addActionListener(event -> save());
@@ -277,8 +278,8 @@ public final class GlobalRetryPanel extends JPanel {
         ruleTable.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting() && !updating) selectRule(ruleTable.getSelectedRow());
         });
-        ruleTable.getTableHeader().setToolTipText("Tried top to bottom on every response: the first match decides RETRY (wait, resend)"
-                + " or STOP (deliver as-is). No match = delivered unchanged.");
+        ruleTable.getTableHeader().setToolTipText(Tooltips.text("Tried top to bottom on every response: the first match decides RETRY (wait, resend)"
+                + " or STOP (deliver as-is). No match = delivered unchanged."));
         ruleTable.setPreferredScrollableViewportSize(new Dimension(320, 110));
         RowActions ruleActions = RowActions.on(ruleTable)
                 .add("Add rule", () -> mutateRules(() -> {
@@ -319,8 +320,8 @@ public final class GlobalRetryPanel extends JPanel {
     }
 
     private void buildRuleEditor() {
-        ownDelay.setToolTipText("Wait this long before each retry, overriding Retry-After and the profile's backoff."
-                + " Off = the profile's backoff.");
+        ownDelay.setToolTipText(Tooltips.text("Wait this long before each retry, overriding Retry-After and the profile's backoff."
+                + " Off = the profile's backoff."));
         ownMaxRetries.setToolTipText("Resend limit while this rule matches. Off = the profile's max retries.");
         ownDelay.addItemListener(event -> ruleDelay.setEnabled(ownDelay.isSelected() && ownDelay.isEnabled()));
         ownMaxRetries.addItemListener(event -> ruleMaxRetries.setEnabled(ownMaxRetries.isSelected() && ownMaxRetries.isEnabled()));
@@ -349,8 +350,8 @@ public final class GlobalRetryPanel extends JPanel {
         testResponse.setText("HTTP/1.1 429 Too Many Requests\nRetry-After: 5\nContent-Type: text/plain\n\nslow down");
         testResponse.setToolTipText("Raw response: status line, headers, blank line, body");
         JButton evaluate = StyledButton.neutral("Evaluate");
-        evaluate.setToolTipText("Shows which profile and rule would handle the pasted response, using the current"
-                + " form (saved or not). Nothing is sent.");
+        evaluate.setToolTipText(Tooltips.text("Shows which profile and rule would handle the pasted response, using the current"
+                + " form (saved or not). Nothing is sent."));
         evaluate.addActionListener(event -> runTest());
         JPanel request = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 2));
         request.add(new JLabel("Tool:")); request.add(testTool);
@@ -431,7 +432,7 @@ public final class GlobalRetryPanel extends JPanel {
         JPopupMenu menu = new JPopupMenu();
         for (RetryPresets.Preset preset : RetryPresets.all()) {
             JMenuItem item = new JMenuItem(preset.name());
-            item.setToolTipText(preset.description());
+            item.setToolTipText(Tooltips.text(preset.description()));
             item.addActionListener(event -> addPreset(preset));
             menu.add(item);
         }
