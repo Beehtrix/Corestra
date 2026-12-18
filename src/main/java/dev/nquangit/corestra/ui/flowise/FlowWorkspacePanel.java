@@ -397,7 +397,12 @@ public final class FlowWorkspacePanel extends JPanel {
         RuleSummaryPanel rules = new RuleSummaryPanel(
                 controller, requestResponsePanel::regexSelection, accessController, requestResponsePanel::displayedResponse);
         rules.showRunHints(true);
+        rules.useInlineEditor();
         tabs.addTab("Rules", rules);
+        // Leaving Rules while a rule page has unsaved changes asks first; "Keep editing" stays on Rules.
+        tabs.addChangeListener(event -> {
+            if (tabs.getSelectedComponent() != rules && !rules.confirmLeaveEditor()) tabs.setSelectedComponent(rules);
+        });
         requestResponsePanel.highlight().linkRules(rules, () -> tabs.setSelectedComponent(rules));
         tabs.addTab("Target", new StepTargetPanel(controller));
         tabs.addTab("If/Then", new ConditionActionPanel(controller));

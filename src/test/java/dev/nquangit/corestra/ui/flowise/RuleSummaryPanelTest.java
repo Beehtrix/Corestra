@@ -140,14 +140,14 @@ class RuleSummaryPanelTest {
         javax.swing.SwingUtilities.invokeAndWait(() -> assertEquals(JSplitPane.HORIZONTAL_SPLIT, panel.splitPane.getOrientation()));
     }
 
-    private static dev.nquangit.corestra.flow.FlowStep step(java.util.List<dev.nquangit.corestra.flow.rule.ExtractRule> extract,
+    static dev.nquangit.corestra.flow.FlowStep step(java.util.List<dev.nquangit.corestra.flow.rule.ExtractRule> extract,
                                                             java.util.List<dev.nquangit.corestra.flow.rule.InjectRule> inject) {
         return new dev.nquangit.corestra.flow.FlowStep("s", "Step", true, "",
                 new dev.nquangit.corestra.flow.StoredRequestTemplate("GET", "https", "h", 443, "/", java.util.List.of(), ""),
                 extract, inject, java.util.List.of(), dev.nquangit.corestra.flow.FlowStep.StepErrorStrategy.FAIL_FLOW);
     }
 
-    private static FlowRepository repository() {
+    static FlowRepository repository() {
         Map<String, String> store = new HashMap<>();
         PersistedObject extensionData = (PersistedObject) Proxy.newProxyInstance(
                 PersistedObject.class.getClassLoader(),
