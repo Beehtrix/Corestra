@@ -15,7 +15,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-class ExecutionPanelContextTest {
+class FlowRunContextMissingVariablesTest {
     @Test
     void templateInputsAreValidatedAgainstProfileStateAndEarlierExtractors() {
         InjectRule template = new InjectRule("template", "Template", true, InjectRule.Target.REQUEST_HEADER,
@@ -24,10 +24,10 @@ class ExecutionPanelContextTest {
         FlowStep login = step("login", List.of(extract("auth.refreshToken")), List.of());
         FlowStep target = step("target", List.of(), List.of(template));
         FlowDefinition flow = flow(login, target);
-        assertEquals(List.of("credentials.username"), ExecutionPanel.missingScopedVariables(flow, null, Map.of()));
+        assertEquals(List.of("credentials.username"), FlowRunContext.missingScopedVariables(flow, null, Map.of()));
         assertEquals(List.of("auth.refreshToken", "credentials.username"),
-                ExecutionPanel.missingScopedVariables(flow, target, Map.of()));
-        assertEquals(List.of(), ExecutionPanel.missingScopedVariables(flow, null, Map.of("credentials.username", "alice")));
+                FlowRunContext.missingScopedVariables(flow, target, Map.of()));
+        assertEquals(List.of(), FlowRunContext.missingScopedVariables(flow, null, Map.of("credentials.username", "alice")));
     }
 
     @Test
@@ -36,9 +36,9 @@ class ExecutionPanelContextTest {
         FlowStep target = step("target", List.of(), List.of(inject("auth.accessToken")));
         FlowDefinition flow = flow(login, target);
 
-        assertEquals(List.of(), ExecutionPanel.missingScopedVariables(flow, null, Map.of()));
+        assertEquals(List.of(), FlowRunContext.missingScopedVariables(flow, null, Map.of()));
         assertEquals(List.of("auth.accessToken"),
-                ExecutionPanel.missingScopedVariables(flow, target, Map.of()));
+                FlowRunContext.missingScopedVariables(flow, target, Map.of()));
     }
 
     @Test
@@ -48,8 +48,8 @@ class ExecutionPanelContextTest {
         FlowDefinition flow = flow(target);
 
         assertEquals(List.of("credentials.username", "data.accountId"),
-                ExecutionPanel.missingScopedVariables(flow, null, Map.of()));
-        assertEquals(List.of("data.accountId"), ExecutionPanel.missingScopedVariables(
+                FlowRunContext.missingScopedVariables(flow, null, Map.of()));
+        assertEquals(List.of("data.accountId"), FlowRunContext.missingScopedVariables(
                 flow, null, Map.of("credentials.username", "alice")));
     }
 

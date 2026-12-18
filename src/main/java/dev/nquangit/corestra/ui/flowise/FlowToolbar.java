@@ -10,6 +10,10 @@ import dev.nquangit.corestra.flow.execution.ExecutionContext;
 import dev.nquangit.corestra.flow.execution.ExecutionResult;
 import dev.nquangit.corestra.flow.execution.FlowEngine;
 import dev.nquangit.corestra.flow.execution.OrganizerLog;
+import dev.nquangit.corestra.flow.execution.StepExecutionProgress;
+import dev.nquangit.corestra.flow.execution.StepExecutionRecord;
+import dev.nquangit.corestra.manual.ManualRunProgress;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
@@ -33,6 +37,7 @@ import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
 import java.awt.Graphics;
@@ -41,13 +46,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 
 /**
  * Flow-level toolbar above the Flowise workspace: sidebar collapse, ▶ Run flow (the one primary action), Run step,
  * Run from here, Stop, the Run Context selector, then Send via and the Editor / Flow Log switch on the right.
- * Runs go through {@link RunFlowAction} off the EDT; the result lands in the controller (Execution tab).
+ * Runs go through {@link RunFlowAction} off the EDT; each step's live state goes to {@code progressSink} (step rows) and
+ * the result lands in the controller. The status after a run names its outcome; clicking it selects the failed step.
  */
 final class FlowToolbar extends JPanel {
     private final FlowWorkspaceController controller;
@@ -57,7 +62,9 @@ final class FlowToolbar extends JPanel {
     final JButton runFromHere = StyledButton.neutral("Run from here");
     final JButton stop = StyledButton.danger("■ Stop");
     final JButton context = StyledButton.neutral("Context: none ▾");
-    private final JLabel status = new JLabel();
+    final StyledButton status = StyledButton.ghost("");
+    private final java.util.function.BiConsumer<String, Map<String, ManualRunProgress.Status>> progressSink;
+    private String failedStepId;
     private SwingWorker<ExecutionResult, Void> running;
     private String authProfileId = "";
     private String dataProfileId = "";
@@ -65,7 +72,14 @@ final class FlowToolbar extends JPanel {
 
     FlowToolbar(FlowWorkspaceController controller, AccessUiController accessController, JComponent collapse,
                 JComponent sendVia, JComponent viewSwitch) {
+        this(controller, accessController, collapse, sendVia, viewSwitch, (flowId, statuses) -> { });
+    }
+
+    FlowToolbar(FlowWorkspaceController controller, AccessUiController accessController, JComponent collapse,
+                JComponent sendVia, JComponent viewSwitch,
+                java.util.function.BiConsumer<String, Map<String, ManualRunProgress.Status>> progressSink) {
         super(new BorderLayout(8, 0));
+        this.progressSink = Objects.requireNonNull(progressSink, "progressSink");
         this.controller = Objects.requireNonNull(controller, "controller");
         this.accessController = accessController;
         setName("flowToolbar");
@@ -77,7 +91,9 @@ final class FlowToolbar extends JPanel {
         stop.setToolTipText("Stop the running flow (the request in flight is cancelled)");
         context.setToolTipText("Auth/Data Profile and custom variables for runs started here");
         context.setVisible(accessController != null);
-        status.setForeground(UiPalette.muted());
+        status.setName("flowRunStatus");
+        status.setVisible(false);
+        status.addActionListener(e -> selectFailedStep());
         runFlow.addActionListener(e -> runFlow());
         runStep.addActionListener(e -> runStep());
         runFromHere.addActionListener(e -> runFromHere());
@@ -125,7 +141,8 @@ final class FlowToolbar extends JPanel {
         Map<String, String> variables = initialVariables(active, null);
         if (variables == null) return;
         RunFlowAction action = action(engine);
-        execute(() -> action.run(active, variables), "Running flow…");
+        ManualRunProgress progress = new ManualRunProgress(active, 0, active.steps().size() - 1, false);
+        execute(sink -> action.run(active, variables, sink), progress, "Running flow…");
     }
 
     private void runStep() {
@@ -136,7 +153,9 @@ final class FlowToolbar extends JPanel {
         Map<String, String> variables = initialVariables(active, step);
         if (variables == null) return;
         RunFlowAction action = action(engine);
-        execute(() -> action.runSingleStep(active, step, variables), "Running step…");
+        int index = active.steps().indexOf(step);
+        ManualRunProgress progress = new ManualRunProgress(active, index, index, true);
+        execute(sink -> action.runSingleStep(active, step, variables, sink), progress, "Running step…");
     }
 
     private void runFromHere() {
@@ -149,7 +168,8 @@ final class FlowToolbar extends JPanel {
         if (variables == null) return;
         Map<String, String> carried = carryOver(controller.lastExecutionResult(), active.id(), variables);
         RunFlowAction action = action(engine);
-        execute(() -> action.run(tail, carried), "Running from " + ChooserLabel.of(step.name()) + "…");
+        ManualRunProgress progress = new ManualRunProgress(active, active.steps().indexOf(step), active.steps().size() - 1, false);
+        execute(sink -> action.run(tail, carried, sink), progress, "Running from " + ChooserLabel.of(step.name()) + "…");
     }
 
     private static RunFlowAction action(FlowEngine engine) {
@@ -180,27 +200,44 @@ final class FlowToolbar extends JPanel {
         return merged;
     }
 
-    private void execute(Callable<ExecutionResult> task, String runningStatus) {
+    /** A run that reports step progress to the sink it is given. */
+    private interface Run {
+        ExecutionResult call(java.util.function.Consumer<StepExecutionProgress> progress) throws Exception;
+    }
+
+    private void execute(Run task, ManualRunProgress progress, String runningStatus) {
+        String flowId = controller.activeFlow().id();
+        boolean[] stopped = {false};
+        progressSink.accept(flowId, progress.snapshot());
         setRunning(true, runningStatus);
         running = new SwingWorker<>() {
-            @Override protected ExecutionResult doInBackground() throws Exception { return task.call(); }
+            @Override protected ExecutionResult doInBackground() throws Exception {
+                // Progress is UI state: apply every event on the EDT, in order.
+                return task.call(event -> SwingUtilities.invokeLater(() -> {
+                    progress.accept(event, stopped[0]);
+                    progressSink.accept(flowId, progress.snapshot());
+                }));
+            }
 
             @Override protected void done() {
+                stopped[0] = isCancelled();
                 try {
                     ExecutionResult result = get();
                     controller.setLastExecutionResult(result);
-                    status.setText(result.success() ? "Last run: OK" : "Last run: failed");
-                    status.setToolTipText(result.success() ? result.flowName() : result.failureMessage());
-                } catch (CancellationException stopped) {
-                    status.setText("Stopped");
-                    status.setToolTipText(null);
+                    showResult(result);
+                } catch (CancellationException cancelled) {
+                    showStatus("Stopped", null, false, null);
                 } catch (Exception failure) {
                     Throwable cause = failure.getCause() == null ? failure : failure.getCause();
-                    status.setText("Execution failed");
-                    status.setToolTipText(cause.getMessage());
+                    showStatus("Execution failed", cause.getMessage(), true, null);
                     Toast.error(FlowToolbar.this, "Execution failed: " + cause.getMessage());
                 } finally {
                     running = null;
+                    // After the queued progress events, so a late event cannot repaint a finished run.
+                    SwingUtilities.invokeLater(() -> {
+                        progress.finish(stopped[0]);
+                        progressSink.accept(flowId, progress.snapshot());
+                    });
                     setRunning(false, null);
                 }
             }
@@ -208,15 +245,52 @@ final class FlowToolbar extends JPanel {
         running.execute();
     }
 
+    /** "Last run: OK · reason" or "Failed at step: message" (clickable: selects the failed step). */
+    private void showResult(ExecutionResult result) {
+        if (result.success()) {
+            String reason = completionText(result.completionReason());
+            showStatus("Last run: OK" + (reason.isEmpty() ? "" : " · " + reason), result.flowName(), false, null);
+            return;
+        }
+        StepExecutionRecord failed = result.stepRecords().stream().filter(record -> !record.success()).reduce((a, b) -> b)
+                .orElse(result.stepRecords().isEmpty() ? null : result.stepRecords().getLast());
+        String message = java.util.Objects.requireNonNullElse(result.failureMessage(), "failed");
+        FlowDefinition active = controller.activeFlow();
+        String where = failed == null || active == null || !active.id().equals(result.flowId()) ? ""
+                : " at " + FlowLabels.stepLabel(active, failed.stepId());
+        showStatus(ChooserPopup.clip("Failed" + where + ": " + message.replaceAll("\\R", " "), 90),
+                message + (failed == null ? "" : " · click to select the step"), true,
+                failed == null ? null : failed.stepId());
+    }
+
+    /** Completion reasons other than a plain "COMPLETED", in words (e.g. a Stop flow action). */
+    static String completionText(String reason) {
+        if (reason == null || reason.isBlank() || reason.equalsIgnoreCase("COMPLETED")) return "";
+        return reason.strip().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
+    }
+
+    private void showStatus(String text, String tooltip, boolean bad, String stepId) {
+        status.setText(text);
+        status.setToolTipText(tooltip);
+        status.setDanger(bad);
+        failedStepId = stepId;
+        status.setEnabled(true);
+        status.setCursor(java.awt.Cursor.getPredefinedCursor(stepId == null ? java.awt.Cursor.DEFAULT_CURSOR : java.awt.Cursor.HAND_CURSOR));
+        status.setVisible(!text.isEmpty());
+    }
+
+    private void selectFailedStep() {
+        FlowDefinition active = controller.activeFlow();
+        if (failedStepId == null || active == null) return;
+        active.steps().stream().filter(step -> step.id().equals(failedStepId)).findFirst().ifPresent(controller::setSelectedStep);
+    }
+
     private void stopRun() {
         if (running != null) running.cancel(true); // interrupts the transport; the step ends CANCELLED
     }
 
     private void setRunning(boolean busy, String runningStatus) {
-        if (busy) {
-            status.setText(runningStatus);
-            status.setToolTipText(null);
-        }
+        if (busy) showStatus(runningStatus, null, false, null);
         updateButtons();
     }
 
@@ -241,7 +315,7 @@ final class FlowToolbar extends JPanel {
             validateOwnership(auth, data);
             Map<String, String> variables = FlowRunContext.variables(
                     auth, data, FlowRunContext.parseCustomVariables(customVariablesText));
-            List<String> missing = ExecutionPanel.missingScopedVariables(flow, onlyStep, variables);
+            List<String> missing = FlowRunContext.missingScopedVariables(flow, onlyStep, variables);
             if (!missing.isEmpty()) {
                 MessageDialogs.showMessageDialog(this, "Run Context cannot resolve: " + String.join(", ", missing)
                                 + "\nSelect the required profile or provide the key under Custom variables.",

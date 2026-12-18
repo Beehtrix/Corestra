@@ -3,7 +3,15 @@ package dev.nquangit.corestra.ui.flowise;
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 
+import dev.nquangit.corestra.flow.FlowDefinition;
+import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.FlowStepEffective;
+import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.flow.rule.InjectRule;
+
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -47,6 +55,34 @@ public final class FlowRunContext {
             });
         }
         return Map.copyOf(values);
+    }
+
+    /**
+     * Profile-scoped keys ({@code credentials.*}, {@code auth.*}, {@code data.*}) that enabled inject rules need but
+     * neither {@code initialVariables}, the flow's default variables nor an earlier extractor provides; whole flow when
+     * {@code onlyStep} is null.
+     */
+    static List<String> missingScopedVariables(FlowDefinition flow, FlowStep onlyStep, Map<String, String> initialVariables) {
+        LinkedHashSet<String> available = new LinkedHashSet<>(initialVariables.keySet());
+        available.addAll(flow.rules().defaultVariables().keySet());
+        LinkedHashSet<String> missing = new LinkedHashSet<>();
+        List<FlowStep> steps = onlyStep == null ? FlowStepEffective.materialize(flow).steps()
+                : List.of(FlowStepEffective.of(flow, onlyStep));
+        for (FlowStep step : steps) {
+            if (onlyStep == null && !step.enabled()) continue;
+            for (InjectRule rule : step.injectRules()) {
+                if (!rule.enabled()) continue;
+                for (String key : rule.referencedVariableKeys()) {
+                    if (isProfileScoped(key) && !available.contains(key)) missing.add(key);
+                }
+            }
+            step.extractRules().stream().filter(ExtractRule::enabled).forEach(rule -> available.add(rule.targetVariableName()));
+        }
+        return List.copyOf(missing);
+    }
+
+    private static boolean isProfileScoped(String key) {
+        return key.startsWith("credentials.") || key.startsWith("auth.") || key.startsWith("data.");
     }
 
     /** Parses one {@code key=value} variable per line. Blank and comment lines are ignored. */
