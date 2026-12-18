@@ -74,6 +74,8 @@ public final class TableHeaderBar extends JPanel {
 
     public void setTitle(String text) { title.setText(text); }
 
+    public String getTitle() { return title.getText(); }
+
     /** A hairline under the strip separates it from the table. */
     @Override
     protected void paintComponent(Graphics g) {
