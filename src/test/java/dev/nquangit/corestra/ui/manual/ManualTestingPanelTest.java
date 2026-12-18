@@ -52,6 +52,7 @@ class ManualTestingPanelTest {
     private final InMemoryAccessRepository accessRepo=new InMemoryAccessRepository();
     private java.util.function.Supplier<ManualTestingPanel> newPanel;
     private FlowRepository manualRepo;
+    private Persistence persistence;
     @BeforeEach void setup() throws Exception {
         old=ObjectFactoryLocator.FACTORY;ObjectFactoryLocator.FACTORY=factory();
         SwingUtilities.invokeAndWait(()->{
@@ -62,7 +63,7 @@ class ManualTestingPanelTest {
             var preferences=proxy(burp.api.montoya.persistence.Preferences.class,(p,m,a)->switch(m.getName()){
                 case "getString"->prefs.get(a[0]);case "setString"->{prefs.put((String)a[0],(String)a[1]);yield null;}default->null;
             });
-            var persistence=proxy(Persistence.class,(p,m,a)->switch(m.getName()){case "extensionData"->data;case "preferences"->preferences;default->null;});
+            persistence=proxy(Persistence.class,(p,m,a)->switch(m.getName()){case "extensionData"->data;case "preferences"->preferences;default->null;});
             source=new FlowWorkspaceController(new FlowRepository(persistence,new FlowSerializer(),new PersistenceMigrationService()));
             manualRepo=new FlowRepository(persistence,new FlowSerializer(),new PersistenceMigrationService(),"corestra.manual.flows.document");
             var extraction=new ExtractionService();var injection=new InjectionService();var sessions=new SessionProfileRepository();sessions.saveProfile(SessionProfile.general().withEnabled(false));
@@ -110,10 +111,13 @@ class ManualTestingPanelTest {
     private static List<String> menuLabels(JPopupMenu menu){return java.util.Arrays.stream(menu.getComponents()).map(c->c instanceof JMenuItem item?item.getText():"-").toList();}
     @Test void flowsAndRequestsCreateFromContextMenusInsteadOfButtons() throws Exception {
         SwingUtilities.invokeAndWait(()->{
-            var flows=field("flowList",ManualFlowListPanel.class);
-            assertEquals(List.of("New flow…","Copy from Flowise…"),menuLabels(flows.menu())); // empty pane: right-click still creates
+            assertEquals(List.of("New flow…","Copy from Flowise…","Copy Flowise group…"),menuLabels(panel.addMenu())); // the "+" tab
+            assertNotNull(findNamed(panel,"manualEmptyNew")); // no flow yet: the empty state offers the same
             copy();
-            assertEquals(List.of("Duplicate","New flow…","Copy from Flowise…","-","Rename","Move up","Move down","-","Analyze & apply rules…","-","Delete"),menuLabels(flows.menu()));
+            var tabMenu=menuLabels(tabMenu(manual.activeFlow()));
+            for(String label:List.of("Rename…","Duplicate","Analyze & apply rules…","Add to group","Change Color","Delete…"))assertTrue(tabMenu.contains(label),tabMenu.toString());
+            assertFalse(tabMenu.contains("Disable"),tabMenu.toString()); // Flowise-only items stay in Flowise
+            assertFalse(tabMenu.contains("Copy to Manual Testing"),tabMenu.toString());
             assertNull(findNamed(panel,"manualSave"));
             try{
                 var steps=field("steps",dev.nquangit.corestra.ui.flowise.StepListPanel.class);
@@ -127,15 +131,46 @@ class ManualTestingPanelTest {
             }catch(ReflectiveOperationException e){throw new AssertionError(e);}
         });
     }
-    @Test void flowsPaneFollowsActiveFlowAndSwitchesOnRowSelection() throws Exception {
+    private JPopupMenu tabMenu(FlowDefinition flow){
+        try{Method m=dev.nquangit.corestra.ui.flowise.FlowTabsPanel.class.getDeclaredMethod("buildTabContextMenu",FlowDefinition.class,FlowGroup.class);m.setAccessible(true);
+            return (JPopupMenu)m.invoke(field("flowTabs",dev.nquangit.corestra.ui.flowise.FlowTabsPanel.class),flow,null);}catch(ReflectiveOperationException e){throw new AssertionError(e);}
+    }
+    private JComponent tabName(int index){return findNamed(field("flowTabs",dev.nquangit.corestra.ui.flowise.FlowTabsPanel.class).getTabComponentAt(index),"flowTabName");}
+    @Test void flowTabsFollowActiveFlowAndSwitchOnTabSelection() throws Exception {
         SwingUtilities.invokeAndWait(()->{
             copy(); var first=manual.activeFlow(); var second=new FlowDefinition("second","Second","",true,first.steps(),null,null,null);
             manual.addFlow(second); manual.setActiveFlow(second);
-            var list=field("flowList",ManualFlowListPanel.class).table();
-            assertEquals(2,list.getRowCount()); assertEquals(1,list.getSelectedRow());
-            list.setRowSelectionInterval(0,0);
+            var tabs=field("flowTabs",dev.nquangit.corestra.ui.flowise.FlowTabsPanel.class);
+            assertEquals(3,tabs.getTabCount()); assertEquals(1,tabs.getSelectedIndex()); // two flows + "+"
+            assertEquals(JTabbedPane.SCROLL_TAB_LAYOUT,tabs.getTabLayoutPolicy());
+            tabs.setSelectedIndex(0);
             assertEquals(first.id(),manual.activeFlow().id());
+            assertEquals("Not run · 2 requests",tabName(0).getToolTipText());
             assertEquals(List.of(true,false),panel.quickSwitchOptions().stream().filter(o->!o.action()).map(dev.nquangit.corestra.ui.component.ChooserPopup.Option::current).toList());
+        });
+    }
+    @Test void manualGroupsLabelQuickSwitchAndCopyingAFlowiseGroupDedupesSharedChildren() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            var child=validFlow("child");
+            var trigger=new dev.nquangit.corestra.flow.control.StepAction("a","Child",true,dev.nquangit.corestra.flow.control.StepActionType.TRIGGER_FLOW,Map.of("flowId","child"));
+            var rules=List.of(new dev.nquangit.corestra.flow.control.StepConditionActionRule("r","r",true,dev.nquangit.corestra.flow.control.ConditionMatchPolicy.ALL,List.of(),List.of(trigger)));
+            var a=validFlow("a"); a=new FlowDefinition("a","a","",true,List.of(a.steps().getFirst().withConditionActionRules(rules)),null,null,null);
+            var b=new FlowDefinition("b","b","",true,a.steps(),null,null,null);
+            for(var f:List.of(child,a,b))source.addFlow(f);
+            var group=new FlowGroup("g","Login",4,false,List.of("a","b"));
+            var settings=new ProjectSettingsRepository(persistence);
+            settings.save(settings.load().withFlowGroups(List.of(group)).withManualFlowGroups(List.of(new FlowGroup("taken","Login",0,false,List.of("gone")))));
+            assertEquals(List.of(group),List.copyOf(panel.sourceGroups().keySet()));
+            panel.copyGroupFrom(group,panel.sourceGroups().get(group));
+            assertEquals(List.of("a (manual)","b (manual)","child (manual)"),manual.flows().stream().map(FlowDefinition::name).toList());
+            var copied=settings.load().manualFlowGroups().getLast();
+            assertEquals("Login (copy)",copied.name()); assertEquals(4,copied.color());
+            assertEquals(List.of(group),settings.load().flowGroups()); // Flowise groups untouched
+            assertEquals(manual.flows().stream().map(FlowDefinition::id).toList(),copied.flowIds());
+            assertTrue(panel.quickSwitchOptions().getFirst().label().startsWith("Login (copy) → a (manual)"),panel.quickSwitchOptions().getFirst().label());
+            var tabs=field("flowTabs",dev.nquangit.corestra.ui.flowise.FlowTabsPanel.class);
+            assertEquals(5,tabs.getTabCount()); // group label, three flows, "+"
+            assertEquals(0,sends.get());
         });
     }
     @Test void duplicateCopiesSavedEditsAndProfileSelectionUnderUniqueNameAfterOriginal() throws Exception {
@@ -287,23 +322,28 @@ class ManualTestingPanelTest {
             assertEquals("saved-on-blur",manualRepo.loadAll().getFirst().steps().getFirst().requestTemplate().body());
             assertTrue(field("status",JTextField.class).getText().startsWith("Template not saved"));assertEquals(0,sends.get());});
     }
-    @Test void flowsMoveUpDownAndByDropAndTheOrderIsPersisted() throws Exception {
+    @Test void flowTabsReorderByDropPersistTheOrderAndLockDuringRuns() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();var first=manual.activeFlow();
             manual.addFlow(new FlowDefinition("second","Second","",true,List.of(),null,null,null));
             manual.addFlow(new FlowDefinition("third","Third","",true,List.of(),null,null,null));
             manual.setActiveFlow(first);
-            var list=field("flowList",ManualFlowListPanel.class);
-            assertTrue(list.drop(0,3)); // drag the first row below the last
+            var tabs=field("flowTabs",dev.nquangit.corestra.ui.flowise.FlowTabsPanel.class);
+            tabs.drop(new FlowGroups.Tab(first,null),3,false); // drag the first tab onto "+" = the end
             assertEquals(List.of("second","third",first.id()),manualRepo.loadAll().stream().map(FlowDefinition::id).toList());
+            assertEquals(first.id(),manual.activeFlow().id()); assertEquals(2,tabs.getSelectedIndex());
+            // A run locks switching and reordering: the tab snaps back and the status line says why.
+            setRunning(true);
+            tabs.setSelectedIndex(0);
             assertEquals(first.id(),manual.activeFlow().id());
-            var table=list.table();assertEquals(2,table.getSelectedRow());
-            table.getActionMap().get(table.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_UP,java.awt.event.InputEvent.ALT_DOWN_MASK)))
-                    .actionPerformed(new java.awt.event.ActionEvent(table,0,"up"));
-            assertEquals(List.of("second",first.id(),"third"),manual.flows().stream().map(FlowDefinition::id).toList());
-            list.filterField().setText("sec");assertFalse(list.drop(0,2)); // no reordering while filtered
-            assertEquals(!java.awt.GraphicsEnvironment.isHeadless(),table.getDragEnabled());assertEquals(DropMode.INSERT_ROWS,table.getDropMode());
+            assertTrue(field("status",JTextField.class).getText().startsWith("Stop the run"));
+            tabs.drop(new FlowGroups.Tab(first,null),0,false);
+            assertEquals(List.of("second","third",first.id()),manual.flows().stream().map(FlowDefinition::id).toList());
+            setRunning(false);
+            tabs.drop(new FlowGroups.Tab(first,null),0,false);
+            assertEquals(List.of(first.id(),"second","third"),manual.flows().stream().map(FlowDefinition::id).toList());
             assertEquals(0,sends.get());});
     }
+    private void setRunning(boolean value){try{Method m=ManualTestingPanel.class.getDeclaredMethod("setRunning",boolean.class);m.setAccessible(true);m.invoke(panel,value);}catch(ReflectiveOperationException e){throw new AssertionError(e);}}
     @Test void changingSessionAndProfileWithKeepVariablesDropsTheOldProfileValues() throws Exception {
         accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice","tenant","t-alice"),null,true));
         accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a2","Bob","","manual",Map.of("username","bob"),null,true));
@@ -343,9 +383,7 @@ class ManualTestingPanelTest {
             runs.forEach((runId,key)->assertEquals(key.laneId(),panel.watchLaneKey(runId)));
             assertEquals("other-run",panel.watchLaneKey("other-run"));
             assertTrue(field("progressLabel",JLabel.class).getText().contains(lane(1).name()));
-            var list=field("flowList",ManualFlowListPanel.class).table();
-            var c=(JComponent)list.getCellRenderer(0,0).getTableCellRendererComponent(list,list.getValueAt(0,0),false,false,0,0);
-            assertEquals("Last run per actor: Done · Done",c.getToolTipText());
+            assertTrue(tabName(0).getToolTipText().startsWith("Last run per actor: Done · Done · "),tabName(0).getToolTipText());
             // Lane dots are labelled with actor names.
             assertTrue(findNamed(laneRow(0),"laneStatusDots").getToolTipText().startsWith("A1: "));
             // ...on their own line under the method/state line, which makes the row taller.
@@ -550,7 +588,7 @@ class ManualTestingPanelTest {
         SwingUtilities.invokeAndWait(()->{
             copy(); for(int i=1;i<ManualLane.MAX_LANES;i++)panel.addLane();
             for(int i=0;i<ManualLane.MAX_LANES;i++){var l=lane(i);panel.updateLane(new ManualLane(l.id(),"very.long.actor.name."+i+"@corp.example.test",l.authProfileId(),l.dataProfileId(),l.sessionMode(),l.sessionProfileId()));}
-            var north=(JPanel)((java.awt.BorderLayout)panel.getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH);
+            var north=(JPanel)((java.awt.BorderLayout)findNamed(panel,"manualBody").getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH);
             north.setSize(1240,200);north.doLayout();
             var bar=field("laneBar",JPanel.class);bar.setSize(bar.getWidth(),bar.getPreferredSize().height);bar.doLayout();
             assertEquals(ManualLane.MAX_LANES,chips());
@@ -855,7 +893,7 @@ class ManualTestingPanelTest {
     @Test void manualSidebarKeepsUserWidthWithOversizedNativeEditorsAcrossFlowsAndViews() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             copy(); var first = manual.activeFlow();
-            var split = (JSplitPane) ((java.awt.BorderLayout) panel.getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
+            var split = (JSplitPane) ((java.awt.BorderLayout) findNamed(panel, "manualBody").getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
             split.setSize(1100, 700); split.doLayout(); split.setDividerLocation(320); split.doLayout();
             field("request", HttpRequestEditor.class).uiComponent().setMinimumSize(new java.awt.Dimension(1800, 800));
             field("response", HttpResponseEditor.class).uiComponent().setMinimumSize(new java.awt.Dimension(1800, 800));

@@ -687,7 +687,7 @@ public final class FlowTabsPanel extends JTabbedPane {
     }
 
     /** Applies a drop on tab {@code index} (the "+" tab = end of the strip). */
-    void drop(FlowGroups.Entry dragged, int index, boolean after) {
+    public void drop(FlowGroups.Entry dragged, int index, boolean after) {
         if (!host.canEdit()) return;
         FlowGroups.Entry target = index < entries.size() ? entries.get(index) : null;
         List<FlowGroup> groups = groups();
