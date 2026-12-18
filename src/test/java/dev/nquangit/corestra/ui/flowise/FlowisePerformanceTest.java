@@ -302,7 +302,9 @@ class FlowisePerformanceTest {
           panel.setExecutionStatuses(f.id(), Map.of(step.id(), new dev.nquangit.corestra.manual.ManualRunProgress.Status(state, 2, 200, "Error details".repeat(100))));
           var row = (JPanel) rows.getComponent(0);
           assertEquals(before, row.getPreferredSize()); assertEquals(before.height, row.getMinimumSize().height);
-          assertTrue(row.getToolTipText().contains(path));
+          // Tooltips are capped (Tooltips.text); the method badge's tooltip still starts with the URL.
+          assertTrue(row.getToolTipText().length() < dev.nquangit.corestra.ui.component.Tooltips.MAX_CHARS + 40);
+          assertTrue(tooltips(row).stream().anyMatch(t -> t.startsWith("GET https://api.example.test:443/endpoint-is-only-in-the-tooltip/")));
           assertFalse(labelTexts(row).stream().anyMatch(text -> text.contains("endpoint-is-only-in-the-tooltip") || text.equals("api.example.test")));
         }
       } catch (Exception e) { throw new RuntimeException(e); }
@@ -480,7 +482,7 @@ class FlowisePerformanceTest {
         assertTrue(leftSplit.getTopComponent() instanceof StepListPanel, "collapse keeps the steps in the column");
         leftSplit.setMode(dev.nquangit.corestra.ui.component.CollapsibleTabs.Mode.NORMAL);
 
-        // One-line rows: position, method, name, E/I/⑂ If badges; endpoint and notes only in the tooltip.
+        // Two-line rows like Manual Testing: name (+ status) over method pill, host/path and E/I/⑂ If badges; notes in the tooltip.
         var flowise = (StepListPanel) leftSplit.getTopComponent(); var compact = new StepListPanel(controller);
         assertNotNull(named(flowise, "flowiseMethodBadge"));
         var badges = new ArrayList<JLabel>(); ruleBadges(flowise, badges);
@@ -489,7 +491,8 @@ class FlowisePerformanceTest {
         assertNull(named(compact, "flowiseRuleBadge")); assertTrue(labelTexts(compact).contains("E1 · I1 · C1"));
         var rowsField = StepListPanel.class.getDeclaredField("listContainer"); rowsField.setAccessible(true);
         var row = (JPanel) ((JPanel) rowsField.get(flowise)).getComponent(0);
-        assertTrue(row.getPreferredSize().height < ((JPanel) rowsField.get(compact)).getComponent(0).getPreferredSize().height);
+        assertTrue(row.getPreferredSize().height >= ((JPanel) rowsField.get(compact)).getComponent(0).getPreferredSize().height);
+        assertNotNull(named(row, "flowiseEndpoint"));
         assertTrue(row.getToolTipText().contains("Notes: remember the nonce"), row.getToolTipText());
         assertTrue(row.getToolTipText().contains("Extract 1 · Inject 1 · If/Then 1"), row.getToolTipText());
         assertFalse(labelTexts(row).contains("remember the nonce"));
@@ -519,6 +522,12 @@ class FlowisePerformanceTest {
     if (root instanceof javax.swing.JTextField f && f.getToolTipText() != null && f.getToolTipText().startsWith("Step name")) return true;
     if (root instanceof java.awt.Container c) for (var child : c.getComponents()) if (stepHeaderPresent(child)) return true;
     return false;
+  }
+  private static List<String> tooltips(java.awt.Component root) {
+    var found = new ArrayList<String>();
+    if (root instanceof javax.swing.JComponent c && c.getToolTipText() != null) found.add(c.getToolTipText());
+    if (root instanceof java.awt.Container c) for (var child : c.getComponents()) found.addAll(tooltips(child));
+    return found;
   }
   private static void ruleBadges(java.awt.Component root, List<JLabel> found) {
     if (root instanceof JLabel l && "flowiseRuleBadge".equals(l.getName())) found.add(l);
