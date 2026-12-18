@@ -101,7 +101,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   only file exports/finding drafts are redacted.
 - Organizer evidence (`flow.execution.OrganizerLog`, sink installed by bootstrap): `StepExecutor` calls `OrganizerLog.sent` after a
   send with the recorded request (`recordSent`); `FlowEngine` sets the flow/step scope (`OrganizerLog.during`). Only contexts with
-  metadata `OrganizerLog.AREA` (Flowise Execution `RunFlowAction(engine, metadata)`, `ManualTestRunner`) are copied; items go to the
+  metadata `OrganizerLog.AREA` (Flowise toolbar runs `RunFlowAction(engine, metadata)`, `ManualTestRunner`) are copied; items go to the
   Organizer Inbox (no collection API) with Notes `[Corestra <Area> #flowKey] flow · step · run`; `flowKey` = 8 hex of
   SHA-256("corestra:"+area+":"+flowId). Modes `flow.OrganizerLogMode` (FULL/NO_RESPONSE_BODY/OFF): `FlowRuleSet.organizerLog`
   (absent = FULL) < `FlowStep.organizerLog` (null = flow's). Project switch `ProjectSettings.organizerLog` (absent = on; project-scoped).
@@ -293,6 +293,15 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 ## UI conventions (`ui.*`)
 
 - `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners.
+- Flowise layout (`FlowWorkspacePanel`): toolbar (`FlowToolbar`: runs report live step state to the step rows through
+  `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (~450 px,
+  `StableSidebarSplitPane`, « hides it) = one-line step rows (position · method · name · status code/ms · E/I/⑂ If/⚡
+  badges; endpoint, notes and counts in the tooltip; "Clear note" in the menu, no notes editor) over the detail tabs
+  Rules · Target · If/Then · Trigger (`CollapsibleTabs`, `MODE_PROPERTY`; maximized = "Step n/N · name ▾ ◀ ▶" selector,
+  Ctrl+Alt+D collapses the tabs; mode/divider kept per flow in `ViewState`); request | response on the right at full height.
+  No Execution or Notes tab. Trigger tab = `TriggerTab` (summary card, Edit… shows the one-column `TriggerPanel`, step
+  aggregation check box via `AggregationPanel.Part.STEP`; flow aggregation is the ⚙ Flow settings "Aggregation" page).
+  If/Then rows: `ConditionActionText` sentences + last-run pill. Target tab: pill + one line + Override….
 - Flowise request/response editors (`RequestResponsePanel`): Template/Last sent and Saved/Last run combos; last-run
   views read the shared Flow Log via `LastRunPreview` (view only: no render, never rewrites `lastResponseRaw`).
   `setActiveFlow()` clears `selectedStep` — validate step membership before refreshing fields.
@@ -372,8 +381,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   for components added later) undoes those changes when Burp's code made them over a Corestra value; nothing extra to do.
 - Tooltips only where they add something: icon-only buttons, disabled reasons, hotkeys, clipped text, pills. Never echo
   visible text; help for a whole table goes on its header (`getTableHeader().setToolTipText`), not the table or a list.
-- Flowise step rule tables are one-column lists of the rule objects: `ui.flowise.RuleRowText` (text, no Swing) +
-  `RuleRowRenderer` (two lines, check box toggles via `copyAs`) + `RuleDetailStrip` (collapsed by default).
+- Flowise step rule tables are one-column lists of `RuleRowRenderer.Row`: one line = check box (toggles via `copyAs`) ·
+  `RuleRowText.line` sentence · pill (last-run value / `no match` / `missing x`, `RuleSummaryPanel.showRunHints`, Flowise
+  only). Inject over Extract below 620 px. Flow settings rules follow under "⚙ From flow settings" (italic, `flow` pill,
+  struck through + `overridden`). Every field is in a multi-line tooltip (`ui.component.MultiLineToolTip`); no detail strip.
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
 - Use Burp-native editors, `StyledButton.primary/success/danger/neutral`, `UiTheme.pick(light, dark)`.
 - Network work off the EDT (`SwingWorker`); no business logic in Swing listeners.

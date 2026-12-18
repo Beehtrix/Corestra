@@ -5,15 +5,20 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.CollapsibleTabs;
+import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
+import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.UiPalette;
 
 import javax.swing.BorderFactory;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
-import javax.swing.JTextArea;
-import javax.swing.JScrollPane;
+import javax.swing.SwingConstants;
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.util.ArrayList;
@@ -25,27 +30,29 @@ import java.util.Objects;
  *
  * <p>Layout:
  * <ul>
- *   <li><b>Left:</b> {@link StepListPanel} — ordered, drag-and-drop step list with enable/disable, rename and Send via; at most a third of the width.</li>
- *   <li><b>Top:</b> {@link FlowToolbar}: run buttons, Run Context, Send via and the Editor / Flow Log switch.</li>
- *   <li><b>Right:</b> vertically split detail area:
- *     <ul>
- *       <li><b>Top:</b> {@link RequestResponsePanel} — Burp-native request/response editors.</li>
- *       <li><b>Bottom:</b> Compact tab strip with Rules, Execution, Aggregation, and Notes tabs.</li>
- *     </ul>
- *   </li>
+ *   <li><b>Top:</b> {@link FlowToolbar}: run buttons, run status, Run Context, Send via and the Editor / Flow Log switch.</li>
+ *   <li><b>Left column</b> (resizable, ~450 px): the one-line {@link StepListPanel} over the detail tabs
+ *       (Rules · Target · If/Then · Trigger) in a {@link CollapsibleTabs} split. Maximizing the tabs hides the steps behind a
+ *       one-line "Step n/N · name ▾" selector with ◀ ▶; collapsing them (Ctrl+Alt+D) gives the steps the column.</li>
+ *   <li><b>Right:</b> {@link RequestResponsePanel} (request | response) at full height.</li>
  * </ul>
  */
 public final class FlowWorkspacePanel extends JPanel {
 
-    private static final int MAX_DEFAULT_DETAIL_HEIGHT = 210;
-    private static final int MIN_DEFAULT_DETAIL_HEIGHT = 130;
-    static final int SIDEBAR_WIDTH = 380;
-    // The step editor always keeps at least two thirds of the width, even on a 1280px Burp window.
-    static final double MAX_SIDEBAR_RATIO = 1 / 3.0;
+    /** Default width of the left column (steps + detail tabs). */
+    static final int LEFT_COLUMN_WIDTH = 450;
+    /** The request/response editors keep at least 55% of the width. */
+    static final double MAX_LEFT_RATIO = 0.45;
+    static final int RULES_TAB = 0, TARGET_TAB = 1, IF_THEN_TAB = 2, TRIGGER_TAB = 3;
+    private final FlowWorkspaceController controller;
     private final JTabbedPane detailTabs;
-    private final CollapsibleTabs rightSplit;
+    private final CollapsibleTabs leftSplit;
     private final StableSidebarSplitPane mainSplit;
     private final FlowEditorLogPanel editorLog;
+    private final JPanel stepSelector = new JPanel(new BorderLayout(2, 0));
+    private final StyledButton stepPicker = StyledButton.ghost("");
+    private final StyledButton previous = StyledButton.icon("◀", "Previous step");
+    private final StyledButton next = StyledButton.icon("▶", "Next step");
 
     /**
      * Creates a workspace panel for one flow, wired to the supplied controller.
@@ -80,49 +87,57 @@ public final class FlowWorkspacePanel extends JPanel {
             AccessUiController accessController,
             FlowExecutionLog executionLog) {
         super(new BorderLayout());
-        Objects.requireNonNull(controller, "controller");
+        this.controller = Objects.requireNonNull(controller, "controller");
         Objects.requireNonNull(api, "api");
 
         StepListPanel stepList = new StepListPanel(controller, accessController, StepListPanel.Presentation.FLOWISE);
         RequestResponsePanel reqResp = new RequestResponsePanel(controller, api, executionLog);
-        detailTabs = buildDetailTabs(controller, api, reqResp, accessController,
-                Objects.requireNonNull(executionLog, "executionLog"));
+        detailTabs = buildDetailTabs(controller, reqResp, accessController);
 
-        rightSplit = new CollapsibleTabs(reqResp, detailTabs);
-        rightSplit.setName("flowRequestDetailSplit");
-        rightSplit.setResizeWeight(1.0);
-        rightSplit.setDividerSize(7);
-        rightSplit.setBorder(BorderFactory.createEmptyBorder());
-        rightSplit.addComponentListener(new ComponentAdapter() {
+        leftSplit = new CollapsibleTabs(stepList, detailTabs);
+        leftSplit.setName("flowStepDetailSplit");
+        leftSplit.setResizeWeight(0.45);
+        leftSplit.setDividerSize(7);
+        leftSplit.setBorder(BorderFactory.createEmptyBorder());
+        leftSplit.addComponentListener(new ComponentAdapter() {
             private boolean positioned;
 
             @Override
             public void componentResized(ComponentEvent event) {
-                if (!positioned && rightSplit.getHeight() > 0) {
-                    if (rightSplit.mode() == CollapsibleTabs.Mode.NORMAL) {
-                        rightSplit.setDividerLocation(defaultDetailDividerLocation(rightSplit.getHeight()));
+                if (!positioned && leftSplit.getHeight() > 0) {
+                    if (leftSplit.mode() == CollapsibleTabs.Mode.NORMAL) {
+                        leftSplit.setDividerLocation(defaultDetailDividerLocation(leftSplit.getHeight()));
                     }
                     positioned = true;
                 }
             }
         });
+        leftSplit.addPropertyChangeListener(CollapsibleTabs.MODE_PROPERTY, event -> updateStepSelector());
 
-        // The flow toolbar hosts Send via and the Editor / Flow Log switch, so the editor area keeps its full height.
-        editorLog = new FlowEditorLogPanel(rightSplit, new FlowLogPanel(controller, executionLog, api), null, false);
+        JPanel leftColumn = new JPanel(new BorderLayout());
+        leftColumn.setName("flowLeftColumn");
+        leftColumn.add(buildStepSelector(), BorderLayout.NORTH);
+        leftColumn.add(leftSplit, BorderLayout.CENTER);
+
+        // The flow toolbar hosts Send via and the Editor / Flow Log switch, so the editors keep their full height.
+        editorLog = new FlowEditorLogPanel(reqResp, new FlowLogPanel(controller, executionLog, api), null, false);
         FlowSettingsPanel settings = new FlowSettingsPanel(controller, accessController);
         settings.showFlowSwitches();
-        mainSplit = new StableSidebarSplitPane(stepList, FlowSettingsPanel.withStepDetail(controller, editorLog, settings), SIDEBAR_WIDTH);
-        mainSplit.setMaxSidebarRatio(MAX_SIDEBAR_RATIO);
+        mainSplit = new StableSidebarSplitPane(leftColumn, FlowSettingsPanel.withStepDetail(controller, editorLog, settings), LEFT_COLUMN_WIDTH);
+        mainSplit.setMaxSidebarRatio(MAX_LEFT_RATIO);
         mainSplit.setName("flowRequestListSplit");
-        rightSplit.bindToggleKey(this);
+        leftSplit.bindToggleKey(this);
 
         AddStepActions addStep = new AddStepActions(controller, api);
         stepList.setAddAction("Paste raw request…", () -> addStep.pasteRaw(this));
         stepList.addAddAction("From Proxy history…", () -> addStep.fromProxyHistory(this));
+        stepList.setConditionHintAction(step -> showDetailTab(IF_THEN_TAB));
 
         add(mainSplit, BorderLayout.CENTER); // first child: tests and callers read the split at index 0
         add(new FlowToolbar(controller, accessController, mainSplit.collapseButton(),
-                new RequestSendModeControl(controller), editorLog.viewSwitch()), BorderLayout.NORTH);
+                new RequestSendModeControl(controller), editorLog.viewSwitch(), stepList::setExecutionStatuses), BorderLayout.NORTH);
+        controller.addFlowChangeListener(this::updateStepSelector);
+        updateStepSelector();
     }
 
     // Preserve per-flow view preferences without retaining another native editor workspace.
@@ -137,109 +152,125 @@ public final class FlowWorkspacePanel extends JPanel {
     }
 
     ViewState viewState() {
-        return new ViewState(detailTabs.getSelectedIndex(), rightSplit.normalDividerLocation(), editorLog.isLogVisible(),
-                rightSplit.mode());
+        return new ViewState(detailTabs.getSelectedIndex(), leftSplit.normalDividerLocation(), editorLog.isLogVisible(),
+                leftSplit.mode());
     }
 
     void restoreViewState(ViewState state) {
-        detailTabs.setSelectedIndex(state == null ? 0 : state.detailTab());
+        detailTabs.setSelectedIndex(state == null || state.detailTab() < 0 || state.detailTab() >= detailTabs.getTabCount()
+                ? 0 : state.detailTab());
         editorLog.showLog(state != null && state.logVisible());
         if (state != null) {
-            rightSplit.setDividerLocation(state.detailDivider());
-            rightSplit.setMode(state.detailMode());
+            leftSplit.setDividerLocation(state.detailDivider());
+            leftSplit.setMode(state.detailMode());
         } else {
-            rightSplit.setMode(CollapsibleTabs.Mode.NORMAL);
-            if (rightSplit.getHeight() > 0) rightSplit.setDividerLocation(defaultDetailDividerLocation(rightSplit.getHeight()));
+            leftSplit.setMode(CollapsibleTabs.Mode.NORMAL);
+            if (leftSplit.getHeight() > 0) leftSplit.setDividerLocation(defaultDetailDividerLocation(leftSplit.getHeight()));
         }
+        updateStepSelector();
     }
 
+    /** Divider of the left column: the steps get ~45% of the height, the detail tabs the rest. */
     static int defaultDetailDividerLocation(int availableHeight) {
-        int proportionalHeight = (int) Math.round(availableHeight * 0.26);
-        int detailHeight = Math.min(MAX_DEFAULT_DETAIL_HEIGHT,
-                Math.max(MIN_DEFAULT_DETAIL_HEIGHT, proportionalHeight));
-        return Math.max(0, availableHeight - detailHeight);
+        return Math.max(0, (int) Math.round(availableHeight * 0.45));
+    }
+
+    /** Selects detail tab {@code index}, un-collapsing the detail section when needed. */
+    void showDetailTab(int index) {
+        detailTabs.setSelectedIndex(index);
+        if (leftSplit.mode() == CollapsibleTabs.Mode.COLLAPSED) leftSplit.setMode(CollapsibleTabs.Mode.NORMAL);
     }
 
     // -------------------------------------------------------------------------
     // Internal
     // -------------------------------------------------------------------------
 
-    private static JTabbedPane buildDetailTabs(
-            FlowWorkspaceController controller,
-            MontoyaApi api,
-            RequestResponsePanel requestResponsePanel,
-            AccessUiController accessController,
-            FlowExecutionLog executionLog) {
-        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
-
-        tabs.addTab("Rules", new RuleSummaryPanel(
-                controller, requestResponsePanel::regexSelection, accessController, requestResponsePanel::displayedResponse));
-        tabs.addTab("Target", new StepTargetPanel(controller));
-        tabs.addTab("Conditions & Actions", new ConditionActionPanel(controller));
-        tabs.addTab("Execution", new ExecutionPanel(controller, accessController));
-        tabs.addTab("Auto Trigger", new TriggerPanel(controller, accessController));
-        tabs.addTab("Aggregation", new AggregationPanel(controller));
-        tabs.addTab("Notes", buildNotesPanel(controller));
-
-        return tabs;
+    /** "◀ Step n/N · name ▾ ▶ ☰", shown only while the step list is hidden (detail tabs maximized). */
+    private JPanel buildStepSelector() {
+        stepSelector.setName("flowStepSelector");
+        stepSelector.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
+                BorderFactory.createEmptyBorder(2, 4, 2, 4)));
+        stepPicker.setName("flowStepPicker");
+        stepPicker.setHorizontalAlignment(SwingConstants.LEFT);
+        stepPicker.setToolTipText("Pick another step");
+        stepPicker.setMinimumSize(new Dimension(0, 0));
+        stepPicker.addActionListener(event -> stepMenu().show(stepPicker, 0, stepPicker.getHeight()));
+        previous.addActionListener(event -> moveSelection(-1));
+        next.addActionListener(event -> moveSelection(1));
+        StyledButton showList = StyledButton.icon("☰", "Show the step list");
+        showList.addActionListener(event -> leftSplit.setMode(CollapsibleTabs.Mode.NORMAL));
+        JPanel arrows = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 2, 0));
+        arrows.setOpaque(false);
+        arrows.add(previous);
+        arrows.add(next);
+        arrows.add(showList);
+        stepSelector.add(stepPicker, BorderLayout.CENTER);
+        stepSelector.add(arrows, BorderLayout.EAST);
+        stepSelector.setVisible(false);
+        return stepSelector;
     }
 
-    /** Notes of the selected step; saved on focus loss, Ctrl+S (customizable) and before the selection changes. */
-    static JPanel buildNotesPanel(FlowWorkspaceController controller) {
-        JTextArea notes = new JTextArea();
-        notes.setLineWrap(true);
-        notes.setWrapStyleWord(true);
-        notes.setEditable(true);
-        String[] shownStepId = {null}; // the step whose notes the editor holds
-
-        controller.addFlowChangeListener(() -> {
-            FlowStep step = controller.selectedStep();
-            String id = step == null ? null : step.id();
-            if (!Objects.equals(id, shownStepId[0])) {
-                String previous = shownStepId[0];
-                shownStepId[0] = id;
-                saveNotes(controller, previous, notes.getText()); // a selection change must not drop typed notes
-            } else if (notes.isFocusOwner()) {
-                return; // keep what is being typed; it is saved on focus loss
-            }
-            FlowStep current = controller.selectedStep();
-            String text = current != null ? Objects.requireNonNullElse(current.notes(), "") : "";
-            if (!notes.getText().equals(text)) notes.setText(text);
-        });
-        notes.addFocusListener(new java.awt.event.FocusAdapter() {
-            @Override public void focusLost(java.awt.event.FocusEvent event) {
-                if (!event.isTemporary()) saveNotes(controller, shownStepId[0], notes.getText());
-            }
-        });
-        notes.getActionMap().put("saveNotes", new javax.swing.AbstractAction() {
-            @Override public void actionPerformed(java.awt.event.ActionEvent event) {
-                saveNotes(controller, shownStepId[0], notes.getText());
-            }
-        });
-        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(notes, javax.swing.JComponent.WHEN_FOCUSED,
-                dev.nquangit.corestra.actions.HotkeyAction.NOTES_SAVE, "saveNotes");
-        notes.setToolTipText("Saved automatically when you leave the notes"
-                + dev.nquangit.corestra.actions.Hotkeys.hint(dev.nquangit.corestra.actions.HotkeyAction.NOTES_SAVE));
-
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-        panel.add(new JScrollPane(notes), BorderLayout.CENTER);
-        return panel;
+    private void updateStepSelector() {
+        boolean listHidden = leftSplit.mode() == CollapsibleTabs.Mode.MAXIMIZED;
+        FlowDefinition flow = controller.activeFlow();
+        FlowStep step = controller.selectedStep();
+        int index = flow == null || step == null ? -1 : indexOf(flow, step.id());
+        int count = flow == null ? 0 : flow.steps().size();
+        String text = controller.flowSettingsShown() ? "⚙ Flow settings"
+                : index < 0 ? "No step selected" : "Step " + (index + 1) + "/" + count + " · " + step.name();
+        stepPicker.setText(ChooserPopup.clip(text, 60) + "  ▾");
+        stepPicker.setToolTipText(text.length() > 60 ? text : "Pick another step");
+        previous.setEnabled(index > 0);
+        next.setEnabled(index >= 0 && index < count - 1);
+        if (stepSelector.isVisible() != listHidden) {
+            stepSelector.setVisible(listHidden);
+            stepSelector.revalidate();
+        }
     }
 
-    /** Stores {@code text} as the notes of step {@code stepId} (any flow); no-op when unchanged or gone. */
-    static void saveNotes(FlowWorkspaceController controller, String stepId, String text) {
-        if (stepId == null) return;
-        for (FlowDefinition flow : controller.flows()) {
-            for (FlowStep step : flow.steps()) {
-                if (!step.id().equals(stepId)) continue;
-                if (Objects.requireNonNullElse(step.notes(), "").equals(text)) return;
-                List<FlowStep> steps = new ArrayList<>(flow.steps());
-                steps.replaceAll(s -> s.id().equals(stepId) ? s.withNotes(text) : s);
-                controller.updateFlow(new FlowDefinition(flow.id(), flow.name(), flow.description(),
-                        flow.enabled(), steps, flow.rules(), flow.aggregation(), flow.triggerConfig()));
-                return;
+    private void moveSelection(int delta) {
+        FlowDefinition flow = controller.activeFlow();
+        FlowStep step = controller.selectedStep();
+        int index = flow == null || step == null ? -1 : indexOf(flow, step.id());
+        int target = index + delta;
+        if (index >= 0 && target >= 0 && target < flow.steps().size()) controller.setSelectedStep(flow.steps().get(target));
+    }
+
+    private javax.swing.JPopupMenu stepMenu() {
+        List<MenuGroup.Entry> entries = new ArrayList<>();
+        FlowDefinition flow = controller.activeFlow();
+        if (flow != null) {
+            JMenuItem settings = new JMenuItem("⚙ Flow settings");
+            settings.addActionListener(event -> controller.showFlowSettings(true));
+            entries.add(new MenuGroup.Entry(MenuGroup.EDIT, settings));
+            for (int i = 0; i < flow.steps().size(); i++) {
+                FlowStep step = flow.steps().get(i);
+                JMenuItem item = new JMenuItem((i + 1) + ". " + ChooserPopup.clip(step.name(), 60));
+                if (step.name().length() > 60) item.setToolTipText(step.name());
+                item.addActionListener(event -> controller.setSelectedStep(step));
+                entries.add(new MenuGroup.Entry(MenuGroup.EDIT, item));
             }
         }
+        return MenuGroup.popup(entries);
+    }
+
+    private static int indexOf(FlowDefinition flow, String stepId) {
+        for (int i = 0; i < flow.steps().size(); i++) if (flow.steps().get(i).id().equals(stepId)) return i;
+        return -1;
+    }
+
+    private static JTabbedPane buildDetailTabs(
+            FlowWorkspaceController controller,
+            RequestResponsePanel requestResponsePanel,
+            AccessUiController accessController) {
+        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
+        RuleSummaryPanel rules = new RuleSummaryPanel(
+                controller, requestResponsePanel::regexSelection, accessController, requestResponsePanel::displayedResponse);
+        rules.showRunHints(true);
+        tabs.addTab("Rules", rules);
+        tabs.addTab("Target", new StepTargetPanel(controller));
+        tabs.addTab("If/Then", new ConditionActionPanel(controller));
+        tabs.addTab("Trigger", new TriggerTab(controller, accessController));
+        return tabs;
     }
 }

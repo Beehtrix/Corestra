@@ -194,8 +194,9 @@ Flowise, Authentication, Session Handler, Access Testing, Project.
 Do not restore the historical left-tab
 layout unless the requested UI change calls for it.
 
-Flowise contains per-flow tabs and a split editor: reorderable/toggleable step list on the
-left, Burp-native request/response editors and detail controls on the right. Authentication
+Flowise contains per-flow tabs; each has a left column (one-line reorderable/toggleable step
+rows over the Rules · Target · If/Then · Trigger tabs) and Burp-native request | response editors
+at full height on the right. Authentication
 contains the shared Auth Providers and Auth Profiles. Access Testing contains Data Profiles,
 Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
 

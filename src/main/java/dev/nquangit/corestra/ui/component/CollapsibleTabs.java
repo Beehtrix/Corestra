@@ -35,6 +35,9 @@ public final class CollapsibleTabs extends JSplitPane {
     /** How the detail tabs are shown. */
     public enum Mode { NORMAL, COLLAPSED, MAXIMIZED }
 
+    /** Bound property fired (old and new {@link Mode}) whenever the mode changes, by button, key, drag or caller. */
+    public static final String MODE_PROPERTY = "detailMode";
+
     private static final String TOGGLE_ACTION = "corestra.toggleDetails";
     private final JTabbedPane tabs;
     private final IconButton maximize, collapse;
@@ -114,8 +117,10 @@ public final class CollapsibleTabs extends JSplitPane {
     /** A divider moved by anyone but this class (drag, caller) leaves collapse / maximize without moving it back. */
     @Override public void setDividerLocation(int location) {
         if (state != null && !internal && state.mode() != Mode.NORMAL) {
+            Mode old = state.mode();
             state = new State(Mode.NORMAL, state.restoreDivider());
             updateButtons();
+            firePropertyChange(MODE_PROPERTY, old, Mode.NORMAL);
         }
         super.setDividerLocation(location);
     }
@@ -147,6 +152,7 @@ public final class CollapsibleTabs extends JSplitPane {
 
     private void apply(State next) {
         if (next.mode() == state.mode()) return;
+        Mode old = state.mode();
         state = next;
         int target = next.divider(collapsedLocation(), maximizedLocation());
         if (target >= 0) {
@@ -160,6 +166,7 @@ public final class CollapsibleTabs extends JSplitPane {
         updateButtons();
         revalidate();
         repaint();
+        firePropertyChange(MODE_PROPERTY, old, next.mode());
     }
 
     private void updateButtons() {

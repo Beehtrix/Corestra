@@ -288,27 +288,6 @@ class FlowWorkspaceControllerTest {
     // Helpers
     // -------------------------------------------------------------------------
 
-    @Test
-    void notesAreSavedToTheirOwnStepWhenTheSelectionChanges() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            var initial = flow("f1", "Flow", List.of(step("s1", "One"), step("s2", "Two").withNotes("two")));
-            controller.addFlow(initial); controller.setActiveFlow(initial);
-            var panel = FlowWorkspacePanel.buildNotesPanel(controller);
-            var notes = (javax.swing.JTextArea) ((javax.swing.JScrollPane) panel.getComponent(0)).getViewport().getView();
-            controller.setSelectedStep(controller.activeFlow().steps().get(0));
-            notes.setText("first notes");
-
-            controller.setSelectedStep(controller.activeFlow().steps().get(1));
-
-            assertEquals("first notes", controller.activeFlow().steps().get(0).notes());
-            assertEquals("two", controller.activeFlow().steps().get(1).notes());
-            assertEquals("two", notes.getText());
-            notes.setText("two edited");
-            FlowWorkspacePanel.saveNotes(controller, "s2", notes.getText());
-            assertEquals("two edited", controller.activeFlow().steps().get(1).notes());
-        });
-    }
-
     private static FlowRepository flowRepository(InMemoryPersistence p) {
         return new FlowRepository(p.asPersistence(), new FlowSerializer(), new PersistenceMigrationService());
     }

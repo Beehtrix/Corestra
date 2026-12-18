@@ -6,6 +6,7 @@ import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.execution.ExecutionContext;
 import dev.nquangit.corestra.flow.execution.ExecutionResult;
 import dev.nquangit.corestra.flow.execution.FlowEngine;
+import dev.nquangit.corestra.flow.execution.StepExecutionProgress;
 
 import java.util.List;
 import java.util.Map;
@@ -60,8 +61,14 @@ public final class RunFlowAction {
      * @return the execution result
      */
     public ExecutionResult run(FlowDefinition flow, Map<String, String> initialVariables) {
+        return run(flow, initialVariables, ignored -> { });
+    }
+
+    /** Executes the whole flow, reporting each step attempt to {@code progress} (called on the running thread). */
+    public ExecutionResult run(FlowDefinition flow, Map<String, String> initialVariables,
+                               java.util.function.Consumer<StepExecutionProgress> progress) {
         Objects.requireNonNull(flow, "flow");
-        return engine.execute(flow, newContext(flow, initialVariables));
+        return engine.execute(flow, newContext(flow, initialVariables), progress);
     }
 
     /**
@@ -81,8 +88,14 @@ public final class RunFlowAction {
             FlowDefinition flow,
             FlowStep step,
             Map<String, String> initialVariables) {
+        return runSingleStep(flow, step, initialVariables, ignored -> { });
+    }
+
+    /** Executes one step, reporting its attempts to {@code progress} (called on the running thread). */
+    public ExecutionResult runSingleStep(FlowDefinition flow, FlowStep step, Map<String, String> initialVariables,
+                                         java.util.function.Consumer<StepExecutionProgress> progress) {
         FlowDefinition single = singleStepFlow(flow, step);
-        return engine.execute(single, newContext(single, initialVariables));
+        return engine.execute(single, newContext(single, initialVariables), progress);
     }
 
     /**
