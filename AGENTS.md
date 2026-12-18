@@ -194,8 +194,9 @@ Flowise, Authentication, Session Handler, Access Testing, Project.
 Do not restore the historical left-tab
 layout unless the requested UI change calls for it.
 
-Flowise contains per-flow tabs and a split editor: reorderable/toggleable step list on the
-left, Burp-native request/response editors and detail controls on the right. Authentication
+Flowise contains per-flow tabs; each has a left column (one-line reorderable/toggleable step
+rows over the Rules · Target · If/Then · Trigger tabs) and Burp-native request | response editors
+at full height on the right. Authentication
 contains the shared Auth Providers and Auth Profiles. Access Testing contains Data Profiles,
 Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
 
@@ -219,6 +220,17 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
 - Rule clipboard/copy: `flow.rule.RuleClipboard` + `flow.rule.RuleCopy`, UI in `ui.flowise.RuleTransfer`. Read and
   write rule JSON only through `RuleClipboard` (never concatenate strings).
 - UI kit, drawers, palette, CollapsibleTabs and Watch console: see the UI conventions in `CLAUDE.md`.
+- Flowise and Manual Testing detail pop-out (`ui.flowise.StepDetailColumn` + `ui.component.PopOutWindow`, one reused JFrame per workspace, real tabs reparented, bounds pref
+  `corestra.detailWindow.bounds` clamped to connected screens): see the Flowise layout bullet in `CLAUDE.md`.
+- Flowise Highlight view (`ui.flowise.highlight`): `RuleHighlighter` locates rules with the runtime's own code (never a
+  second matcher); `HighlightText` (pretty JSON + phantom lines, exact offsets) and `HighlightPalette` are pure and
+  unit-tested; `HighlightPane` owns the switch, worker and cache. Flowise only (Manual Testing has its own editors).
+- Flowise rule editing is an inline page, not a dialog: `RuleSummaryPanel.useInlineEditor()` swaps the Rules tab to
+  `ui.flowise.RuleEditorPage` (← Rules · Extract/Inject rule, Cancel, Save) around `RuleEditorDialog.build*Form(..., page=true)`
+  (one column; hidden OK button `SAVE_BUTTON`, same validation, errors inline; Suggest reads the editor selection on click).
+  Saves re-resolve flow/step/rule by id (`RuleEditSession`; deleted → inline problem + "Save as new rule"). Unsaved changes
+  (`RuleEditorPage.state` snapshot) ask Save / Discard / Keep editing on Cancel/Esc, another step/flow (Keep re-selects it)
+  or another detail tab; `HotkeyAction.RULE_EDITOR_SAVE` (Ctrl+S). Manual Testing and Flow settings keep `RuleEditorDialog`.
 - Form dialogs go through `ui.component.FormDialogs.showForm`; inline-editable tables must commit
   on focus loss and on OK. Layouts must work in a ~1280x720 Burp window (`WrapLayout` toolbars,
   `StableSidebarSplitPane`, no large fixed preferred sizes).

@@ -93,15 +93,21 @@ everything and registers tabs, context menus, the session-handling action and HT
   `running`/`stopping` (`applyRunState`; 400 ms double-click guard, clicks ignored 700 ms after a run ends) + ▾ (Run selected,
   Render, Reset runtime…); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`
   combo is state only). Variables: `ManualVariablesView` (source badges, key fit that survives Burp's stale header resizing
-  column, filter, changed marks, JWT/JSON detail). Layout: no Save button
-  (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu), flows reorder via `moveFlow`.
+  column, filter, changed marks, JWT/JSON detail; detail stacks under the table below 600 px). Layout: left column (~450 px) =
+  `StepDetailColumn` (as Flowise): step pane over Variables · Compare · Rules · If/Then · Watch (view kept per flow id), ⧉ pop-out
+  "Corestra · Manual · flow › Step n: name" (pref `corestra.manual.detailWindow.bounds`); request | response at full height; no Save button
+  (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu). Flows: a
+  selector-only `FlowTabsPanel` (`TabsHost`, groups in `ProjectSettings.manualFlowGroups`, status dot `FlowStatusDot`) above the
+  single workspace (empty state card when no flow); run lock = host `canSelect`/`canEdit` (tab snaps back + status line). "+" tab:
+  New flow… / Copy from Flowise… / Copy Flowise group… (`copyGroupFrom` → `ManualFlowImporter.copyAll`, one id map, shared
+  children copied once, after the members). Burp menu "One flow per request, in a new group…" = `FlowSender.sendAsGroup`.
   Promote: `ManualPromotionPlanner` →
   `ManualPromoteDialog`; promoted targets set `AccessFlowTarget.inlineTemplates` (Access runner renders manual
   `{{var}}` itself). No automatic verdict anywhere in Manual Testing. UI shows raw values (no masking);
   only file exports/finding drafts are redacted.
 - Organizer evidence (`flow.execution.OrganizerLog`, sink installed by bootstrap): `StepExecutor` calls `OrganizerLog.sent` after a
   send with the recorded request (`recordSent`); `FlowEngine` sets the flow/step scope (`OrganizerLog.during`). Only contexts with
-  metadata `OrganizerLog.AREA` (Flowise Execution `RunFlowAction(engine, metadata)`, `ManualTestRunner`) are copied; items go to the
+  metadata `OrganizerLog.AREA` (Flowise toolbar runs `RunFlowAction(engine, metadata)`, `ManualTestRunner`) are copied; items go to the
   Organizer Inbox (no collection API) with Notes `[Corestra <Area> #flowKey] flow · step · run`; `flowKey` = 8 hex of
   SHA-256("corestra:"+area+":"+flowId). Modes `flow.OrganizerLogMode` (FULL/NO_RESPONSE_BODY/OFF): `FlowRuleSet.organizerLog`
   (absent = FULL) < `FlowStep.organizerLog` (null = flow's). Project switch `ProjectSettings.organizerLog` (absent = on; project-scoped).
@@ -293,8 +299,32 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 ## UI conventions (`ui.*`)
 
 - `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners.
+- Flowise layout (`FlowWorkspacePanel`): toolbar (`FlowToolbar`: runs report live step state to the step rows through
+  `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (~450 px,
+  `StableSidebarSplitPane`, « hides it) = one-line step rows (position · method · name · status code/ms · E/I/⑂ If/⚡
+  badges; endpoint, notes and counts in the tooltip; "Clear note" in the menu, no notes editor) over the detail tabs
+  Rules · Target · If/Then · Trigger (`CollapsibleTabs`, `MODE_PROPERTY`; maximized = "Step n/N · name ▾ ◀ ▶" selector,
+  Ctrl+Alt+D collapses the tabs; mode/divider kept per flow in `ViewState`); request | response on the right at full height.
+  The column (split, selector, pop-out) is `ui.flowise.StepDetailColumn`, shared with Manual Testing.
+  No Execution or Notes tab. Trigger tab = `TriggerTab` (summary card, Edit… shows the one-column `TriggerPanel`, step
+  aggregation check box via `AggregationPanel.Part.STEP`; flow aggregation is the ⚙ Flow settings "Aggregation" page).
+  If/Then rows: `ConditionActionText` sentences + last-run pill. Target tab: pill + one line + Override….
+  Pop out (⧉ strip button, `CollapsibleTabs.addStripButton`): `ui.component.PopOutWindow` = one independent JFrame per
+  workspace (not owned by Burp's frame), the real detail tabs are reparented into it (never copied; ⧉/Focus/Ctrl+Alt+D
+  bring it to front); title "Corestra · flow › Step n: name"; the column shows the steps + "Bring back · Focus" bar; X/Esc/
+  Bring back dock with tab, divider and mode kept. Bounds in pref `corestra.detailWindow.bounds`, `PopOutWindow.place`
+  clamps to connected screens (gone screen → centred on Burp's). Disposed on removal and unload (`disposeAll`).
 - Flowise request/response editors (`RequestResponsePanel`): Template/Last sent and Saved/Last run combos; last-run
   views read the shared Flow Log via `LastRunPreview` (view only: no render, never rewrites `lastResponseRaw`).
+- Highlight view (`ui.flowise.highlight`, Flowise only): `Editor | ◉ Highlight` switch next to those combos
+  (`HotkeyAction.FLOWISE_HIGHLIGHT` Ctrl+Alt+I, on/off remembered per flow) swaps each Burp editor for a `HighlightView`
+  of the message shown. `RuleHighlighter` (pure) finds extract sources / inject targets with the runtime's code
+  (`regexInput`, `ExtractionService.regexConfiguration`, `JsonBodyInjector.valueSpans`/`creationPoint`,
+  `InjectionService.notUrlencodedReason`); values = earlier steps' extracts on saved messages + defaults; rules that
+  add something are phantom insertions (own line or inline); JSON strings without quotes; body > 512 KB = notice, no
+  spans. `HighlightText` pretty-prints JSON with an exact offset map; `HighlightPalette` = 8 fixed colours by first
+  appearance in the flow. `HighlightPane` computes off the EDT, caches per (flow instance, step, message hashes) and
+  links `RuleSummaryPanel.addRuleSelectionListener`/`addRuleHoverListener`/`selectRule` (shared rule → Flow settings).
   `setActiveFlow()` clears `selectedStep` — validate step membership before refreshing fields.
 - `StepListPanel` drag listener: pass interactive children (checkboxes) as `excluded` to
   `installOnTree(c, ma, excluded)`.
@@ -309,7 +339,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   layout in `flow.FlowGroups` (`layout` → Label/Tab entries, collapsed group keeps the active flow). `FlowTabsPanel` maps tab
   index → entry; groups are pruned only on explicit edits. Drag and drop: `FlowGroups.moveFlow`/`moveGroup` (pure) →
   `FlowWorkspaceController.reorderFlows` + saved groups; label menu Add flow… (`ChooserPopup`) / Duplicate group (flow names kept, group gets "(copy)").
-  Flow labels in pickers use `FlowGroups.displayName` ("Group → Flow"; registry installed by bootstrap), then `UniqueLabels`. No "run group". Manual Testing grouping is a planned phase 2.
+  Flow labels in pickers use `FlowGroups.displayName` ("Group → Flow"; registry installed by bootstrap), then `UniqueLabels`. No "run group". Other workspaces reuse the strip through `FlowTabsPanel.Host`
+  (Manual Testing: `FlowTabsPanel(controller, api, host)`, scroll layout, no per-tab content; Flowise = built-in `FlowiseHost`); pickers of
+  manual flows use `FlowGroups.displayName(flow, manualGroups)` (`FlowSender.label`). Flowise group label: Copy group to Manual Testing.
 - Table copy: `RowActions.copy` (Ctrl+C, usually the `{{placeholder}}`) / `copyValue` (Ctrl+Shift+C); replaces
   JTable copy/cut so raw cells (secrets) never reach the clipboard. Feedback via `ui.component.Toast`.
 - Context menus: every item has a `ui.component.MenuGroup` (CREATE blue, EDIT plain, CLIPBOARD purple, RUN green,
@@ -372,8 +404,16 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   for components added later) undoes those changes when Burp's code made them over a Corestra value; nothing extra to do.
 - Tooltips only where they add something: icon-only buttons, disabled reasons, hotkeys, clipped text, pills. Never echo
   visible text; help for a whole table goes on its header (`getTableHeader().setToolTipText`), not the table or a list.
-- Flowise step rule tables are one-column lists of the rule objects: `ui.flowise.RuleRowText` (text, no Swing) +
-  `RuleRowRenderer` (two lines, check box toggles via `copyAs`) + `RuleDetailStrip` (collapsed by default).
+- Flowise step rule tables are one-column lists of `RuleRowRenderer.Row`: one line = check box (toggles via `copyAs`) ·
+  `RuleRowText.line` sentence · pill (last-run value / `no match` / `missing x`, `RuleSummaryPanel.showRunHints`, Flowise
+  only). Inject over Extract below 620 px. Flow settings rules follow under "⚙ From flow settings" (italic, `flow` pill,
+  struck through + `overridden`). Every field is in a multi-line tooltip (`ui.component.MultiLineToolTip`); no detail strip.
+- Flowise rule editing is an inline page, not a dialog: `RuleSummaryPanel.useInlineEditor()` swaps the Rules tab to
+  `ui.flowise.RuleEditorPage` (← Rules · Extract/Inject rule, Cancel, Save) around `RuleEditorDialog.build*Form(..., page=true)`
+  (one column; hidden OK button `SAVE_BUTTON`, same validation, errors inline; Suggest reads the editor selection on click).
+  Saves re-resolve flow/step/rule by id (`RuleEditSession`; deleted → inline problem + "Save as new rule"). Unsaved changes
+  (`RuleEditorPage.state` snapshot) ask Save / Discard / Keep editing on Cancel/Esc, another step/flow (Keep re-selects it)
+  or another detail tab; `HotkeyAction.RULE_EDITOR_SAVE` (Ctrl+S). Manual Testing and Flow settings keep `RuleEditorDialog`.
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
 - Use Burp-native editors, `StyledButton.primary/success/danger/neutral`, `UiTheme.pick(light, dark)`.
 - Network work off the EDT (`SwingWorker`); no business logic in Swing listeners.

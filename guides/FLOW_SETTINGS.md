@@ -1,10 +1,11 @@
 # Flow settings (Thiết lập flow)
 
 Mỗi flow Flowise và Manual Testing có một mục **⚙ Flow settings** ghim ở đầu danh sách step (trên
-step 1). Badge cạnh tên là số rule dùng chung đang bật + số biến mặc định. Chọn mục này: khu vực
-editor của step được thay bằng 2 tab dưới đây. Mục này không kéo thả, không xoá được.
+step 1). Badge cạnh tên là số rule dùng chung đang bật + số biến mặc định. Bấm mục này: trong Flowise
+Flow settings mở thành drawer với các trang **Shared rules**, **Default variables**, **Target**,
+**Aggregation** và **Flow** (bật/tắt flow, Organizer log). Mục này không kéo thả, không xoá được.
 
-## Tab "Header & rules"
+## Trang "Shared rules"
 
 **Inject rule dùng chung** — áp cho mọi step, chạy **trước** rule riêng của step.
 
@@ -28,14 +29,15 @@ Thao tác (chuột phải trên bảng):
 | Copy rule(s) to clipboard / Paste rules | Dùng chung clipboard rule với bảng rule của step (Ctrl+Alt+C / Ctrl+V) |
 | Duplicate, Remove (Delete), Clear all | Như các bảng khác |
 
-Cột **On** bật/tắt rule. Tab **Rules** của từng step có dòng chỉ đọc "From Flow settings: …" liệt
-kê rule chung đang áp cho step đó.
+Cột **On** bật/tắt rule. Tab **Rules** của từng step liệt kê rule chung đang áp cho step đó dưới
+**⚙ From flow settings** (chữ nghiêng, pill `flow`; bị gạch và ghi `overridden` khi rule của step thay
+thế nó). Double-click dòng đó mở Flow settings.
 
-## Tab "Target"
+## Trang "Target"
 
 Đổi nơi kết nối, header Host và SNI cho các step khớp host, xem [Target rules](TARGET_RULES.md).
 
-## Tab "Default variables"
+## Trang "Default variables"
 
 Bảng `key = value`, sửa trực tiếp trong ô, là giá trị ban đầu của mỗi lần chạy. Thứ tự ưu tiên:
 
@@ -43,6 +45,13 @@ Bảng `key = value`, sửa trực tiếp trong ô, là giá trị ban đầu c�
 
 Dùng được trong rule (`{{device}}`) và trong template Manual Testing. Key trống bị bỏ; key trùng
 giữ giá trị đầu tiên.
+
+## Trang "Aggregation" (Flowise)
+
+Khi flow chạy qua Auto Trigger, response live được ghép thêm response của các step chọn tham gia:
+chọn **Mode**, **Final step** (hoặc step được trigger) và biến cần lấy. Từng step chọn tham gia ở tab
+**Trigger** của step (ô *Include this step's response in the live response*). Không có final step =
+tắt aggregation.
 
 ## Áp dụng ở đâu
 

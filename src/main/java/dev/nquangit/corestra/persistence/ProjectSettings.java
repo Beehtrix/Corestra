@@ -34,6 +34,8 @@ public final class ProjectSettings {
     private final RetryConfig retry;
     private final List<TransformGroup> transformGroups;
     private final List<FlowGroup> flowGroups;
+    /** Manual Testing flow groups (same shape as {@link #flowGroups}). */
+    private final List<FlowGroup> manualFlowGroups;
     /** Whether Flowise and Manual Testing runs copy their sent requests to Burp Organizer (absent = on). */
     private final boolean organizerLog;
 
@@ -48,7 +50,7 @@ public final class ProjectSettings {
      */
     public ProjectSettings(HttpSendMode sendMode, String proxyHost, int proxyPort,
                            SessionSelectionConfig sessionSelection, RetryConfig retry) {
-        this(sendMode, proxyHost, proxyPort, sessionSelection, retry, List.of(), List.of(), true, null);
+        this(sendMode, proxyHost, proxyPort, sessionSelection, retry, List.of(), List.of(), List.of(), true, null);
     }
 
     /**
@@ -64,16 +66,18 @@ public final class ProjectSettings {
             @JsonProperty("retry") RetryConfig retry,
             @JsonProperty("transformGroups") List<TransformGroup> transformGroups,
             @JsonProperty("flowGroups") List<FlowGroup> flowGroups,
+            @JsonProperty("manualFlowGroups") List<FlowGroup> manualFlowGroups,
             @JsonProperty("organizerLog") Boolean organizerLog,
             @JsonProperty("globalRetry") LegacyGlobalRetryPolicy legacyRetry) {
         return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups,
-                organizerLog == null || organizerLog, legacyRetry);
+                manualFlowGroups, organizerLog == null || organizerLog, legacyRetry);
     }
 
     private ProjectSettings(HttpSendMode sendMode, String proxyHost, int proxyPort,
                             SessionSelectionConfig sessionSelection, RetryConfig retry,
                             List<TransformGroup> transformGroups,
                             List<FlowGroup> flowGroups,
+                            List<FlowGroup> manualFlowGroups,
                             boolean organizerLog,
                             LegacyGlobalRetryPolicy legacyRetry) {
         this.organizerLog = organizerLog;
@@ -84,6 +88,7 @@ public final class ProjectSettings {
         this.retry = retry != null ? retry : legacyRetry != null ? legacyRetry.toConfig() : RetryConfig.defaults();
         this.transformGroups = transformGroups == null ? List.of() : List.copyOf(transformGroups);
         this.flowGroups = flowGroups == null ? List.of() : List.copyOf(flowGroups);
+        this.manualFlowGroups = manualFlowGroups == null ? List.of() : List.copyOf(manualFlowGroups);
     }
 
     /** Creates settings compatible with projects saved before the global retry policy existed. */
@@ -102,7 +107,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with updated interactive selection conditions. */
     public ProjectSettings withSessionSelection(SessionSelectionConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, config, retry, transformGroups, flowGroups, organizerLog, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, config, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, null);
     }
 
     /** Returns the project-wide live-traffic retry profiles. */
@@ -110,7 +115,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with updated live-traffic retry profiles. */
     public ProjectSettings withRetry(RetryConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, config, transformGroups, flowGroups, organizerLog, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, config, transformGroups, flowGroups, manualFlowGroups, organizerLog, null);
     }
 
     /** Returns project-scoped reusable transform groups. */
@@ -118,7 +123,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with replacement project-scoped transform groups. */
     public ProjectSettings withTransformGroups(List<TransformGroup> groups) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, groups, flowGroups, organizerLog, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, groups, flowGroups, manualFlowGroups, organizerLog, null);
     }
 
     /** Returns the Flowise flow groups. */
@@ -126,7 +131,15 @@ public final class ProjectSettings {
 
     /** Returns a copy with replacement Flowise flow groups. */
     public ProjectSettings withFlowGroups(List<FlowGroup> groups) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, groups, organizerLog, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, groups, manualFlowGroups, organizerLog, null);
+    }
+
+    /** Returns the Manual Testing flow groups. */
+    public List<FlowGroup> manualFlowGroups() { return manualFlowGroups; }
+
+    /** Returns a copy with replacement Manual Testing flow groups. */
+    public ProjectSettings withManualFlowGroups(List<FlowGroup> groups) {
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, groups, organizerLog, null);
     }
 
     /** Returns whether Flowise and Manual Testing runs copy their sent requests to Burp Organizer. */
@@ -134,7 +147,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with Organizer evidence logging switched on or off. */
     public ProjectSettings withOrganizerLog(boolean enabled) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, enabled, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, enabled, null);
     }
 
     /**
@@ -180,7 +193,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withSendMode(HttpSendMode sendMode) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, organizerLog, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, null);
     }
 
     /**
@@ -190,7 +203,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withProxyHost(String proxyHost) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, organizerLog, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, null);
     }
 
     /**
@@ -200,7 +213,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withProxyPort(int proxyPort) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, organizerLog, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, null);
     }
 
     @Override
@@ -218,12 +231,13 @@ public final class ProjectSettings {
                 && Objects.equals(retry, that.retry)
                 && Objects.equals(transformGroups, that.transformGroups)
                 && Objects.equals(flowGroups, that.flowGroups)
+                && Objects.equals(manualFlowGroups, that.manualFlowGroups)
                 && organizerLog == that.organizerLog;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, organizerLog);
+        return Objects.hash(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog);
     }
 
     @Override

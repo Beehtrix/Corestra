@@ -114,7 +114,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         this.projectData = projectData;
         rules = new ManualIgnoreRules(projectData == null ? List.of() : ManualIgnoreRules.load(projectData));
 
-        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        JPanel top = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(FlowLayout.LEFT, 6, 2)); // wraps in the ~450 px column
         top.add(new JLabel("Reference")); top.add(reference);
         reference.setToolTipText("Actor every other actor is compared with; it gets group A");
         reference.addActionListener(e -> { if (!updating) { pairLeft = null; scheduleMatrix(true); } });
@@ -165,7 +165,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         panel.add(head, BorderLayout.NORTH);
 
         JPanel body = new JPanel(new BorderLayout());
-        JPanel bodyBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 1));
+        JPanel bodyBar = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(FlowLayout.LEFT, 4, 1));
         bodyBar.add(new JLabel("Show")); bodyBar.add(fieldFilter);
         fieldFilter.addActionListener(e -> fieldModel.refilter());
         JButton sendPair = StyledButton.neutral("Send pair to Comparer");

@@ -23,6 +23,10 @@ class ManualVariablesViewTest {
         assertEquals(List.of("credentials.user", "auth.token", "data.id", "csrf"), keys);
     }
 
+    @Test void detailStacksUnderTheTableInTheNarrowColumn() {
+        org.junit.jupiter.api.Assertions.assertTrue(ManualVariablesView.stackedAt(450));
+        org.junit.jupiter.api.Assertions.assertFalse(ManualVariablesView.stackedAt(900));
+    }
     @Test void decodesJwtPayloadAndPrettyJsonOnly() {
         String jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGljZSIsImV4cCI6MTc5NzQ3OTAwMH0.sig";
         assertTrue(ManualVariablesView.decode(jwt).contains("\"sub\" : \"alice\""));

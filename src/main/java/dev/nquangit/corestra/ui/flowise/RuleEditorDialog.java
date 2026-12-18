@@ -78,6 +78,9 @@ import java.util.concurrent.atomic.AtomicReference;
  *   <li>{@link #openForInject(Component, FlowWorkspaceController, FlowStep, InjectRule, Consumer)}</li>
  * </ul>
  *
+ * <p>Flowise edits step rules on the inline {@link RuleEditorPage} instead (the same forms, built with {@code page = true});
+ * this dialog remains for Manual Testing and Flow settings.</p>
+ *
  * <p>When the user presses OK and the form is valid the supplied callback is invoked with the
  * constructed rule. When the user presses Cancel the dialog closes with no side effects.</p>
  */
@@ -211,6 +214,17 @@ public final class RuleEditorDialog extends JDialog {
     static JPanel buildExtractForm(FlowStep step, ExtractRule existing,
                                    Optional<dev.nquangit.corestra.http.extract.RegexSelection> selection,
                                    Supplier<Optional<HttpResponse>> response, Consumer<ExtractRule> onSave) {
+        Optional<dev.nquangit.corestra.http.extract.RegexSelection> fixed = Objects.requireNonNullElse(selection, Optional.empty());
+        return buildExtractForm(step, existing, () -> fixed, response, onSave, false);
+    }
+
+    /**
+     * Builds the extract form. {@code page} = the inline Flowise editor page: one column, no OK/Cancel bar (the page
+     * clicks the hidden {@link #SAVE_BUTTON} button) and the editor selection is read when Suggest is clicked.
+     */
+    static JPanel buildExtractForm(FlowStep step, ExtractRule existing,
+                                   Supplier<Optional<dev.nquangit.corestra.http.extract.RegexSelection>> selectionSource,
+                                   Supplier<Optional<HttpResponse>> response, Consumer<ExtractRule> onSave, boolean page) {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Extract Rule", 24);
         JCheckBox enabledBox = new JCheckBox("Enabled", existing == null || existing.enabled());
         SegmentedControl<ExtractRule.SourceSide> sourceSideCombo = new SegmentedControl<ExtractRule.SourceSide>()
@@ -256,8 +270,9 @@ public final class RuleEditorDialog extends JDialog {
         JLabel regexHelpLabel = new JLabel("Java regex; first match. Group 0 = full match.");
         JButton testRegexButton = new JButton("Test regex");
         JButton suggestRegexButton = new JButton("Suggest from editor selection");
-        suggestRegexButton.setEnabled(selection.isPresent());
-        suggestRegexButton.setToolTipText(selection.isPresent()
+        boolean selectedAtOpen = selectionSource.get().isPresent();
+        suggestRegexButton.setEnabled(page || selectedAtOpen);
+        suggestRegexButton.setToolTipText(page || selectedAtOpen
                 ? "Build and verify a regex from the text selected in the response editor (or the request editor when the response has no selection). Selections spanning headers and body use FULL_MESSAGE."
                 : "Select a value in the request or response editor before opening this dialog");
         JTextArea testResultLabel = new JTextArea("", 4, 36);
@@ -364,7 +379,7 @@ public final class RuleEditorDialog extends JDialog {
         JPanel wrapper = new JPanel(new BorderLayout());
         wrapper.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
         JPanel testHeader = inline(sampleTitle, testRegexButton, suggestRegexButton);
-        wrapper.add(twoColumns(form, livePane(testHeader, testResultLabel, sampleArea)), BorderLayout.CENTER);
+        wrapper.add(columns(form, livePane(testHeader, testResultLabel, sampleArea), page), BorderLayout.CENTER);
         wrapper.putClientProperty("cancelExtractionPreview", (Runnable) () -> {
             liveTest.stop();
             previewVersion.incrementAndGet();
@@ -447,7 +462,13 @@ public final class RuleEditorDialog extends JDialog {
             }
         });
 
-        suggestRegexButton.addActionListener(event -> selection.ifPresent(selected -> {
+        suggestRegexButton.addActionListener(event -> {
+            Optional<dev.nquangit.corestra.http.extract.RegexSelection> selection = selectionSource.get();
+            if (selection.isEmpty()) {
+                testResultLabel.setText("Select a value in the request or response editor first.");
+                return;
+            }
+            dev.nquangit.corestra.http.extract.RegexSelection selected = selection.get();
             RegexSuggestionService.SuggestionResult result = new RegexSuggestionService().suggest(
                     selected.snapshot(), selected.source(), selected.start(), selected.end());
             if (!result.success()) {
@@ -462,7 +483,7 @@ public final class RuleEditorDialog extends JDialog {
             selectorField.setText(suggestion.regex());
             testResultLabel.setText("Suggested and verified: " + suggestion.matchCount()
                     + " match" + (suggestion.matchCount() == 1 ? "" : "es"));
-        }));
+        });
 
         okButton.addActionListener(e -> {
             String name = nameField.getText().strip();
@@ -516,16 +537,10 @@ public final class RuleEditorDialog extends JDialog {
                     regexSourceCombo.getSelected(),
                     (Integer) regexGroupSpinner.getValue()).withJsonResultMode((ExtractRule.JsonResultMode) jsonMode.getSelectedItem());
             onSave.accept(saved);
-            closeDialog(okButton);
+            if (!page) closeDialog(okButton);
         });
 
-        cancelButton.addActionListener(e -> closeDialog(cancelButton));
-
-        JPanel buttonBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-        buttonBar.add(okButton);
-        buttonBar.add(cancelButton);
-        wrapper.add(buttonBar, BorderLayout.SOUTH);
-        return wrapper;
+        return withButtons(wrapper, okButton, cancelButton, page);
     }
 
     static JPanel buildInjectForm(
@@ -534,6 +549,12 @@ public final class RuleEditorDialog extends JDialog {
             InjectRule existing,
             AccessUiController accessController,
             Consumer<InjectRule> onSave) {
+        return buildInjectForm(flow, step, existing, accessController, onSave, false);
+    }
+
+    /** Builds the inject form; {@code page} as in {@link #buildExtractForm(FlowStep, ExtractRule, Supplier, Supplier, Consumer, boolean)}. */
+    static JPanel buildInjectForm(FlowDefinition flow, FlowStep step, InjectRule existing,
+                                  AccessUiController accessController, Consumer<InjectRule> onSave, boolean page) {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Inject Rule", 24);
         JCheckBox enabledBox = new JCheckBox("Enabled", existing == null || existing.enabled());
         JComboBox<InjectRule.Target> targetCombo = EnumLabels.combo(InjectRule.Target.values());
@@ -716,7 +737,7 @@ public final class RuleEditorDialog extends JDialog {
         JTextArea injectStatus = new JTextArea("", 3, 36);
         injectStatus.setName("injectPreviewStatus");
         injectStatus.setEditable(false); injectStatus.setLineWrap(true); injectStatus.setWrapStyleWord(true);
-        wrapper.add(twoColumns(form, livePane(new JLabel("Stored request after this rule"), injectStatus, injectSample)),
+        wrapper.add(columns(form, livePane(new JLabel("Stored request after this rule"), injectStatus, injectSample), page),
                 BorderLayout.CENTER);
         AtomicInteger injectVersion = new AtomicInteger();
         javax.swing.Timer injectTimer = new javax.swing.Timer(450, null);
@@ -822,7 +843,7 @@ public final class RuleEditorDialog extends JDialog {
                         InjectRule.WriteStrategy.OVERWRITE, List.of(),
                         existing == null ? null : existing.ruleType(), null);
                 onSave.accept(saved);
-                closeDialog(okButton);
+                if (!page) closeDialog(okButton);
                 return;
             }
 
@@ -834,7 +855,7 @@ public final class RuleEditorDialog extends JDialog {
                 onSave.accept(new InjectRule(existing != null ? existing.id() : UUID.randomUUID().toString(), name,
                         enabledBox.isSelected(), target, selector, InjectRule.ValueSourceType.STATIC, "", "",
                         InjectRule.WriteStrategy.OVERWRITE));
-                closeDialog(okButton);
+                if (!page) closeDialog(okButton);
                 return;
             }
 
@@ -876,11 +897,21 @@ public final class RuleEditorDialog extends JDialog {
                 return;
             }
             onSave.accept(saved);
-            closeDialog(okButton);
+            if (!page) closeDialog(okButton);
         });
 
-        cancelButton.addActionListener(e -> closeDialog(cancelButton));
+        return withButtons(wrapper, okButton, cancelButton, page);
+    }
 
+    /** Client property of a page form: the hidden OK button that validates and calls {@code onSave}. */
+    static final String SAVE_BUTTON = "corestra.ruleForm.save";
+
+    private static JPanel withButtons(JPanel wrapper, JButton okButton, JButton cancelButton, boolean page) {
+        if (page) {
+            wrapper.putClientProperty(SAVE_BUTTON, okButton);
+            return wrapper;
+        }
+        cancelButton.addActionListener(e -> closeDialog(cancelButton));
         JPanel buttonBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         buttonBar.add(okButton);
         buttonBar.add(cancelButton);
@@ -1125,6 +1156,21 @@ public final class RuleEditorDialog extends JDialog {
         area.setLineWrap(true);
         area.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, area.getFont().getSize()));
         return area;
+    }
+
+    /** {@link #twoColumns} for the dialog; the inline page (~450 px wide) stacks the live test below the form. */
+    private static JComponent columns(JComponent form, JComponent live, boolean page) {
+        if (!page) return twoColumns(form, live);
+        JPanel stack = new TrackingWidthPanel();
+        stack.add(form, BorderLayout.NORTH);
+        live.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0)); // livePane's left gap is for the dialog's split
+        live.setPreferredSize(new java.awt.Dimension(0, 360));
+        stack.add(live, BorderLayout.CENTER);
+        JScrollPane scroll = new JScrollPane(stack);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        return scroll;
     }
 
     /** Form on the left, live results on the right; the right pane has a fixed size so the dialog never jumps. */

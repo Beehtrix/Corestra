@@ -23,13 +23,57 @@ mở thành panel đè lên bên phải tab thay vì dialog:
 - Menu bên trái là các mục; huy hiệu cạnh mục cho biết số lỗi/số rule.
 - Chuyển sang tab gốc khác thì drawer tạm ẩn, quay lại vẫn còn.
 
-## Vùng chi tiết (Flowise, Manual Testing)
+## Cột trái và vùng chi tiết (Flowise, Manual Testing)
 
-- **⤢** phóng to vùng tab Rules/Target/… ; **▾** thu gọn (Ctrl+Alt+D); double-click tên tab cũng
-  phóng to.
-- Nút **«** ở đầu danh sách step thu sidebar thành dải hẹp.
+- Cột trái (~450 px): danh sách step ở trên, tab chi tiết ở dưới (Flowise: **Rules · Target ·
+  If/Then · Trigger**; Manual Testing: **Variables · Compare · Rules · If/Then · Watch**). Request |
+  response bên phải chiếm hết chiều cao.
+- **⤢** phóng to vùng tab (danh sách step thành bộ chọn `Step n/N · tên ▾ ◀ ▶`); **▾** thu gọn
+  (Ctrl+Alt+D); double-click tên tab cũng phóng to. Chế độ và divider được nhớ theo từng flow.
+- Nút **«** thu cả cột thành dải hẹp.
+- **⧉ Pop out**: đưa các tab chi tiết sang một cửa sổ riêng (mỗi workspace một cửa sổ, tiêu đề
+  `Corestra · flow › Step n: tên`), tiện khi có màn hình thứ hai. Cửa sổ đi theo step đang chọn; cột
+  trái còn danh sách step và thanh **Bring back · Focus**. Đóng cửa sổ (X, Esc) hoặc **Bring back**
+  là gắn lại đúng tab/divider/chế độ cũ. Vị trí cửa sổ được nhớ; màn hình cũ không còn thì cửa sổ
+  ra giữa màn hình của Burp.
 - Request template trong Flowise chỉ xem: step mới lấy từ capture, **+ Add step → Paste raw
   request…** hoặc **From Proxy history…**.
+
+## Flowise: step, rule và trạng thái chạy
+
+- Toolbar: **▶ Run flow**, **▶ Run step**, **Run from here**, **■ Stop**, **Context ▾** (Auth Profile,
+  Data Profile, Custom variables… cho lần chạy bấm tay), rồi trạng thái chạy. Step lỗi: bấm vào trạng
+  thái để chọn step đó. Không còn tab Execution và Notes.
+- Mỗi step một dòng: số thứ tự · method · tên · status/ms của lần chạy gần nhất (cập nhật khi đang
+  chạy) · badge `E`/`I` (extract/inject), `⑂ If` (bấm để mở If/Then), `⚡` (auto trigger). Hover xem
+  endpoint, số rule và ghi chú; chuột phải **Clear note** xoá ghi chú.
+- Tab **Rules**: **Inject** ở trên **Extract**, mỗi rule một câu kèm pill kết quả lần chạy gần nhất
+  (giá trị, `no match`, `missing x`); rule chung nằm dưới **⚙ From flow settings**. Hover xem đủ mọi
+  trường. Add / double-click / Enter mở **trang sửa rule ngay trong tab** (**← Rules**, **Cancel**,
+  **Save** hoặc Ctrl+S). Rời trang khi còn thay đổi chưa lưu (Cancel, Esc, đổi step/flow/tab) sẽ hỏi
+  **Save / Discard / Keep editing**; rule/step đã bị xoá thì có **Save as new rule**. Manual Testing
+  và Flow settings vẫn dùng dialog.
+- Tab **If/Then**: mỗi rule điều kiện/hành động là một câu, kèm `fired ×N` của lần chạy gần nhất.
+- Tab **Target**: pill + một dòng mô tả nơi gửi, **Override…** để thêm rule riêng của step.
+- Tab **Trigger**: thẻ tóm tắt (khi nào chạy, chạy gì, với session nào, lỗi cấu hình); **Edit…** mở
+  form đầy đủ (Done quay lại). Ô *Include this step's response in the live response* ở đây;
+  aggregation của flow ở **⚙ Flow settings → Aggregation**.
+
+## Flowise: Highlight view
+
+**Editor | ◉ Highlight** cạnh combo Template/Saved (**Ctrl+Alt+I**, nhớ theo flow) thay hai editor Burp
+bằng bản xem chỉ đọc của cùng message:
+
+- Extract rule đọc ở đâu: nền màu của biến; inject rule ghi ở đâu: viền đứt. Cùng màu = cùng biến
+  trong cả flow (8 màu).
+- Rule thêm header/field/param mới: phần thêm hiện chữ nghiêng đúng chỗ (dòng có dấu `+` ở gutter).
+  Biến chưa có giá trị: đỏ. Rule không tìm thấy chỗ: liệt kê ở banner.
+- JSON được pretty-print, dòng dài tự xuống dòng; gutter đánh dấu dòng có highlight (tooltip = chi
+  tiết); legend liệt kê mọi biến, bấm chip để chỉ hiện biến đó. **Ctrl+F** tìm trong message.
+- Chọn dòng rule ở tab Rules thì viền chỗ của rule; hover dòng thì tô nhẹ; bấm vào vùng highlight thì
+  chọn rule tương ứng (rule chung mở Flow settings).
+- Đi theo Template / Last sent / Saved / Last run. Body > 512 KB chỉ hiện thông báo, không highlight.
+  Muốn Pretty/Hex hay sửa thì về **Editor**.
 
 ## Bảng trống, menu, thông báo
 

@@ -23,7 +23,7 @@ Authorization: Bearer abc123
 
 Auth Provider chạy refresh flow với state của actor đang sử dụng. Login flow nên extract token thuần vào `refreshToken`; khi tiêu thụ state trong refresh flow, dùng `auth.refreshToken`. Injection của Auth Provider dành cho target request không thay thế việc cấu hình Inject Rule trong request refresh này.
 
-Khi chạy thủ công, chọn actor ở **Execution > Run Context…**; profile cần có state `refreshToken`. Hoặc cung cấp biến mẫu `auth.refreshToken=abc123` trong custom variables. Một extractor trước request trong cùng flow cũng có thể cung cấp biến, với đúng tên key của nó.
+Khi chạy thủ công, chọn actor ở nút **Context ▾** trên toolbar Flowise; profile cần có state `refreshToken`. Hoặc cung cấp biến mẫu `auth.refreshToken=abc123` trong custom variables. Một extractor trước request trong cùng flow cũng có thể cung cấp biến, với đúng tên key của nó.
 
 ## 2. Ba nguồn giá trị
 

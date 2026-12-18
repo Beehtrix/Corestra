@@ -67,7 +67,7 @@ public final class TriggerPanel extends JPanel {
     private final AccessUiController access;
     private final TriggerInputsPanel inputPanel;
 
-    private final WrappedText summary = new WrappedText(" ", 640);
+    private final WrappedText summary = new WrappedText(" ", 380);
     private final JCheckBox enabledBox = new JCheckBox("Enable auto-trigger for this step");
     final ChipField toolChips = ChipField.toggle(IntStream.range(0, TOOL_ENTRIES.length).mapToObj(i -> TOOL_ENTRIES[i][0]).toList());
     private final DefaultTableModel criteriaModel = new DefaultTableModel(new String[]{"Match rule"}, 0) {
@@ -127,7 +127,10 @@ public final class TriggerPanel extends JPanel {
                 Section.of("As whom", "Optional profile inputs; no login or session is injected automatically.", asWhomBody()),
                 Section.of("Where", "Extra origins that may share the triggering session (empty = its own origin only).", sessionOrigins));
         content.setBorder(BorderFactory.createEmptyBorder(4, 8, 8, 8));
-        JScrollPane scroll = new JScrollPane(content);
+        // One column that follows the panel width: fits the ~450 px Flowise left column without scrolling sideways.
+        dev.nquangit.corestra.ui.component.WidthTrackingPanel column = new dev.nquangit.corestra.ui.component.WidthTrackingPanel(new BorderLayout());
+        column.add(content, BorderLayout.NORTH);
+        JScrollPane scroll = new JScrollPane(column, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         add(scroll, BorderLayout.CENTER);
@@ -170,18 +173,20 @@ public final class TriggerPanel extends JPanel {
     }
 
     private JComponent whatBody() {
-        JPanel row = new JPanel();
-        row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS));
-        row.setOpaque(false);
-        row.add(scope);
-        row.add(Box.createHorizontalStrut(6));
-        scopeStepCombo.setMaximumSize(new Dimension(260, scopeStepCombo.getPreferredSize().height));
-        row.add(scopeStepCombo);
-        row.add(Box.createHorizontalGlue());
+        // Scope, then the stop step on its own row: one column.
+        JPanel scopeRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        scopeRow.setOpaque(false);
+        scopeRow.add(scope);
+        JPanel stopRow = new JPanel(new BorderLayout(6, 0));
+        stopRow.setOpaque(false);
+        stopRow.add(new JLabel("Stop after:"), BorderLayout.WEST);
+        stopRow.add(scopeStepCombo, BorderLayout.CENTER);
+        scopeStepCombo.setPrototypeDisplayValue(new ScopeStepEntry("", "A step name of moderate length"));
         scopeWarningLabel.setForeground(UiPalette.Tone.WARN.foreground());
-        JPanel body = new JPanel(new BorderLayout(0, 2));
+        JPanel body = new JPanel(new BorderLayout(0, 4));
         body.setOpaque(false);
-        body.add(row, BorderLayout.NORTH);
+        body.add(scopeRow, BorderLayout.NORTH);
+        body.add(stopRow, BorderLayout.CENTER);
         body.add(scopeWarningLabel, BorderLayout.SOUTH);
         return body;
     }
@@ -512,6 +517,54 @@ public final class TriggerPanel extends JPanel {
                 : count == 1 ? "a request matching 1 rule"
                 : "a request matching " + (rule.matchMode() == StepTriggerRule.MatchMode.ANY ? "any of " : "all ") + count + " rules";
         return "Runs " + steps + as + " when " + who + " sends " + match + ".";
+    }
+
+    /**
+     * The summary card of a step's trigger: label/value lines (When, Runs, As, Also) for an enabled trigger; one "Off"
+     * line otherwise.
+     */
+    static List<String[]> card(FlowDefinition flow, FlowStep step, String actor) {
+        StepTriggerRule rule = step.triggerRule();
+        List<String[]> lines = new ArrayList<>();
+        if (!rule.enabled()) {
+            lines.add(new String[]{"Off", "this step never starts automatically."});
+            return lines;
+        }
+        List<String> tools = rule.allowedToolTypes();
+        String who = tools.contains(StepTriggerRule.NO_TOOLS) ? "no tool"
+                : tools.isEmpty() ? "any Burp tool" : tools.stream().map(TriggerPanel::toolLabel).collect(Collectors.joining(", "));
+        String match = rule.criteria().isEmpty() ? "any request"
+                : rule.criteria().stream().map(MatchCriterion::describe)
+                .collect(Collectors.joining(rule.matchMode() == StepTriggerRule.MatchMode.ANY ? " or " : " and "));
+        lines.add(new String[]{"When", who + " sends " + match});
+        int matched = indexOf(flow, step.id());
+        int stop = switch (rule.scope()) {
+            case MATCHED_STEP -> matched;
+            case FULL_FLOW -> flow.steps().size() - 1;
+            case STOP_AT_STEP -> Math.max(matched, indexOf(flow, rule.stopAtStepId()));
+        };
+        lines.add(new String[]{"Runs", (stop <= 0 ? "step 1" : "steps 1–" + (stop + 1))
+                + (stop > matched ? ", this step on the live request" : " (this step on the live request)")});
+        lines.add(new String[]{"As", rule.inheritSession() ? "the triggering request's session"
+                : actor == null || actor.isBlank() ? "no Auth Profile (values from earlier steps)" : actor});
+        List<String> also = new ArrayList<>();
+        if (rule.inheritSession() && !rule.sessionOrigins().isEmpty()) also.add("session shared with " + String.join(", ", rule.sessionOrigins()));
+        int skipped = rule.inputBindings().excludedTargetRuleIds().size();
+        if (skipped > 0) also.add("skips " + skipped + " inject rule" + (skipped == 1 ? "" : "s") + " on the live request");
+        if (!also.isEmpty()) lines.add(new String[]{"Also", String.join("; ", also)});
+        return lines;
+    }
+
+    /** Why an enabled trigger will not work as configured; empty when nothing is wrong. */
+    static List<String> problems(FlowDefinition flow, FlowStep step) {
+        StepTriggerRule rule = step.triggerRule();
+        List<String> problems = new ArrayList<>();
+        if (!rule.enabled()) return problems;
+        if (rule.allowedToolTypes().contains(StepTriggerRule.NO_TOOLS)) problems.add("No source tool: it never fires");
+        if (rule.scope() == StepTriggerRule.ExecutionScope.STOP_AT_STEP && indexOf(flow, rule.stopAtStepId()) < indexOf(flow, step.id()))
+            problems.add("Stop step unreachable: runs only up to this step");
+        if (!flow.enabled()) problems.add("Flow disabled in ⚙ Flow settings");
+        return problems;
     }
 
     private static String toolLabel(String type) {

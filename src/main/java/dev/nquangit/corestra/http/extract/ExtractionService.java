@@ -72,7 +72,7 @@ public final class ExtractionService {
 
         ExtractionResult extracted;
         if (rule.extractorType() == ExtractRule.ExtractorType.REGEX) {
-            RegexConfiguration regex = resolveRegexConfiguration(rule);
+            RegexConfiguration regex = regexConfiguration(rule);
             extracted = regexExtractor.extract(
                     regexInput(snapshot, rule.regexSource()),
                     regex.pattern(),
@@ -153,7 +153,7 @@ public final class ExtractionService {
      * Resolves the regex pattern and capture group. New rules store the group separately;
      * persisted legacy rules may still encode it as a final {@code |N} suffix.
      */
-    private RegexConfiguration resolveRegexConfiguration(ExtractRule rule) {
+    public static RegexConfiguration regexConfiguration(ExtractRule rule) {
         String selector = rule.sourceSelector();
         if (rule.regexGroupIndex() != null) {
             return new RegexConfiguration(selector, rule.regexGroupIndex());
@@ -194,5 +194,6 @@ public final class ExtractionService {
         return ExtractionResult.success(rule.targetVariableName(), transformed.value());
     }
 
-    private record RegexConfiguration(String pattern, int groupIndex) { }
+    /** A REGEX rule's pattern and capture group, as the runtime uses them. */
+    public record RegexConfiguration(String pattern, int groupIndex) { }
 }

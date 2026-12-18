@@ -14,6 +14,7 @@ import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
 
+import static dev.nquangit.corestra.flow.FlowSettingsFixtures.header;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -22,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RuleSummaryPanelTest {
 
     @Test
-    void sigV4RuleSummaryShowsItsCompleteConfigText() throws Exception {
+    void sigV4RowReadsAsOneLineAndItsTooltipKeepsTheCompleteConfig() throws Exception {
         FlowWorkspaceController controller = new FlowWorkspaceController(repository());
         RuleSummaryPanel panel = new RuleSummaryPanel(controller);
         var rule = new dev.nquangit.corestra.flow.rule.InjectRule("sig", "Sign", true,
@@ -30,33 +31,27 @@ class RuleSummaryPanelTest {
                 dev.nquangit.corestra.flow.rule.InjectRule.ValueSourceType.STATIC, "",
                 "accessKey=AKIA\nsecretKey=literal-secret\nregion=eu-west-1\nservice=s3",
                 dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy.OVERWRITE);
-        var step = new dev.nquangit.corestra.flow.FlowStep("s", "Step", true, "",
-                new dev.nquangit.corestra.flow.StoredRequestTemplate("GET", "https", "h", 443, "/", java.util.List.of(), ""),
-                java.util.List.of(), java.util.List.of(rule), java.util.List.of(),
-                dev.nquangit.corestra.flow.FlowStep.StepErrorStrategy.FAIL_FLOW);
+        var step = step(java.util.List.of(), java.util.List.of(rule));
         var flow = new dev.nquangit.corestra.flow.FlowDefinition("f", "Flow", "", true, java.util.List.of(step), null, null, null);
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             controller.addFlow(flow);
             controller.setActiveFlow(flow);
             controller.setSelectedStep(step);
+            assertEquals("AWS SigV4 · s3 eu-west-1", panel.rowAt(false, 0).text());
+            assertEquals("Inject · 1", panel.headerTitle(false));
+            assertTrue(RuleRowText.tooltip(rule).contains("accessKey=AKIA\nsecretKey=literal-secret\nregion=eu-west-1\nservice=s3"));
         });
-        javax.swing.SwingUtilities.invokeAndWait(() -> panel.selectRows(false, 0, 0));
-        assertTrue(panel.injectDetail.text().contains(
-                "accessKey=AKIA\nsecretKey=literal-secret\nregion=eu-west-1\nservice=s3"), panel.injectDetail.text());
     }
 
     @Test
-    void checkBoxToggleSavesTheRuleAndSelectionDrivesTheDetailStrip() throws Exception {
+    void checkBoxToggleSavesTheRuleAndKeepsTheSelection() throws Exception {
         FlowWorkspaceController controller = new FlowWorkspaceController(repository());
         RuleSummaryPanel panel = new RuleSummaryPanel(controller);
         var first = RuleRowTextTest.extract("Token", dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
                 dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.JSON_PATH, "$.token", "token", java.util.List.of(), null, null);
         var second = RuleRowTextTest.extract("Sid", dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
                 dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.HEADER, "Set-Cookie", "sid", java.util.List.of(), null, null);
-        var step = new dev.nquangit.corestra.flow.FlowStep("s", "Step", true, "",
-                new dev.nquangit.corestra.flow.StoredRequestTemplate("GET", "https", "h", 443, "/", java.util.List.of(), ""),
-                java.util.List.of(first, second), java.util.List.of(), java.util.List.of(),
-                dev.nquangit.corestra.flow.FlowStep.StepErrorStrategy.FAIL_FLOW);
+        var step = step(java.util.List.of(first, second), java.util.List.of());
         var flow = new dev.nquangit.corestra.flow.FlowDefinition("f", "Flow", "", true, java.util.List.of(step), null, null, null);
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             controller.addFlow(flow);
@@ -64,23 +59,95 @@ class RuleSummaryPanelTest {
             controller.setSelectedStep(step);
         });
         javax.swing.SwingUtilities.invokeAndWait(() -> {
-            assertTrue(panel.extractDetail.text().startsWith("Select a rule"), panel.extractDetail.text());
+            assertEquals("Extract · 2", panel.headerTitle(true));
+            assertEquals("sid ← header Set-Cookie", panel.rowAt(true, 1).text());
             panel.selectRows(true, 1, 1);
-            assertTrue(panel.extractDetail.text().contains("Saves to: {{sid}}"), panel.extractDetail.text());
-
             panel.toggleSelected(true);
             assertFalse(controller.selectedStep().extractRules().get(1).enabled());
             assertTrue(controller.selectedStep().extractRules().get(0).enabled());
-            assertTrue(panel.extractDetail.text().contains("Sid (disabled)"), "selection kept after save: " + panel.extractDetail.text());
+            assertFalse(panel.rowAt(true, 1).enabled(), "the row shows the saved state");
 
             panel.toggle(true, new int[]{1});
             assertTrue(controller.selectedStep().extractRules().get(1).enabled());
-            panel.selectRows(true, 0, 1);
-            assertEquals("2 rules selected.", panel.extractDetail.text());
         });
     }
 
-    private static FlowRepository repository() {
+    @Test
+    void flowSettingsRulesAreListedUnderASubHeaderAndOverriddenOnesAreMarked() throws Exception {
+        FlowWorkspaceController controller = new FlowWorkspaceController(repository());
+        RuleSummaryPanel panel = new RuleSummaryPanel(controller);
+        var shared = header("ua", "User-Agent", "A");
+        var otherShared = header("lang", "Accept-Language", "en");
+        var own = header("own", "User-Agent", "B");
+        var step = step(java.util.List.of(), java.util.List.of(own));
+        var flow = new dev.nquangit.corestra.flow.FlowDefinition("f", "Flow", "", true, java.util.List.of(step),
+                new dev.nquangit.corestra.flow.FlowRuleSet(java.util.List.of(), java.util.List.of(shared, otherShared)), null, null);
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            controller.addFlow(flow);
+            controller.setActiveFlow(flow);
+            controller.setSelectedStep(step);
+            assertEquals(4, panel.rowCount(false));
+            assertTrue(panel.rowAt(false, 1).header());
+            assertEquals("overridden", panel.rowAt(false, 2).pill());
+            assertTrue(panel.rowAt(false, 2).overridden());
+            assertEquals("flow", panel.rowAt(false, 3).pill());
+            assertEquals("Inject · 1", panel.headerTitle(false), "the count is the step's own rules");
+            assertEquals(0, panel.rowCount(true));
+        });
+    }
+
+    @Test
+    void runHintsShowTheLastExtractedValueNoMatchAndMissingVariables() throws Exception {
+        FlowWorkspaceController controller = new FlowWorkspaceController(repository());
+        RuleSummaryPanel panel = new RuleSummaryPanel(controller);
+        panel.showRunHints(true);
+        var token = RuleRowTextTest.extract("Token", dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
+                dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.JSON_PATH, "$.token", "token", java.util.List.of(), null, null);
+        var code = RuleRowTextTest.extract("Code", dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
+                dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.HEADER, "Location", "code", java.util.List.of(), null, null);
+        var inject = new dev.nquangit.corestra.flow.rule.InjectRule("i", "Auth", true,
+                dev.nquangit.corestra.flow.rule.InjectRule.Target.REQUEST_HEADER, "Authorization",
+                dev.nquangit.corestra.flow.rule.InjectRule.ValueSourceType.TEMPLATE, "", "Bearer {{session}} {{auth.token}}",
+                dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy.OVERWRITE);
+        var step = step(java.util.List.of(token, code), java.util.List.of(inject));
+        var flow = new dev.nquangit.corestra.flow.FlowDefinition("f", "Flow", "", true, java.util.List.of(step), null, null, null);
+        var record = new dev.nquangit.corestra.flow.execution.StepExecutionRecord("s", "", "", 200, true, "", 1, 2,
+                Map.of("token", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig"));
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            controller.addFlow(flow);
+            controller.setActiveFlow(flow);
+            controller.setSelectedStep(step);
+            assertEquals("missing session", panel.rowAt(false, 0).pill(), "auth.* comes from the Run Context");
+            assertEquals(null, panel.rowAt(true, 0).pill(), "no run yet");
+            controller.setLastExecutionResult(dev.nquangit.corestra.flow.execution.ExecutionResult.success("f", "Flow", java.util.List.of(record)));
+            assertEquals("eyJhbGciOiJIUzI1NiJ9.ey…", panel.rowAt(true, 0).pill());
+            assertEquals("no match", panel.rowAt(true, 1).pill());
+        });
+    }
+
+    @Test
+    void stacksInjectOverExtractWhenNarrow() throws Exception {
+        RuleSummaryPanel panel = new RuleSummaryPanel(new FlowWorkspaceController(repository()));
+        javax.swing.SwingUtilities.invokeAndWait(() -> panel.splitPane.setSize(450, 400));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            assertEquals(JSplitPane.VERTICAL_SPLIT, panel.splitPane.getOrientation());
+            assertTrue(((Container) panel.splitPane.getTopComponent()).getComponent(0) instanceof dev.nquangit.corestra.ui.component.TableHeaderBar bar
+                    && bar.getTitle().startsWith("Inject"), "inject on top");
+            panel.splitPane.setSize(900, 400);
+        });
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        javax.swing.SwingUtilities.invokeAndWait(() -> assertEquals(JSplitPane.HORIZONTAL_SPLIT, panel.splitPane.getOrientation()));
+    }
+
+    static dev.nquangit.corestra.flow.FlowStep step(java.util.List<dev.nquangit.corestra.flow.rule.ExtractRule> extract,
+                                                            java.util.List<dev.nquangit.corestra.flow.rule.InjectRule> inject) {
+        return new dev.nquangit.corestra.flow.FlowStep("s", "Step", true, "",
+                new dev.nquangit.corestra.flow.StoredRequestTemplate("GET", "https", "h", 443, "/", java.util.List.of(), ""),
+                extract, inject, java.util.List.of(), dev.nquangit.corestra.flow.FlowStep.StepErrorStrategy.FAIL_FLOW);
+    }
+
+    static FlowRepository repository() {
         Map<String, String> store = new HashMap<>();
         PersistedObject extensionData = (PersistedObject) Proxy.newProxyInstance(
                 PersistedObject.class.getClassLoader(),
@@ -141,9 +208,9 @@ class RuleSummaryPanelTest {
     }
 
     @Test
-    void reservesACompactDefaultHeightForStepDetails() {
-        assertEquals(592, FlowWorkspacePanel.defaultDetailDividerLocation(800));
-        assertEquals(370, FlowWorkspacePanel.defaultDetailDividerLocation(500));
+    void leftColumnGivesTheStepsAbout45PercentOfItsHeight() {
+        assertEquals(360, FlowWorkspacePanel.defaultDetailDividerLocation(800));
+        assertEquals(225, FlowWorkspacePanel.defaultDetailDividerLocation(500));
     }
 
     private static JSplitPane findHorizontalSplit(Component component) {

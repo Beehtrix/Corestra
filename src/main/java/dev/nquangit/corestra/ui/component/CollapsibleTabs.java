@@ -35,9 +35,13 @@ public final class CollapsibleTabs extends JSplitPane {
     /** How the detail tabs are shown. */
     public enum Mode { NORMAL, COLLAPSED, MAXIMIZED }
 
+    /** Bound property fired (old and new {@link Mode}) whenever the mode changes, by button, key, drag or caller. */
+    public static final String MODE_PROPERTY = "detailMode";
+
     private static final String TOGGLE_ACTION = "corestra.toggleDetails";
     private final JTabbedPane tabs;
     private final IconButton maximize, collapse;
+    private final JPanel buttons;
     private State state = State.NORMAL;
     private boolean internal;
     private final AWTEventListener tabMouse = this::tabMouse;
@@ -48,7 +52,7 @@ public final class CollapsibleTabs extends JSplitPane {
         this.tabs = Objects.requireNonNull(tabs, "tabs");
         maximize = new IconButton(IconButton.Glyph.MAXIMIZE, "Maximize details (double-click a tab)", null, this::toggleMaximized);
         collapse = new IconButton(IconButton.Glyph.CHEVRON_DOWN, "Collapse details", HotkeyAction.TOGGLE_DETAILS, this::toggleCollapsed);
-        JPanel buttons = new JPanel(new GridBagLayout()); // centres the buttons vertically in the tab row
+        buttons = new JPanel(new GridBagLayout()); // centres the buttons vertically in the tab row
         buttons.setOpaque(false);
         GridBagConstraints gap = new GridBagConstraints();
         gap.insets = new Insets(0, 1, 0, 1);
@@ -74,6 +78,21 @@ public final class CollapsibleTabs extends JSplitPane {
         setBottomComponent(bottom);
         editors.setMinimumSize(new Dimension(0, 0));
         bottom.setMinimumSize(new Dimension(0, 0));
+    }
+
+    /** Puts {@code button} first in the tab-strip button group (before maximize / collapse). */
+    public void addStripButton(JComponent button) {
+        GridBagConstraints gap = new GridBagConstraints();
+        gap.insets = new Insets(0, 1, 0, 1);
+        buttons.add(button, gap, 0);
+        if (buttons.getParent() != null) buttons.getParent().setMinimumSize(buttons.getPreferredSize()); // never pushed out
+        buttons.revalidate();
+    }
+
+    /** Hides maximize / collapse while the tabs are shown outside this split (pop-out window). */
+    public void setSplitButtonsVisible(boolean visible) {
+        maximize.setVisible(visible);
+        collapse.setVisible(visible);
     }
 
     /** Binds the customizable collapse key ({@link HotkeyAction#TOGGLE_DETAILS}) while focus is inside {@code scope}. */
@@ -114,8 +133,10 @@ public final class CollapsibleTabs extends JSplitPane {
     /** A divider moved by anyone but this class (drag, caller) leaves collapse / maximize without moving it back. */
     @Override public void setDividerLocation(int location) {
         if (state != null && !internal && state.mode() != Mode.NORMAL) {
+            Mode old = state.mode();
             state = new State(Mode.NORMAL, state.restoreDivider());
             updateButtons();
+            firePropertyChange(MODE_PROPERTY, old, Mode.NORMAL);
         }
         super.setDividerLocation(location);
     }
@@ -147,6 +168,7 @@ public final class CollapsibleTabs extends JSplitPane {
 
     private void apply(State next) {
         if (next.mode() == state.mode()) return;
+        Mode old = state.mode();
         state = next;
         int target = next.divider(collapsedLocation(), maximizedLocation());
         if (target >= 0) {
@@ -160,6 +182,7 @@ public final class CollapsibleTabs extends JSplitPane {
         updateButtons();
         revalidate();
         repaint();
+        firePropertyChange(MODE_PROPERTY, old, next.mode());
     }
 
     private void updateButtons() {

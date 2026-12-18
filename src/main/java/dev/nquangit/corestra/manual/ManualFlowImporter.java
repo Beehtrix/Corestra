@@ -23,10 +23,21 @@ public final class ManualFlowImporter {
 
     /** Clones dependencies, remaps identity/references, and converts safe injections into inline placeholders. */
     public Result copy(FlowDefinition root, List<FlowDefinition> catalog) {
-        Map<String, FlowDefinition> source = new LinkedHashMap<>(); catalog.forEach(f -> source.put(f.id(), f)); source.put(root.id(), root);
-        Map<String, String> ids = new LinkedHashMap<>(); collect(root, source, ids);
+        return copyAll(List.of(root), catalog);
+    }
+
+    /**
+     * Copies several roots with ONE id map, so a child flow triggered by several roots is copied once and every
+     * trigger points at that copy (the 64-flow cap counts the whole batch). Result order: the roots in the given
+     * order, then dependency-only flows.
+     */
+    public Result copyAll(List<FlowDefinition> roots, List<FlowDefinition> catalog) {
+        Map<String, FlowDefinition> source = new LinkedHashMap<>(); catalog.forEach(f -> source.put(f.id(), f)); roots.forEach(r -> source.put(r.id(), r));
+        Map<String, String> ids = new LinkedHashMap<>(); roots.forEach(root -> collect(root, source, ids));
+        List<String> order = new ArrayList<>(roots.stream().map(FlowDefinition::id).distinct().toList());
+        ids.keySet().stream().filter(id -> !order.contains(id)).forEach(order::add);
         List<String> notices = new ArrayList<>(); List<FlowDefinition> drafts = new ArrayList<>();
-        for (String oldId : ids.keySet()) {
+        for (String oldId : order) {
             FlowDefinition flow = source.get(oldId);
             Map<String, String> stepIds = new HashMap<>(); flow.steps().forEach(s -> stepIds.put(s.id(), UUID.randomUUID().toString()));
             List<FlowStep> steps = new ArrayList<>();

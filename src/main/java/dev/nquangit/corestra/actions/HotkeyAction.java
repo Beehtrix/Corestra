@@ -29,10 +29,11 @@ public enum HotkeyAction {
     MOVE_UP("list.moveUp", "Move up", "Lists", Kind.LOCAL, "Alt+Up"),
     MOVE_DOWN("list.moveDown", "Move down", "Lists", Kind.LOCAL, "Alt+Down"),
     TOGGLE_DETAILS("workspace.toggleDetails", "Collapse / restore detail tabs", "Flowise & Manual Testing", Kind.LOCAL, "Ctrl+Alt+D"),
-    NOTES_SAVE("flowise.notes.save", "Save step notes (also saved on focus loss)", "Flowise", Kind.LOCAL, "Ctrl+S"),
+    FLOWISE_HIGHLIGHT("flowise.highlight", "Toggle the extract/inject Highlight view", "Flowise", Kind.LOCAL, "Ctrl+Alt+I"),
     COMMAND_PALETTE("palette.open", "Open command palette (go to / run)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+K"),
     WATCH_CHECK_NOW("watch.checkNow", "Check now (capture the probe and compare)", "Watch", Kind.LOCAL, "F5"),
-    DRAWER_SAVE("drawer.save", "Save the open Auth Provider / Auth Profile editor", "Authentication", Kind.LOCAL, "Ctrl+S");
+    DRAWER_SAVE("drawer.save", "Save the open Auth Provider / Auth Profile editor", "Authentication", Kind.LOCAL, "Ctrl+S"),
+    RULE_EDITOR_SAVE("flowise.ruleSave", "Save the open extract/inject rule editor", "Flowise", Kind.LOCAL, "Ctrl+S");
 
     /** Hotkey registration scope. */
     public enum Kind { BURP, GLOBAL, LOCAL }

@@ -18,7 +18,10 @@ import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.TableHeaderBar;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.flow.execution.ExecutionResult;
+import dev.nquangit.corestra.flow.execution.StepExecutionRecord;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 
 import javax.swing.BorderFactory;
@@ -44,15 +47,18 @@ import java.util.function.Supplier;
 /**
  * Displays the extract and inject rules for the currently selected {@link FlowStep}.
  *
- * <p>Each rule type is shown in its own table; a right-click menu adds, edits and removes rules.
- * Double-clicking a row (or Enter) opens the {@link RuleEditorDialog} for that rule. Rules are persisted
- * via the {@link FlowWorkspaceController} on every add, edit, or remove action.</p>
+ * <p>Inject rules (top) and extract rules (bottom) each have a one-line-per-rule table; they sit side by side when the
+ * panel is at least {@link #STACK_BELOW_WIDTH} px wide. The header ("Inject · N [Suggest] [+] [⋯]") holds the
+ * suggestion action; a right-click menu adds, edits, copies and removes rules; double-click (or Enter) opens the
+ * {@link RuleEditorDialog}, or, after {@link #useInlineEditor()} (Flowise), the inline {@link RuleEditorPage} in place of
+ * the tables. Flow settings rules that apply to the step are listed under "⚙ From flow settings".
+ * Rules are persisted via the {@link FlowWorkspaceController} on every add, edit, or remove action.</p>
  *
  * <p>This class is not thread-safe. All mutations must occur on the Swing Event Dispatch Thread.</p>
  */
 public final class RuleSummaryPanel extends JPanel {
 
-    /** One column holding the rule itself; {@link RuleRowRenderer} draws it as a two-line row. */
+    /** One column holding a {@link RuleRowRenderer.Row}; the renderer draws it as a one-line row. */
     private static final String[] RULE_COLUMN = {"Rule"};
 
     private final FlowWorkspaceController controller;
@@ -60,16 +66,28 @@ public final class RuleSummaryPanel extends JPanel {
     private final AccessUiController accessController;
     private final Supplier<Optional<burp.api.montoya.http.message.responses.HttpResponse>> responseSupplier;
 
+    /** Below this width the inject and extract tables stack vertically. */
+    static final int STACK_BELOW_WIDTH = 620;
     final RuleTransfer transfer;
-    private final WrappedText sharedNote = new WrappedText("", 640);
+    private boolean runHints;
     private java.util.function.BooleanSupplier beforeBulkEdit = () -> true;
     private final DefaultTableModel extractModel;
     private final DefaultTableModel injectModel;
     private final JTable extractTable;
     private final JTable injectTable;
-    final RuleDetailStrip extractDetail = new RuleDetailStrip();
-    final RuleDetailStrip injectDetail = new RuleDetailStrip();
+    private final TableHeaderBar extractHeader;
+    private final TableHeaderBar injectHeader;
+    final JSplitPane splitPane;
     private String shownStepId;
+    /** "list" = the rule tables, "editor" = the inline {@link RuleEditorPage}. */
+    private final JPanel cards = new JPanel(new java.awt.CardLayout());
+    private boolean inlineEditor;
+    private RuleEditorPage page;
+    private boolean saveAsNewPending;
+    private boolean restoring;
+    private String seenFlowId;
+    private String seenStepId;
+    private Supplier<RuleEditSession.Leave> leaveAsker = this::askLeave;
 
     /**
      * Creates a rule summary panel wired to the supplied controller.
@@ -119,10 +137,6 @@ public final class RuleSummaryPanel extends JPanel {
         injectTable  = buildTable(injectModel);
         installToggle(extractTable, true);
         installToggle(injectTable, false);
-        extractTable.getSelectionModel().addListSelectionListener(event -> { if (!event.getValueIsAdjusting()) showDetail(true); });
-        injectTable.getSelectionModel().addListSelectionListener(event -> { if (!event.getValueIsAdjusting()) showDetail(false); });
-        extractDetail.afterToggle = injectDetail::applyCollapsed;
-        injectDetail.afterToggle = extractDetail::applyCollapsed;
 
         RowActions extractRows = RowActions.on(extractTable).add("Add extract rule", this::addExtractRule).edit(this::editSelectedExtractRule)
                 .copy("Copy placeholder", row -> extractRuleAt(row).map(ExtractRule::targetVariableName)
@@ -133,7 +147,6 @@ public final class RuleSummaryPanel extends JPanel {
                 .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> pasteRules(true)).group(MenuGroup.CLIPBOARD)
                 .item("Copy rule(s) to steps…", () -> copySelectedToSteps(true)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicateSelected(extractTable, true))
-                .add("Auto-extract from response…", this::suggestExtractRules).group(MenuGroup.SUGGEST)
                 .remove(this::removeSelectedExtractRule)
                 .clearAll("extract rules", this::clearAllExtractRules).install();
         RowActions injectRows = RowActions.on(injectTable).add("Add inject rule", this::addInjectRule).edit(this::editSelectedInjectRule)
@@ -142,33 +155,40 @@ public final class RuleSummaryPanel extends JPanel {
                 .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> pasteRules(false)).group(MenuGroup.CLIPBOARD)
                 .item("Copy rule(s) to steps…", () -> copySelectedToSteps(false)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicateSelected(injectTable, false))
-                .add("Suggest from earlier steps…", this::suggestInjectRules).group(MenuGroup.SUGGEST)
                 .remove(this::removeSelectedInjectRule)
                 .clearAll("inject rules", this::clearAllInjectRules).install();
 
-        JPanel extractSection = buildSection(extractRows.headerBar("Extract rules"), true, extractTable, this::addExtractRule, this::suggestExtractRules,
-                "No extract rules.", extractDetail);
-        JPanel injectSection = buildSection(injectRows.headerBar("Inject rules"), false, injectTable, this::addInjectRule, this::suggestInjectRules,
-                "No inject rules.", injectDetail);
+        extractHeader = extractRows.headerBar("Extract");
+        injectHeader = injectRows.headerBar("Inject");
+        JPanel extractSection = buildSection(extractHeader, true, extractTable, this::suggestExtractRules, "No extract rules.");
+        JPanel injectSection = buildSection(injectHeader, false, injectTable, this::suggestInjectRules, "No inject rules.");
 
-        // Equal preferred widths → resetToPreferredSizes() places divider at available/2.
+        // Equal preferred sizes → resetToPreferredSizes() places the divider in the middle;
         // resizeWeight(0.5) keeps it 50/50 when the outer layout redistributes space.
         Dimension equalPref = new Dimension(100, 100);
         extractSection.setPreferredSize(equalPref);
         injectSection.setPreferredSize(equalPref);
 
-        JSplitPane splitPane = new JSplitPane(
-                JSplitPane.HORIZONTAL_SPLIT, extractSection, injectSection);
+        splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, injectSection, extractSection);
         splitPane.setResizeWeight(0.5);
-        splitPane.setDividerSize(4);
+        splitPane.setDividerSize(5);
         splitPane.setBorder(BorderFactory.createEmptyBorder());
+        // Narrow (the Flowise left column): Inject over Extract, both stay visible and rows keep their width.
+        splitPane.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent event) {
+                int orientation = splitPane.getWidth() < STACK_BELOW_WIDTH ? JSplitPane.VERTICAL_SPLIT : JSplitPane.HORIZONTAL_SPLIT;
+                if (splitPane.getOrientation() != orientation) {
+                    splitPane.setOrientation(orientation);
+                    splitPane.setDividerLocation(0.5);
+                }
+            }
+        });
 
-        add(splitPane, BorderLayout.CENTER);
-        sharedNote.setName("sharedRulesNote");
-        sharedNote.setBorder(BorderFactory.createEmptyBorder(2, 8, 4, 8));
-        add(sharedNote, BorderLayout.SOUTH);
+        cards.add(splitPane, "list");
+        add(cards, BorderLayout.CENTER);
 
         controller.addFlowChangeListener(this::refresh);
+        controller.addFlowChangeListener(this::checkLeave);
         refresh();
     }
 
@@ -177,8 +197,67 @@ public final class RuleSummaryPanel extends JPanel {
     // -------------------------------------------------------------------------
 
     private Optional<ExtractRule> extractRuleAt(int row) {
-        return row >= 0 && row < extractModel.getRowCount() && extractModel.getValueAt(row, 0) instanceof ExtractRule rule
-                ? Optional.of(rule) : Optional.empty();
+        return row >= 0 && row < extractModel.getRowCount() && extractModel.getValueAt(row, 0) instanceof RuleRowRenderer.Row shown
+                && shown.rule() instanceof ExtractRule rule ? Optional.of(rule) : Optional.empty();
+    }
+
+    // ---- Highlight view links (kept together and self-contained) ----------------------------------------------
+
+    /** Receives the ids of the rules selected in both tables whenever the selection settles. */
+    public void addRuleSelectionListener(java.util.function.Consumer<java.util.Set<String>> listener) {
+        javax.swing.event.ListSelectionListener fire = event -> {
+            if (event.getValueIsAdjusting()) return;
+            java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+            for (JTable table : new JTable[] {extractTable, injectTable}) {
+                for (int row : table.getSelectedRows()) {
+                    String id = ruleIdAt(table, row);
+                    if (id != null) ids.add(id);
+                }
+            }
+            listener.accept(ids);
+        };
+        extractTable.getSelectionModel().addListSelectionListener(fire);
+        injectTable.getSelectionModel().addListSelectionListener(fire);
+    }
+
+    /** Receives the id of the rule row under the mouse, or null when the mouse leaves the rows. */
+    public void addRuleHoverListener(java.util.function.Consumer<String> listener) {
+        for (JTable table : new JTable[] {extractTable, injectTable}) {
+            java.awt.event.MouseAdapter hover = new java.awt.event.MouseAdapter() {
+                @Override public void mouseMoved(java.awt.event.MouseEvent event) {
+                    listener.accept(ruleIdAt(table, table.rowAtPoint(event.getPoint())));
+                }
+
+                @Override public void mouseExited(java.awt.event.MouseEvent event) {
+                    listener.accept(null);
+                }
+            };
+            table.addMouseMotionListener(hover);
+            table.addMouseListener(hover);
+        }
+    }
+
+    /** Selects and reveals the step rule with this id; false when it is not a row here (e.g. a shared flow rule). */
+    public boolean selectRule(String ruleId) {
+        for (JTable table : new JTable[] {extractTable, injectTable}) {
+            for (int row = 0; row < table.getRowCount(); row++) {
+                if (Objects.equals(ruleId, ruleIdAt(table, row))) {
+                    (table == extractTable ? injectTable : extractTable).clearSelection();
+                    table.setRowSelectionInterval(row, row);
+                    table.scrollRectToVisible(table.getCellRect(row, 0, true));
+                    table.requestFocusInWindow();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String ruleIdAt(JTable table, int row) {
+        if (row < 0 || row >= table.getRowCount()) return null;
+        Object value = table.getValueAt(row, 0);
+        if (value instanceof RuleRowRenderer.Row shown) value = shown.rule(); // rows wrap the rule since the one-line layout
+        return value instanceof ExtractRule extract ? extract.id() : value instanceof InjectRule inject ? inject.id() : null;
     }
 
     private static DefaultTableModel readOnlyModel(String[] columns) {
@@ -190,8 +269,20 @@ public final class RuleSummaryPanel extends JPanel {
         };
     }
 
-    private static JTable buildTable(DefaultTableModel model) {
-        JTable table = new JTable(model);
+    private JTable buildTable(DefaultTableModel model) {
+        JTable table = new JTable(model) {
+            @Override public javax.swing.JToolTip createToolTip() {
+                javax.swing.JToolTip tip = new dev.nquangit.corestra.ui.component.MultiLineToolTip();
+                tip.setComponent(this);
+                return tip;
+            }
+
+            @Override public String getToolTipText(java.awt.event.MouseEvent event) {
+                int row = rowAtPoint(event.getPoint());
+                return row < 0 ? null : rowTooltip(getValueAt(row, 0));
+            }
+        };
+        javax.swing.ToolTipManager.sharedInstance().registerComponent(table);
         RuleRowRenderer renderer = new RuleRowRenderer();
         table.setDefaultRenderer(Object.class, renderer);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
@@ -244,18 +335,19 @@ public final class RuleSummaryPanel extends JPanel {
         }
     }
 
-    private void showDetail(boolean extract) {
-        JTable table = extract ? extractTable : injectTable;
-        RuleDetailStrip strip = extract ? extractDetail : injectDetail;
-        int count = table.getSelectedRowCount();
-        Object rule = count == 1 && table.getSelectedRow() < table.getRowCount() ? table.getValueAt(table.getSelectedRow(), 0) : null;
-        if (rule instanceof ExtractRule extractRule) strip.show(RuleRowText.details(extractRule));
-        else if (rule instanceof InjectRule injectRule) strip.show(RuleRowText.details(injectRule));
-        else strip.showHint(count > 1 ? count + " rules selected." : "Select a rule to see all of its fields.");
+    /** Every field of the rule (multi-line), plus what its pill means. */
+    private static String rowTooltip(Object value) {
+        if (!(value instanceof RuleRowRenderer.Row row)) return null;
+        if (row.header()) return "Rules from ⚙ Flow settings that also run for this step; edit them there";
+        String text = row.rule() instanceof ExtractRule extract ? RuleRowText.tooltip(extract)
+                : row.rule() instanceof InjectRule inject ? RuleRowText.tooltip(inject) : "";
+        if (row.overridden()) text += "\nOverridden: a rule of this step writes the same target";
+        else if (row.shared()) text += "\nFrom ⚙ Flow settings (double-click to open them)";
+        if (!row.shared() && row.pill() != null) text += "\nLast run: " + row.pill();
+        return text;
     }
 
-    private static JPanel buildSection(TableHeaderBar header, boolean extract, JTable table, Runnable onAdd, Runnable onSuggest,
-                                       String emptyHint, RuleDetailStrip detail) {
+    private static JPanel buildSection(TableHeaderBar header, boolean extract, JTable table, Runnable onSuggest, String emptyHint) {
         JPanel section = new JPanel(new BorderLayout(0, 2));
         section.setBorder(BorderFactory.createEmptyBorder(2, 6, 4, 6));
         header.setToolTipText("Right-click or ⋯ to add, edit, copy or remove; double-click or Enter edits; Delete removes; "
@@ -266,10 +358,7 @@ public final class RuleSummaryPanel extends JPanel {
         suggestBtn.addActionListener(event -> onSuggest.run());
         header.addTrailing(suggestBtn);
         section.add(header, BorderLayout.NORTH);
-        section.add(EmptyHint.wrap(table, emptyHint,
-                EmptyHint.action(extract ? "+ Add extract rule" : "+ Add inject rule", onAdd),
-                EmptyHint.action(extract ? "Auto extract" : "Suggest", onSuggest)), BorderLayout.CENTER);
-        section.add(detail, BorderLayout.SOUTH);
+        section.add(EmptyHint.wrap(table, emptyHint), BorderLayout.CENTER);
         return section;
     }
 
@@ -277,8 +366,169 @@ public final class RuleSummaryPanel extends JPanel {
     // Refresh
     // -------------------------------------------------------------------------
 
+    // ---- Inline rule editor page (Flowise) ------------------------------------------------------------------
+
+    /**
+     * Edits rules on an inline page in place of the tables instead of the modal dialog (Flowise). Esc cancels and
+     * {@link dev.nquangit.corestra.actions.HotkeyAction#RULE_EDITOR_SAVE} saves while focus is in the page.
+     */
+    public void useInlineEditor() {
+        inlineEditor = true;
+        cards.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(javax.swing.KeyStroke.getKeyStroke("ESCAPE"), "corestra.ruleEditorCancel");
+        cards.getActionMap().put("corestra.ruleEditorCancel", pageAction(this::confirmLeaveEditor));
+        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(cards, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
+                dev.nquangit.corestra.actions.HotkeyAction.RULE_EDITOR_SAVE, "corestra.ruleEditorSave");
+        cards.getActionMap().put("corestra.ruleEditorSave", pageAction(this::saveEditor));
+    }
+
+    /** An action enabled only while the page is open, so the keys reach the tables otherwise. */
+    private javax.swing.Action pageAction(Runnable action) {
+        return new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { if (page != null) action.run(); }
+            @Override public boolean isEnabled() { return page != null; }
+        };
+    }
+
+    private void openPage(FlowStep step, Object rule, boolean extract) {
+        FlowDefinition flow = controller.activeFlow();
+        if (flow == null || !confirmLeaveEditor()) return;
+        String ruleId = rule instanceof ExtractRule e ? e.id() : rule instanceof InjectRule i ? i.id() : null;
+        RuleEditSession session = new RuleEditSession(flow.id(), step.id(), ruleId, extract);
+        JPanel form = extract
+                ? RuleEditorDialog.buildExtractForm(step, (ExtractRule) rule, regexSelectionSupplier, responseSupplier, this::commit, true)
+                : RuleEditorDialog.buildInjectForm(flow, step, (InjectRule) rule, accessController, this::commit, true);
+        page = new RuleEditorPage(session, form, this::confirmLeaveEditor, this::saveEditor, this::saveEditorAsNew);
+        cards.add(page, "editor");
+        ((java.awt.CardLayout) cards.getLayout()).show(cards, "editor");
+        cards.revalidate();
+        page.focusFirstField();
+    }
+
+    /** The open inline editor page, or null; for tests and the detail tabs. */
+    RuleEditorPage editorPage() {
+        return page;
+    }
+
+    void saveEditor() {
+        if (page != null) page.submit(); // valid → commit(rule); invalid → the form's error line says why
+    }
+
+    private void saveEditorAsNew() {
+        saveAsNewPending = true;
+        try { saveEditor(); } finally { saveAsNewPending = false; }
+    }
+
+    /** The form's onSave: re-resolves step and rule by id against the flows as they are now. */
+    private void commit(Object rule) {
+        RuleEditorPage current = page;
+        if (current == null) return;
+        RuleEditSession session = current.session;
+        RuleEditSession.Outcome outcome = saveAsNewPending
+                ? session.saveAsNew(controller.flows(), controller.activeFlow(), controller.selectedStep(), rule)
+                : session.save(controller.flows(), rule);
+        if (!outcome.saved()) {
+            showSaveProblem(current, outcome.problem());
+            return;
+        }
+        List<?> rules = session.extract() ? outcome.step().extractRules() : outcome.step().injectRules();
+        Object saved = saveAsNewPending ? rules.getLast() : rule;
+        closeEditor();
+        controller.updateFlow(outcome.flow());
+        selectRule(saved instanceof ExtractRule e ? e.id() : ((InjectRule) saved).id());
+    }
+
+    private void showSaveProblem(RuleEditorPage current, RuleEditSession.Problem problem) {
+        if (problem == RuleEditSession.Problem.RULE_GONE) {
+            current.showProblem("This rule was deleted while you were editing it.", "Save as new rule");
+            return;
+        }
+        FlowStep shown = controller.selectedStep();
+        current.showProblem("The request of this rule was deleted while you were editing it.",
+                shown == null ? null : "Save as new rule in “" + dev.nquangit.corestra.ui.component.ChooserPopup.clip(shown.name(), 40) + "”");
+    }
+
+    /** Asks before leaving a page with unsaved changes; true when the page is closed (saved, discarded or clean). */
+    public boolean confirmLeaveEditor() {
+        RuleEditorPage current = page;
+        if (current == null) return true;
+        if (!current.dirty()) {
+            closeEditor();
+            return true;
+        }
+        switch (leaveAsker.get()) {
+            case SAVE -> saveEditor();
+            case DISCARD -> closeEditor();
+            case KEEP -> { }
+        }
+        return page == null;
+    }
+
+    private RuleEditSession.Leave askLeave() {
+        Object[] options = {"Save", "Discard", "Keep editing"};
+        int choice = MessageDialogs.showOptionDialog(this, "This rule has unsaved changes.", "Unsaved rule",
+                JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+        return choice == 0 ? RuleEditSession.Leave.SAVE : choice == 1 ? RuleEditSession.Leave.DISCARD : RuleEditSession.Leave.KEEP;
+    }
+
+    /** Replaces the Save / Discard / Keep editing question; for tests. */
+    void setLeaveAsker(Supplier<RuleEditSession.Leave> asker) {
+        leaveAsker = Objects.requireNonNull(asker, "asker");
+    }
+
+    private void closeEditor() {
+        RuleEditorPage current = page;
+        if (current == null) return;
+        page = null;
+        current.close();
+        cards.remove(current);
+        ((java.awt.CardLayout) cards.getLayout()).show(cards, "list");
+        cards.revalidate();
+        cards.repaint();
+    }
+
+    /** Another step or flow got selected while editing: ask (after the change settles), or put the selection back. */
+    private void checkLeave() {
+        FlowDefinition flow = controller.activeFlow();
+        FlowStep step = controller.selectedStep();
+        String flowId = flow == null ? null : flow.id();
+        String stepId = step == null ? null : step.id();
+        boolean moved = !Objects.equals(flowId, seenFlowId) || !Objects.equals(stepId, seenStepId);
+        seenFlowId = flowId;
+        seenStepId = stepId;
+        RuleEditorPage asked = page;
+        if (!moved || asked == null || restoring || !asked.session.leftBy(flowId, stepId)) return;
+        javax.swing.SwingUtilities.invokeLater(() -> {
+            if (page != asked || !asked.session.leftBy(seenFlowId, seenStepId)) return;
+            if (!confirmLeaveEditor()) restoreSelection(asked.session);
+        });
+    }
+
+    private void restoreSelection(RuleEditSession session) {
+        FlowDefinition flow = controller.flows().stream().filter(f -> f.id().equals(session.flowId())).findFirst().orElse(null);
+        FlowStep step = flow == null ? null : flow.steps().stream().filter(s -> s.id().equals(session.stepId())).findFirst().orElse(null);
+        if (step == null) {
+            if (page != null) showSaveProblem(page, RuleEditSession.Problem.STEP_GONE);
+            return;
+        }
+        restoring = true;
+        try {
+            if (controller.activeFlow() == null || !controller.activeFlow().id().equals(flow.id())) controller.setActiveFlow(flow);
+            controller.setSelectedStep(step);
+        } finally {
+            restoring = false;
+        }
+    }
+
+    /** Shows last-run values / "no match" on extract rows and "missing x" on inject rows (Flowise; off by default). */
+    public void showRunHints(boolean show) {
+        runHints = show;
+        refresh();
+    }
+
     private void refresh() {
         FlowStep step = controller.selectedStep();
+        FlowDefinition flow = controller.activeFlow();
         // Saves (toggle, edit) rebuild the rows: keep the selection while the same step is shown.
         boolean sameStep = step != null && step.id().equals(shownStepId);
         int[] extractSelection = sameStep ? extractTable.getSelectedRows() : new int[0];
@@ -286,37 +536,72 @@ public final class RuleSummaryPanel extends JPanel {
         shownStepId = step == null ? null : step.id();
         extractModel.setRowCount(0);
         injectModel.setRowCount(0);
-
-        String note = step == null || controller.activeFlow() == null ? "" : sharedRulesNote(controller.activeFlow(), step);
-        sharedNote.setText(note);
-        sharedNote.setVisible(!note.isEmpty());
         if (step != null) {
-            step.extractRules().forEach(rule -> extractModel.addRow(new Object[]{rule}));
-            step.injectRules().forEach(rule -> injectModel.addRow(new Object[]{rule}));
+            StepExecutionRecord record = runHints ? lastRecord(flow, step) : null;
+            step.injectRules().forEach(rule -> injectModel.addRow(new Object[]{injectRow(flow, step, rule)}));
+            step.extractRules().forEach(rule -> extractModel.addRow(new Object[]{extractRow(rule, false, false, record)}));
+            if (flow != null) {
+                SharedRules shared = sharedRules(flow, step);
+                if (!shared.inject().isEmpty()) {
+                    injectModel.addRow(new Object[]{RuleRowRenderer.Row.SHARED_HEADER});
+                    shared.inject().forEach((rule, overridden) -> injectModel.addRow(new Object[]{
+                            RuleRowRenderer.Row.of(rule, true, overridden, overridden ? "overridden" : "flow", UiPalette.Tone.MUTED)}));
+                }
+                if (!shared.extract().isEmpty()) {
+                    extractModel.addRow(new Object[]{RuleRowRenderer.Row.SHARED_HEADER});
+                    shared.extract().forEach((rule, overridden) -> extractModel.addRow(new Object[]{
+                            RuleRowRenderer.Row.of(rule, true, overridden, overridden ? "overridden" : "flow", UiPalette.Tone.MUTED)}));
+                }
+            }
         }
+        injectHeader.setTitle("Inject · " + (step == null ? 0 : step.injectRules().size()));
+        extractHeader.setTitle("Extract · " + (step == null ? 0 : step.extractRules().size()));
         reselect(extractTable, extractSelection);
         reselect(injectTable, injectSelection);
-        showDetail(true);
-        showDetail(false);
+    }
+
+    private RuleRowRenderer.Row injectRow(FlowDefinition flow, FlowStep step, InjectRule rule) {
+        List<String> missing = runHints && flow != null && rule.enabled() ? RuleRowText.missingVariables(flow, step, rule) : List.of();
+        return RuleRowRenderer.Row.of(rule, false, false, missing.isEmpty() ? null : "missing " + String.join(", ", missing),
+                UiPalette.Tone.WARN);
+    }
+
+    private static RuleRowRenderer.Row extractRow(ExtractRule rule, boolean shared, boolean overridden, StepExecutionRecord record) {
+        if (record == null || !rule.enabled() || record.responseStatusCode() <= 0) return RuleRowRenderer.Row.of(rule, shared, overridden, null, null);
+        String value = record.extractedVariables().get(rule.targetVariableName());
+        return value == null ? RuleRowRenderer.Row.of(rule, shared, overridden, "no match", UiPalette.Tone.BAD)
+                : RuleRowRenderer.Row.of(rule, shared, overridden, RuleRowText.clipValue(value), UiPalette.Tone.MUTED);
+    }
+
+    /** The last run's record of {@code step} when that run was of {@code flow}. */
+    private StepExecutionRecord lastRecord(FlowDefinition flow, FlowStep step) {
+        ExecutionResult result = controller.lastExecutionResult();
+        if (flow == null || result == null || !result.flowId().equals(flow.id())) return null;
+        return result.stepRecords().stream().filter(record -> record.stepId().equals(step.id())).reduce((a, b) -> b).orElse(null);
     }
 
     private static void reselect(JTable table, int[] rows) {
         for (int row : rows) if (row < table.getRowCount()) table.addRowSelectionInterval(row, row);
     }
 
-    /** Read-only summary of the Flow settings rules that apply to {@code step}; empty when none do. */
-    static String sharedRulesNote(FlowDefinition flow, FlowStep step) {
+    /** Enabled Flow settings rules not excluded for {@code step}, each mapped to whether a step rule overrides it. */
+    record SharedRules(java.util.Map<InjectRule, Boolean> inject, java.util.Map<ExtractRule, Boolean> extract) {
+    }
+
+    static SharedRules sharedRules(FlowDefinition flow, FlowStep step) {
         FlowStep effective = dev.nquangit.corestra.flow.FlowStepEffective.of(flow, step);
-        List<String> inject = effective.injectRules().stream().filter(rule -> !step.injectRules().contains(rule))
-                .map(rule -> rule.name() + " (" + RuleRowText.targetText(rule) + ")")
-                .toList();
-        List<String> extract = effective.extractRules().stream().filter(rule -> !step.extractRules().contains(rule))
-                .map(rule -> rule.name() + " → " + rule.targetVariableName()).toList();
-        if (inject.isEmpty() && extract.isEmpty()) return "";
-        return "⚙ Flow settings also apply — "
-                + (inject.isEmpty() ? "" : "inject: " + String.join(", ", inject))
-                + (inject.isEmpty() || extract.isEmpty() ? "" : " · ")
-                + (extract.isEmpty() ? "" : "extract: " + String.join(", ", extract));
+        var rules = flow.rules();
+        java.util.Map<InjectRule, Boolean> inject = new java.util.LinkedHashMap<>();
+        for (InjectRule rule : rules.sharedInjectRules()) {
+            if (rule.enabled() && !rules.excludedSteps(rule.id()).contains(step.id()))
+                inject.put(rule, !effective.injectRules().contains(rule));
+        }
+        java.util.Map<ExtractRule, Boolean> extract = new java.util.LinkedHashMap<>();
+        for (ExtractRule rule : rules.sharedExtractRules()) {
+            if (rule.enabled() && !rules.excludedSteps(rule.id()).contains(step.id()))
+                extract.put(rule, !effective.extractRules().contains(rule));
+        }
+        return new SharedRules(inject, extract);
     }
 
     /** How an inject rule's value reads in rule tables. */
@@ -362,6 +647,21 @@ public final class RuleSummaryPanel extends JPanel {
                 extract ? List.of() : selected(injectTable, step.injectRules()));
     }
 
+    /** The row shown at {@code row} of the extract (or inject) table; for tests. */
+    RuleRowRenderer.Row rowAt(boolean extract, int row) {
+        return (RuleRowRenderer.Row) (extract ? extractModel : injectModel).getValueAt(row, 0);
+    }
+
+    /** Row count of the extract (or inject) table, sub-header and Flow settings rows included; for tests. */
+    int rowCount(boolean extract) {
+        return (extract ? extractModel : injectModel).getRowCount();
+    }
+
+    /** Title of the extract (or inject) header, e.g. "Inject · 2"; for tests. */
+    String headerTitle(boolean extract) {
+        return (extract ? extractHeader : injectHeader).getTitle();
+    }
+
     /** Selects the given rows of the extract (or inject) table; for tests. */
     void selectRows(boolean extract, int first, int last) {
         (extract ? extractTable : injectTable).setRowSelectionInterval(first, last);
@@ -370,9 +670,10 @@ public final class RuleSummaryPanel extends JPanel {
     // Extract rule actions
     // -------------------------------------------------------------------------
 
-    private void addExtractRule() {
+    void addExtractRule() {
         FlowStep step = controller.selectedStep();
         if (step == null) return;
+        if (inlineEditor) { openPage(step, null, true); return; }
 
         RuleEditorDialog.openForExtract(this, controller, step, null, regexSelectionSupplier.get(), responseSupplier, saved -> {
             FlowStep updated = withExtractRules(step, appendRule(step.extractRules(), saved));
@@ -380,12 +681,14 @@ public final class RuleSummaryPanel extends JPanel {
         });
     }
 
-    private void editSelectedExtractRule() {
+    void editSelectedExtractRule() {
         FlowStep step = controller.selectedStep();
         int row = extractTable.getSelectedRowCount() == 1 ? extractTable.getSelectedRow() : -1;
         if (step == null || row < 0) return;
+        if (row >= step.extractRules().size()) { controller.showFlowSettings(true); return; } // a Flow settings rule
 
         ExtractRule rule = step.extractRules().get(row);
+        if (inlineEditor) { openPage(step, rule, true); return; }
         RuleEditorDialog.openForExtract(this, controller, step, rule, regexSelectionSupplier.get(), responseSupplier, saved -> {
             List<ExtractRule> updated = replaceAt(step.extractRules(), row, saved);
             saveStep(withExtractRules(step, updated));
@@ -420,9 +723,10 @@ public final class RuleSummaryPanel extends JPanel {
     // Inject rule actions
     // -------------------------------------------------------------------------
 
-    private void addInjectRule() {
+    void addInjectRule() {
         FlowStep step = controller.selectedStep();
         if (step == null) return;
+        if (inlineEditor) { openPage(step, null, false); return; }
 
         RuleEditorDialog.openForInject(this, controller, step, null, accessController, saved -> {
             FlowStep updated = withInjectRules(step, appendRule(step.injectRules(), saved));
@@ -430,12 +734,14 @@ public final class RuleSummaryPanel extends JPanel {
         });
     }
 
-    private void editSelectedInjectRule() {
+    void editSelectedInjectRule() {
         FlowStep step = controller.selectedStep();
         int row = injectTable.getSelectedRowCount() == 1 ? injectTable.getSelectedRow() : -1;
         if (step == null || row < 0) return;
+        if (row >= step.injectRules().size()) { controller.showFlowSettings(true); return; } // a Flow settings rule
 
         InjectRule rule = step.injectRules().get(row);
+        if (inlineEditor) { openPage(step, rule, false); return; }
         RuleEditorDialog.openForInject(this, controller, step, rule, accessController, saved -> {
             List<InjectRule> updated = replaceAt(step.injectRules(), row, saved);
             saveStep(withInjectRules(step, updated));

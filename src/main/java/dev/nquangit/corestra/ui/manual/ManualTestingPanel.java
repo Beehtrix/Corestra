@@ -59,7 +59,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     static final String LEFT_VIEW_PREF = "corestra.manual.view.left", RIGHT_VIEW_PREF = "corestra.manual.view.right";
     /** Breakpoint tab to open ({@link ManualSwapDialog.OpenTab} name) and the tab index last shown (for Last used). */
     static final String BREAKPOINT_TAB_PREF = "corestra.manual.breakpoint.tab", BREAKPOINT_LAST_TAB_PREF = "corestra.manual.breakpoint.lastTab";
-    private final ManualFlowListPanel flowList;
+    /** Flow selector (Flowise-style tabs with groups) above the single manual workspace. */
+    private final FlowTabsPanel flowTabs;
+    private final dev.nquangit.corestra.persistence.ProjectSettingsRepository settingsRepo;
+    private final JPanel cards = new JPanel(new CardLayout());
     private final FlowLogPanel flowLog;
     /** Actor lanes: stored per flow; runtime (variables, binding, progress, exchanges) is kept per flow and lane. */
     private final ManualLaneStore laneStore;
@@ -141,6 +144,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JCheckBox keepVariables = new JCheckBox("Keep variables when changing session");
     private final JCheckBox applyInjectRules = new JCheckBox("Apply inject rules for this request", true);
     private JTabbedPane details;
+    /** Steps over the detail tabs (Variables · Compare · Rules · If/Then · Watch); view kept per flow. */
+    private final StepDetailColumn leftColumn;
+    private final Map<String, StepDetailColumn.ViewState> viewStates = new HashMap<>();
+    java.util.function.Supplier<dev.nquangit.corestra.ui.component.PopOutWindow> popOutFactory; // tests: a headless window
+    static final int LEFT_COLUMN_WIDTH = 450;
+    static final String POP_OUT_BOUNDS_KEY = "corestra.manual.detailWindow.bounds";
     private final ManualCompareView compareView;
     private ManualWatchPanel watchPanel;
 
@@ -187,20 +196,19 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         steps.setBeforeDuplicate(() -> commitDisplayed(true)); // the copy must include unsaved editor text
         steps.setAddAction("Add request", guarded(this::addRequest));
         steps.addRowAction("Promote to Access Testing…", dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST, step -> guarded(this::promote).run());
-        flowList = new ManualFlowListPanel(new FlowActions(), id -> lanes(id).stream()
-                .map(l -> progressByLane.get(new LaneKey(id, l.id()))).map(p -> p == null ? null : p.overall()).toList());
-        hinted(flowList.filterField(), "Filter manual flows by name. Switch flow from anywhere in this tab", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_QUICK_SWITCH);
+        settingsRepo = new dev.nquangit.corestra.persistence.ProjectSettingsRepository(api.persistence());
+        flowTabs = new FlowTabsPanel(controller, api, new TabsHost());
+        flowTabs.setName("manualFlowTabs");
+        hinted(flowTabs, "Manual flows: drag to reorder or group, double-click to rename. Switch flow from anywhere in this tab", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_QUICK_SWITCH);
         stepLayer = new JLayer<>(steps);
-        add(toolbar(), BorderLayout.NORTH);
+        JComponent toolbar = toolbar();
         JPanel stepPane = new JPanel(new BorderLayout()); stepPane.add(stepLayer, BorderLayout.CENTER);
         progressLabel.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 4));
         progressLabel.setToolTipText("Latest run: green = done, yellow = running/preparing, red = failed, gray = not run/skipped/stopped. HTTP status is shown in row tooltips.");
         JPanel stepHeader = new JPanel(new BorderLayout());
         stepHeader.add(progressLabel, BorderLayout.CENTER);
         stepPane.add(stepHeader, BorderLayout.NORTH);
-        JSplitPane left = new JSplitPane(JSplitPane.VERTICAL_SPLIT, flowList, stepPane);
-        left.setName("manualFlowStepSplit"); left.setResizeWeight(0); left.setDividerLocation(150); left.setBorder(null);
-        flowList.setMinimumSize(new Dimension(0, 60)); stepPane.setMinimumSize(new Dimension(0, 80));
+        JPanel left = stepPane; stepPane.setMinimumSize(new Dimension(0, 80));
         installQuickSwitch();
         JPanel editors = new JPanel(new BorderLayout());
         target.setToolTipText("Actual routing destination, independent of Host. Exact scheme://host:port; no placeholders.");
@@ -265,16 +273,22 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         RuleSummaryPanel ruleTables = new RuleSummaryPanel(controller, Optional::empty, access, () -> ResponseExtractionDialog.available(response.getResponse()));
         ruleTables.setBeforeBulkEdit(() -> commitDisplayed(true)); // paste/copy-to-steps rewrite the flow; save editor text first
         rules.add(ruleTables, BorderLayout.CENTER);
-        details.addTab("Extract / Inject Rules", rules);
-        details.addTab("Conditions & Actions", new ConditionActionPanel(controller));
-        var right = new dev.nquangit.corestra.ui.component.CollapsibleTabs(editors, details); right.setResizeWeight(.75);
-        right.bindToggleKey(this);
-        var split = new StableSidebarSplitPane(left, dev.nquangit.corestra.ui.flowise.FlowSettingsPanel.withStepDetail(controller,
-                new FlowEditorLogPanel(right, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)),
-                new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access)), 270);
+        details.addTab("Rules", rules);
+        details.addTab("If/Then", new ConditionActionPanel(controller));
+        // Left column = steps over the detail tabs (shared with Flowise); request | response keep the full height.
+        leftColumn = new StepDetailColumn("manual", controller, left, details, "Manual",
+                () -> popOutFactory != null ? popOutFactory.get() : StepDetailColumn.window(api, POP_OUT_BOUNDS_KEY));
+        leftColumn.bindToggleKey(this);
+        var split = new StableSidebarSplitPane(leftColumn, dev.nquangit.corestra.ui.flowise.FlowSettingsPanel.withStepDetail(controller,
+                new FlowEditorLogPanel(editors, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)),
+                new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access)), LEFT_COLUMN_WIDTH);
+        split.setMaxSidebarRatio(0.45); // the editors keep at least 55% of the width
         split.setName("manualRequestListSplit");
-        flowList.addHeaderControl(split.collapseButton()); // top row of the sidebar, like Flowise's toolbar toggle
-        add(split, BorderLayout.CENTER); status.setEditable(false);
+        stepHeader.add(split.collapseButton(), BorderLayout.EAST); // top row of the sidebar, like Flowise's toolbar toggle
+        JPanel body = new JPanel(new BorderLayout(4, 4)); body.setName("manualBody"); body.add(toolbar, BorderLayout.NORTH); body.add(split, BorderLayout.CENTER);
+        JPanel work = new JPanel(new BorderLayout()); work.add(flowTabs, BorderLayout.NORTH); work.add(body, BorderLayout.CENTER);
+        cards.add(work, "work"); cards.add(emptyState(), "empty");
+        add(cards, BorderLayout.CENTER); status.setEditable(false);
         JPanel statusRow = new JPanel(new BorderLayout(4, 0)); statusRow.add(status, BorderLayout.CENTER); statusRow.add(totpSendNow, BorderLayout.EAST);
         add(statusRow, BorderLayout.SOUTH);
         totpSendNow.setName("manualTotpSendNow"); totpSendNow.setVisible(false);
@@ -561,23 +575,91 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         panel.add(earlierVariables, BorderLayout.SOUTH); return panel;
     }
 
+    /** Shown instead of the workspace while there is no manual flow (like Flowise's first-flow screen). */
+    private JComponent emptyState() {
+        JLabel title = new JLabel("Start a manual test", SwingConstants.CENTER);
+        Font base = UIManager.getFont("Label.font");
+        if (base != null) title.setFont(base.deriveFont(Font.BOLD, base.getSize2D() + 2f));
+        var hint = new WrappedText("Copy a Flowise flow or group, send requests from Burp (Corestra → Send to Manual Testing), "
+                + "or create an empty flow. Requests are sent only by Run buttons.");
+        hint.setForeground(UIManager.getColor("Label.disabledForeground"));
+        StyledButton create = StyledButton.primary("+ New flow");
+        create.setName("manualEmptyNew");
+        create.addActionListener(e -> guarded(this::newDraft).run());
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 0)); buttons.setOpaque(false);
+        buttons.add(create);
+        for (var entry : List.<Map.Entry<String, Runnable>>of(Map.entry("Copy from Flowise…", this::chooseSource),
+                Map.entry("Copy Flowise group…", this::chooseSourceGroup))) {
+            JButton b = StyledButton.neutral(entry.getKey()); b.addActionListener(e -> guarded(entry.getValue()).run()); buttons.add(b);
+        }
+        JPanel inner = new JPanel(); inner.setLayout(new BoxLayout(inner, BoxLayout.Y_AXIS)); inner.setOpaque(false);
+        for (JComponent c : List.<JComponent>of(title, hint, buttons)) c.setAlignmentX(0.5f);
+        inner.add(title); inner.add(Box.createVerticalStrut(6)); inner.add(hint); inner.add(Box.createVerticalStrut(14)); inner.add(buttons);
+        JPanel panel = new JPanel(new GridBagLayout());
+        panel.setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
+        GridBagConstraints c = new GridBagConstraints(); c.fill = GridBagConstraints.HORIZONTAL; c.weightx = 1;
+        panel.add(inner, c);
+        return panel;
+    }
+
     private JButton button(String label, Runnable action) {
         JButton button = StyledButton.neutral(label); idleButtons.add(button);
         button.addActionListener(e -> guarded(action).run()); return button;
     }
-    /** Flows-pane callbacks; each re-reads the flow by id because the row may be stale. */
-    private final class FlowActions implements ManualFlowListPanel.Actions {
-        @Override public void select(FlowDefinition flow) { if (!running && !closed) current(flow).ifPresent(controller::setActiveFlow); }
-        @Override public void rename(FlowDefinition flow, String name) { guarded(() -> renameDraft(flow, name)).run(); }
-        @Override public void duplicate(FlowDefinition flow) { guarded(() -> duplicateDraft(flow)).run(); }
-        @Override public void delete(FlowDefinition flow) { guarded(() -> deleteDraft(flow)).run(); }
-        @Override public void analyze(FlowDefinition flow) {
-            guarded(() -> { if (commitDisplayed(true)) current(flow).ifPresent(f -> dev.nquangit.corestra.ui.flowise.FlowRuleAnalysisAction.run(
-                    ManualTestingPanel.this, controller, f, new ManualFlowImporter()::inlineChangedInjectRules)); }).run();
+    /** Flow tab strip callbacks; each re-reads the flow by id because a tab may be stale. Groups: ProjectSettings.manualFlowGroups. */
+    private final class TabsHost implements FlowTabsPanel.Host {
+        @Override public List<FlowGroup> groups() { return manualGroups(); }
+        @Override public void saveGroups(List<FlowGroup> groups) { settingsRepo.save(settingsRepo.load().withManualFlowGroups(groups)); }
+        @Override public void add(Component anchor) {
+            if (running || closed) { canSelect(); return; }
+            JPopupMenu menu = addMenu();
+            if (anchor != null && anchor.isShowing()) menu.show(anchor, 0, anchor.getHeight());
         }
-        @Override public void newFlow() { guarded(ManualTestingPanel.this::newDraft).run(); }
-        @Override public void copyFromFlowise() { guarded(ManualTestingPanel.this::chooseSource).run(); }
-        @Override public void move(FlowDefinition flow, int toIndex) { guarded(() -> moveFlow(flow, toIndex)).run(); }
+        @Override public FlowDefinition duplicate(FlowDefinition flow) {
+            AtomicReference<FlowDefinition> copy = new AtomicReference<>();
+            guarded(() -> copy.set(duplicateDraft(flow))).run();
+            return copy.get();
+        }
+        @Override public FlowDefinition copyOf(FlowDefinition f, String name) {
+            var copy = new FlowDefinition(UUID.randomUUID().toString(), name, f.description(), f.enabled(), f.steps(), f.rules(), f.aggregation(), f.triggerConfig());
+            copyLanes(f.id(), copy.id());
+            return copy;
+        }
+        @Override public void delete(FlowDefinition flow) { guarded(() -> deleteDraft(flow)).run(); }
+        @Override public void rename(FlowDefinition flow, String name) { guarded(() -> renameDraft(flow, name)).run(); }
+        @Override public boolean canSelect() {
+            if (closed) return false;
+            if (running) { status("Stop the run before switching or changing flows."); return false; }
+            return true;
+        }
+        @Override public boolean canEdit() { return canSelect() && commitDisplayed(true); }
+        @Override public List<dev.nquangit.corestra.ui.component.MenuGroup.Entry> flowMenu(FlowDefinition flow) {
+            JMenuItem analyze = menuItem("Analyze & apply rules…", () -> {
+                if (commitDisplayed(true)) current(flow).ifPresent(f -> dev.nquangit.corestra.ui.flowise.FlowRuleAnalysisAction.run(
+                        ManualTestingPanel.this, controller, f, new ManualFlowImporter()::inlineChangedInjectRules));
+            });
+            return List.of(new dev.nquangit.corestra.ui.component.MenuGroup.Entry(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST, analyze));
+        }
+        @Override public Icon statusIcon(FlowDefinition flow) { return new FlowStatusDot(() -> lastRunStates(flow.id())); }
+        @Override public String tooltip(FlowDefinition flow) {
+            int requests = current(flow).map(f -> f.steps().size()).orElse(flow.steps().size());
+            return FlowStatusDot.tooltip(lastRunStates(flow.id())) + " · " + requests + (requests == 1 ? " request" : " requests");
+        }
+    }
+    /** Last-run state per actor lane, in lane order (null = not run). */
+    private List<ManualRunProgress.State> lastRunStates(String flowId) {
+        return lanes(flowId).stream().map(l -> progressByLane.get(new LaneKey(flowId, l.id()))).map(p -> p == null ? null : p.overall()).toList();
+    }
+    List<FlowGroup> manualGroups() { return settingsRepo.load().manualFlowGroups(); }
+    /** The "+" tab menu. */
+    JPopupMenu addMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(menuItem("New flow…", this::newDraft));
+        menu.add(menuItem("Copy from Flowise…", this::chooseSource));
+        JMenuItem group = menuItem("Copy Flowise group…", this::chooseSourceGroup);
+        group.setToolTipText("Copies every flow of a Flowise group (and the flows they trigger, once) into a new Manual Testing group");
+        menu.add(group);
+        return menu;
     }
     /** Opens manual flow {@code flowId} (command palette); refused with a status line while a run is active. */
     public void selectFlow(String flowId) {
@@ -586,16 +668,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         controller.flows().stream().filter(f -> f.id().equals(flowId)).findFirst().ifPresent(controller::setActiveFlow);
     }
 
-    /** Reorders the manual flows (persisted); selection and runtime are unchanged. */
-    void moveFlow(FlowDefinition flow, int toIndex) {
-        if (!commitDisplayed(true)) return;
-        List<FlowDefinition> flows = new ArrayList<>(controller.flows());
-        int from = -1; for (int i = 0; i < flows.size(); i++) if (flows.get(i).id().equals(flow.id())) from = i;
-        if (from < 0 || toIndex < 0 || toIndex >= flows.size() || from == toIndex) return;
-        var moved = flows.remove(from); flows.add(toIndex, moved);
-        controller.replaceAll(flows);
-        status("Moved ‘" + moved.name() + "’ to position " + (toIndex + 1) + ". Nothing was sent.");
-    }
     private Optional<FlowDefinition> current(FlowDefinition flow) { return controller.flows().stream().filter(f -> f.id().equals(flow.id())).findFirst(); }
 
     /** Ctrl+Alt+P anywhere in this tab: keyboard-first flow picker. */
@@ -609,12 +681,13 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         ChooserPopup.show(this, "Switch manual flow", "Type to filter · Enter to open", quickSwitchOptions());
     }
     List<ChooserPopup.Option> quickSwitchOptions() {
-        var flows = controller.flows(); var labels = flowItems(flows); var active = controller.activeFlow();
+        var groups = manualGroups();
+        var flows = controller.flows(); var labels = flowItems(flows, f -> FlowGroups.displayName(f, groups)); var active = controller.activeFlow();
         List<ChooserPopup.Option> options = new ArrayList<>();
         for (int i = 0; i < flows.size(); i++) {
             var flow = flows.get(i);
             options.add(new ChooserPopup.Option(labels.get(i).label(), flow.steps().size() + " request(s)",
-                    active != null && active.id().equals(flow.id()), false, () -> new FlowActions().select(flow)));
+                    active != null && active.id().equals(flow.id()), false, () -> selectFlow(flow.id())));
         }
         options.add(new ChooserPopup.Option("New flow…", "", false, true, guarded(this::newDraft)));
         return options;
@@ -634,17 +707,60 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         List<FlowDefinition> combined = new ArrayList<>(controller.flows()); combined.addAll(copy.flows());
         controller.replaceAll(combined); controller.setActiveFlow(copy.flows().getFirst());
         status("Copied " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules.");
-        if (!copy.notices().isEmpty()) {
-            JTextArea text = new JTextArea(String.join("\n", copy.notices()), 10, 70); text.setEditable(false); text.setCaretPosition(0);
-            MessageDialogs.showMessageDialog(this, new JScrollPane(text), "Manual copy: retained injection rules", JOptionPane.INFORMATION_MESSAGE);
-        }
+        showRetained(copy);
+    }
+
+    /**
+     * Copies a Flowise group into a new Manual Testing group with the same name (or "(copy)" when taken) and colour.
+     * Flows triggered by several members are copied once and join the group after the members. One-time snapshot.
+     */
+    public void copyGroupFrom(FlowGroup group, List<FlowDefinition> members) {
+        assertIdle();
+        if (members.isEmpty()) throw new IllegalArgumentException("Group ‘" + group.name() + "’ has no flows to copy");
+        if (!commitDisplayed(true)) return;
+        var copy = new ManualFlowImporter().copyAll(members, source.flows());
+        var groups = manualGroups();
+        var names = groups.stream().map(FlowGroup::name).toList();
+        String name = names.contains(group.name()) ? dev.nquangit.corestra.util.Duplicates.copyName(group.name(), names) : group.name();
+        // Groups first: the tab strip lays out the new flows in their group as soon as they are added.
+        settingsRepo.save(settingsRepo.load().withManualFlowGroups(FlowGroups.add(groups, new FlowGroup(UUID.randomUUID().toString(), name,
+                group.color(), false, copy.flows().stream().map(FlowDefinition::id).toList()))));
+        List<FlowDefinition> combined = new ArrayList<>(controller.flows()); combined.addAll(copy.flows());
+        controller.replaceAll(combined); controller.setActiveFlow(copy.flows().getFirst());
+        status("Copied group ‘" + name + "’: " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules. Nothing was sent.");
+        showRetained(copy);
+    }
+    private void showRetained(ManualFlowImporter.Result copy) {
+        if (copy.notices().isEmpty()) return;
+        JTextArea text = new JTextArea(String.join("\n", copy.notices()), 10, 70); text.setEditable(false); text.setCaretPosition(0);
+        MessageDialogs.showMessageDialog(this, new JScrollPane(text), "Manual copy: retained injection rules", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void chooseSource() {
-        FlowItem[] items = flowItems(source.flows()).toArray(FlowItem[]::new);
+        FlowItem[] items = flowItems(source.flows(), FlowGroups::displayName).toArray(FlowItem[]::new);
         if (items.length == 0) throw new IllegalArgumentException("No Flowise flow to copy");
         var item = (FlowItem)MessageDialogs.showInputDialog(this, "Choose a source flow", "Copy to Manual Testing", JOptionPane.PLAIN_MESSAGE, null, items, items[0]);
         if (item != null) source.flows().stream().filter(f -> f.id().equals(item.id())).findFirst().ifPresent(this::copyFrom);
+    }
+    /** Flowise groups with at least one flow, each with its members in Flowise order. */
+    Map<FlowGroup, List<FlowDefinition>> sourceGroups() {
+        Map<FlowGroup, List<FlowDefinition>> out = new LinkedHashMap<>();
+        for (var group : settingsRepo.load().flowGroups()) {
+            var members = source.flows().stream().filter(f -> FlowGroups.groupOf(settingsRepo.load().flowGroups(), f.id())
+                    .map(g -> g.id().equals(group.id())).orElse(false)).toList();
+            if (!members.isEmpty()) out.put(group, members);
+        }
+        return out;
+    }
+    private void chooseSourceGroup() {
+        var groups = sourceGroups();
+        if (groups.isEmpty()) throw new IllegalArgumentException("No Flowise group to copy. Group flows in Flowise first (tab menu → Add to group).");
+        List<FlowGroup> keys = new ArrayList<>(groups.keySet());
+        var labels = UniqueLabels.of(keys.stream().map(g -> g.name() + " (" + groups.get(g).size() + " flows)").toList());
+        Object picked = MessageDialogs.showInputDialog(this, "Choose a Flowise group", "Copy group to Manual Testing", JOptionPane.PLAIN_MESSAGE,
+                null, labels.toArray(), labels.getFirst());
+        int index = labels.indexOf(picked);
+        if (index >= 0) copyGroupFrom(keys.get(index), groups.get(keys.get(index)));
     }
     private void newDraft() {
         if (!commitDisplayed(true)) return;
@@ -656,18 +772,22 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (!commitDisplayed(true)) return;
         current(flow).ifPresent(f -> controller.updateFlow(new FlowDefinition(f.id(), name, f.description(), f.enabled(), f.steps(), f.rules(), f.aggregation(), f.triggerConfig())));
     }
-    /** Copies the saved flow (unsaved editor text first) under a unique "(copy)" name, right after the original. */
-    void duplicateDraft(FlowDefinition flow) {
-        if (!commitDisplayed(true)) return;
-        var f = current(flow).orElse(null); if (f == null) return;
+    /** Copies the saved flow (unsaved editor text first) under a unique "(copy)" name, right after the original; returns the copy. */
+    FlowDefinition duplicateDraft(FlowDefinition flow) {
+        if (!commitDisplayed(true)) return null;
+        var f = current(flow).orElse(null); if (f == null) return null;
         var copy = new FlowDefinition(UUID.randomUUID().toString(), dev.nquangit.corestra.util.Duplicates.copyName(f.name(), controller.flows().stream().map(FlowDefinition::name).toList()),
                 f.description(), f.enabled(), f.steps(), f.rules(), f.aggregation(), f.triggerConfig());
-        // New lane ids: Watch and the log map runs to lane ids, which must not be shared with the original flow.
-        saveLanes(copy.id(), lanes(f.id()).stream().map(l -> new ManualLane(UUID.randomUUID().toString(), l.name(), l.authProfileId(),
-                l.dataProfileId(), l.sessionMode(), l.sessionProfileId())).toList());
+        copyLanes(f.id(), copy.id());
         controller.replaceAll(dev.nquangit.corestra.util.Duplicates.insertAfter(controller.flows(), controller.flows().indexOf(f), copy));
         controller.setActiveFlow(copy);
         status("Duplicated ‘" + f.name() + "’. Runtime variables and session binding are not copied.");
+        return copy;
+    }
+    /** Gives {@code toFlowId} the actors of {@code fromFlowId} under new lane ids (Watch and the log map runs to lane ids). */
+    private void copyLanes(String fromFlowId, String toFlowId) {
+        saveLanes(toFlowId, lanes(fromFlowId).stream().map(l -> new ManualLane(UUID.randomUUID().toString(), l.name(), l.authProfileId(),
+                l.dataProfileId(), l.sessionMode(), l.sessionProfileId())).toList());
     }
     private void deleteDraft(FlowDefinition flow) {
         var f = current(flow).orElse(null); if (f == null) return;
@@ -938,7 +1058,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 if (!Objects.equals(displayedFlow, nextFlow)) stashDisplayedLane();
             }
             active = controller.activeFlow(); selected = controller.selectedStep();
-            if (!Objects.equals(displayedFlow, nextFlow)) { displayedFlow = nextFlow; showLane(); }
+            if (!Objects.equals(displayedFlow, nextFlow)) {
+                if (displayedFlow != null) viewStates.put(displayedFlow, leftColumn.viewState());
+                leftColumn.restoreViewState(nextFlow == null ? null : viewStates.get(nextFlow));
+                displayedFlow = nextFlow; showLane();
+            }
             displayedFlow = nextFlow; displayedStep = nextStep;
             if (selected == null) { request.setRequest(HttpRequest.httpRequest("")); response.setResponse(HttpResponse.httpResponse("")); displayedTemplate = null; target.setText(""); }
             else if (changed || !Objects.equals(displayedTemplate, selected.requestTemplate())) {
@@ -947,7 +1071,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             }
             refreshTargetButton();
             refreshInjectionGate();
-            flowList.setFlows(controller.flows(), nextFlow);
+            ((CardLayout) cards.getLayout()).show(cards, controller.flows().isEmpty() ? "empty" : "work");
             var ids = new HashSet<>(controller.flows().stream().map(FlowDefinition::id).toList());
             for (var map : List.<Map<LaneKey, ?>>of(states, progressByLane, profileKeys)) map.keySet().removeIf(k -> !ids.contains(k.flowId()));
             runLanes.values().removeIf(k -> !ids.contains(k.flowId()));
@@ -1182,8 +1306,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             var lane = displayedKey() == null ? null : lane(displayedFlow, displayedLane).orElse(null);
             laneSummary.setText(lane == null ? "Select a manual flow." : lane.name() + " — " + laneDescription(lane) + ". Double-click the actor chip to change it.");
             flowLog.setLaneFilter(choices, runId -> { var k = runLanes.get(runId); return k == null ? null : k.laneId(); });
-            int maxLanes = 1; for (var f : controller.flows()) maxLanes = Math.max(maxLanes, lanes(f.id()).size());
-            flowList.setMaxDots(maxLanes);
             refreshCompare();
         } finally { refreshing = was; }
     }
@@ -1416,7 +1538,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         } catch (RuntimeException e) { status(e.getMessage()); }
     }
     private void setRunning(boolean value) {
-        running = value; idleButtons.forEach(b -> b.setEnabled(!value)); flowList.setEditable(!value);
+        running = value; idleButtons.forEach(b -> b.setEnabled(!value)); flowTabs.repaint();
         laneBar.setEditable(!value); runMode.setEnabled(!value);
         // Requests stay selectable and the response actor switchable during a run (view only); the list itself is locked.
         target.setEnabled(!value); targetButton.setEnabled(!value); variableTable.setEnabled(!value); steps.setLocked(value);
@@ -1450,7 +1572,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     @Override public void close() {
         closed = true; dev.nquangit.corestra.actions.Hotkeys.removeListener(keyHintRefresh); removeTotpListener.run(); cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("permanentFocusOwner", focusSaver);
-        Runnable cleanup = () -> { states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear();
+        Runnable cleanup = () -> { leftColumn.dispose(); states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear();
             log.clear(); refreshInjectionGate(); status("Manual Testing closed"); };
         if (SwingUtilities.isEventDispatchThread()) cleanup.run(); else SwingUtilities.invokeLater(cleanup);
     }
@@ -1480,7 +1602,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             for (int i = 0; i < lanes.size(); i++) if (perLane.get(i) != null) parts.add(lanes.get(i).name() + " " + perLane.get(i).summary());
             progressLabel.setText(parts.isEmpty() ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + String.join(" · ", parts));
         }
-        flowList.repaint(); // the Flows dot reads the latest progress at paint time
+        flowTabs.repaint(); // the tab dots read the latest progress at paint time
     }
     /** Burp's editable HTTP request editor for the breakpoint Request tab. */
     private static ManualSwapDialog.RequestEditor burpRequestEditor(MontoyaApi api) {
@@ -1511,8 +1633,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
     ManualSwapDialog.OpenTab breakpointTab() { return ManualSwapDialog.OpenTab.parse(prefs.getString(BREAKPOINT_TAB_PREF)); }
     private record FlowItem(String id, String label) { @Override public String toString() { return label; } }
-    private static List<FlowItem> flowItems(List<FlowDefinition> flows) {
-        List<String> labels = UniqueLabels.of(flows.stream().map(FlowDefinition::name).toList());
+    private static List<FlowItem> flowItems(List<FlowDefinition> flows) { return flowItems(flows, FlowDefinition::name); }
+    private static List<FlowItem> flowItems(List<FlowDefinition> flows, java.util.function.Function<FlowDefinition, String> label) {
+        List<String> labels = UniqueLabels.of(flows.stream().map(label).toList());
         List<FlowItem> items = new ArrayList<>();
         for (int i = 0; i < flows.size(); i++) items.add(new FlowItem(flows.get(i).id(), labels.get(i)));
         return items;

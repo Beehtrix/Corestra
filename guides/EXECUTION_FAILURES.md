@@ -6,7 +6,7 @@ HTTP 403/429/500: khi có HTTP response hợp lệ, bản thân việc gửi v�
 
 ## 1. Chọn điều kiện phù hợp
 
-Mở request trong Flowise hoặc Manual Testing, mở phần Condition/Actions của bước đó.
+Mở request trong Flowise hoặc Manual Testing, mở tab **If/Then** của bước đó.
 
 | Source | Operator / Expected mẫu | Ý nghĩa |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Ví dụ actions theo thứ tự:
 1. **Sleep**, Parameter `10`: chờ 10 giây.
 2. **Retry current step**, Parameter `3`: tối đa 3 lần gửi lại, ngoài lần đầu.
 
-Trong Manual Testing, **Run selected** không chạy Conditions & Actions theo hành vi
+Trong Manual Testing, **Run selected** không chạy rule If/Then theo hành vi
 single-step hiện có. Dùng **Run from here** hoặc **Run all** để thử vòng sleep/retry.
 
 Nếu cần chạy lại các bước chuẩn bị từ đầu, chọn **Retry flow from start**. Trong Auto

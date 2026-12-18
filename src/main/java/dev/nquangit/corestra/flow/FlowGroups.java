@@ -28,6 +28,11 @@ public final class FlowGroups {
         } catch (RuntimeException e) {
             return flow.name();
         }
+        return displayName(flow, groups);
+    }
+
+    /** "Group → Flow" when the flow is in one of {@code groups} (e.g. Manual Testing groups), else the flow name. */
+    public static String displayName(FlowDefinition flow, List<FlowGroup> groups) {
         return groupOf(groups == null ? List.of() : groups, flow.id()).filter(g -> !g.name().isBlank())
                 .map(g -> g.name() + " → " + flow.name()).orElse(flow.name());
     }
