@@ -131,7 +131,7 @@ holds WAF/rate-limit templates; `LegacyGlobalRetryPolicy` only migrates the firs
 `globalRetry` format. It must stay before the Session Handler so session-lost detection and Auto
 Trigger see the final response. No-response failures never reach a response handler.
 
-Everything Corestra logs goes to `diagnostics.CorestraLog` (Log tab, `ui.log.LogPanel`); `api.logging()` is not
+Everything Corestra logs goes to `diagnostics.CorestraLog` (Log view on the right-edge icon rail, `ui.log.LogPanel`); `api.logging()` is not
 used at all. It is created and installed first in bootstrap (record level from the Burp preference `corestra.log.level`,
 default INFO) so storage quarantine (`CorestraLog.reportQuarantine`) is captured. Levels: ERROR (failures, a request sent
 without its session), WARN (failed re-login/resend, swallowed traffic-path exceptions, session injected into a
@@ -190,7 +190,9 @@ local Javadocs before implementation.
 ## UI conventions
 
 The root `CorestraRootPanel` uses **`JTabbedPane.TOP`** with tabs in this order:
-Flowise, Authentication, Session Handler, Access Testing, Project.
+Flowise, Manual Testing, Authentication, Session Handler, Access Testing, Project. Watch, Global Retry and Log are
+not tabs: they are global views on the `ui.component.ViewRail` icon rail at Corestra's right edge (Ctrl+Alt+W/G/N),
+opened as drawers; per-tab views (Manual Testing Compare) sit at the top of the same rail.
 Do not restore the historical left-tab
 layout unless the requested UI change calls for it.
 
@@ -219,7 +221,8 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   `.group(...)`; there is no `separator()` any more.
 - Rule clipboard/copy: `flow.rule.RuleClipboard` + `flow.rule.RuleCopy`, UI in `ui.flowise.RuleTransfer`. Read and
   write rule JSON only through `RuleClipboard` (never concatenate strings).
-- UI kit, drawers, palette, CollapsibleTabs and Watch console: see the UI conventions in `CLAUDE.md`.
+- UI kit, drawers, view rail (`ui.component.ViewRail`: Watch, Global Retry, Log and per-tab views such as Manual Compare),
+  palette, CollapsibleTabs, `EmptyStateCard` and Watch console: see the root UI paragraph and UI conventions in `CLAUDE.md`.
 - Flowise and Manual Testing detail pop-out (`ui.flowise.StepDetailColumn` + `ui.component.PopOutWindow`, one reused JFrame per workspace, real tabs reparented, bounds pref
   `corestra.detailWindow.bounds` clamped to connected screens): see the Flowise layout bullet in `CLAUDE.md`.
 - Flowise Highlight view (`ui.flowise.highlight`): `RuleHighlighter` locates rules with the runtime's own code (never a

@@ -1,6 +1,6 @@
 # Global Retry: profile, rule và điều kiện AND/OR
 
-Tab **Global Retry** áp dụng cho **live traffic của Burp** (Proxy, Repeater, Intruder, Scanner). Với mỗi response, Corestra quyết định: **retry** (chờ rồi gửi lại), **stop** (giữ nguyên và đánh dấu), hoặc không làm gì. Công cụ Burp nhận **response cuối cùng**.
+View **Global Retry** (thanh icon bên phải, Ctrl+Alt+G) áp dụng cho **live traffic của Burp** (Proxy, Repeater, Intruder, Scanner). Với mỗi response, Corestra quyết định: **retry** (chờ rồi gửi lại), **stop** (giữ nguyên và đánh dấu), hoặc không làm gì. Công cụ Burp nhận **response cuối cùng**.
 
 Mặc định tính năng **tắt**. Tick **Enable global retry** rồi nhấn **Save**. **Revert** bỏ thay đổi chưa lưu, **Load defaults** nạp cấu hình mặc định vào form (cần Save để giữ).
 

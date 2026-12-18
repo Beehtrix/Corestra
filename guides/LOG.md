@@ -1,6 +1,6 @@
-# Tab Log
+# Log
 
-Tab **Log** (nằm trước Project) là log runtime duy nhất của Corestra: lỗi, cảnh báo và những gì
+View **Log** (cuối thanh icon bên phải, Ctrl+Alt+N) là log runtime duy nhất của Corestra: lỗi, cảnh báo và những gì
 Corestra đã tự làm. Không còn gì ghi ra Extensions > Output/Errors của Burp.
 
 ## Mức log và chế độ debug
@@ -42,8 +42,8 @@ trước, mới sau) thành văn bản để gửi đi. Bấm vào chip trace tr
 - Lọc bằng **Show** (mức), **Area**, **Search** (tìm cả trong chi tiết và trace) hoặc chip trace.
 - Khung dưới hiện chi tiết: tool, method + URL, message id, profile/actor, rule khớp,
   generation, giá trị đã chèn. Giá trị hiện nguyên bản như mọi nơi khác trong UI.
-- Tiêu đề tab đếm ERROR + WARN mới từ lần mở tab gần nhất, ví dụ `Log (3)`. INFO/DEBUG không
-  làm tăng số đếm.
+- Chấm trên icon Log báo có ERROR + WARN mới từ lần mở gần nhất; tooltip ghi số lượng. INFO/DEBUG
+  không làm tăng số đếm.
 
 ## Ví dụ: gói logout "tự bắn"
 
