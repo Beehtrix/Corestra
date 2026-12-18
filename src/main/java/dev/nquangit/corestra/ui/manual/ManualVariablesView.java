@@ -178,6 +178,11 @@ final class ManualVariablesView {
     void clearFilter() { filter.setText(""); }
 
     /** Table (left) and detail pane (right). */
+    /** Below this width the value detail goes under the table instead of beside it. */
+    static final int STACK_BELOW = 600;
+
+    static boolean stackedAt(int width) { return width < STACK_BELOW; }
+
     JSplitPane withDetail(Component tableView) {
         JPanel right = new JPanel(new BorderLayout());
         right.add(detailTitle, BorderLayout.NORTH);
@@ -187,9 +192,14 @@ final class ManualVariablesView {
         split.setResizeWeight(0.65);
         split.setBorder(BorderFactory.createEmptyBorder());
         split.setName("manualVariableSplit");
-        split.addComponentListener(new ComponentAdapter() { // place the divider once, when the split first gets a size
+        split.addComponentListener(new ComponentAdapter() {
+            private boolean placed;
+            // Narrow (the ~450 px left column): detail below the table; the divider is placed again on each switch.
             @Override public void componentResized(ComponentEvent e) {
-                if (split.getWidth() > 0) { split.setDividerLocation(0.62); split.removeComponentListener(this); }
+                if (split.getWidth() <= 0) return;
+                int orientation = stackedAt(split.getWidth()) ? JSplitPane.VERTICAL_SPLIT : JSplitPane.HORIZONTAL_SPLIT;
+                if (orientation != split.getOrientation()) { split.setOrientation(orientation); placed = false; }
+                if (!placed) { split.setDividerLocation(0.62); placed = true; }
             }
         });
         return split;

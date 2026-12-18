@@ -102,6 +102,50 @@ class ManualTestingPanelTest {
     private <T>T field(String key,Class<T> type){try{Field f=ManualTestingPanel.class.getDeclaredField(key);f.setAccessible(true);return type.cast(f.get(panel));}catch(Exception e){throw new AssertionError(e);}}
     private void edit(String body){edited.set("PATCH /modified?path=/login.php HTTP/1.1\r\nHost: virtual.test\r\n\r\n"+body);modified.set(true);}
 
+    @Test void leftColumnHoldsStepsOverDetailTabsAndPopsThemOutAndBack() throws Exception {
+        List<dev.nquangit.corestra.ui.component.PopOutWindow> windows=new ArrayList<>();
+        dev.nquangit.corestra.ui.component.CollapsibleTabs[] split0=new dev.nquangit.corestra.ui.component.CollapsibleTabs[1];
+        SwingUtilities.invokeAndWait(()->{copy();
+            panel.popOutFactory=()->{var w=dev.nquangit.corestra.ui.component.PopOutTestWindows.headless();windows.add(w);return w;};
+            var column=field("leftColumn",dev.nquangit.corestra.ui.flowise.StepDetailColumn.class);
+            var tabs=field("details",JTabbedPane.class);var steps=field("steps",java.awt.Component.class);
+            var split=column.split();
+            assertEquals(List.of("Variables","Compare","Rules","If/Then"),java.util.stream.IntStream.range(0,tabs.getTabCount()).mapToObj(tabs::getTitleAt).toList());
+            assertTrue(SwingUtilities.isDescendingFrom(steps,split.getTopComponent()),"steps on top");
+            assertTrue(SwingUtilities.isDescendingFrom(tabs,split.getBottomComponent()),"detail tabs below");
+            var main=(javax.swing.JSplitPane)named(panel,"manualRequestListSplit");
+            assertTrue(SwingUtilities.isDescendingFrom(column,main.getLeftComponent()));
+            assertFalse(SwingUtilities.isDescendingFrom(tabs,main.getRightComponent()),"request | response keep the full height");
+            tabs.setSelectedIndex(2);
+            column.popOut();
+            assertTrue(column.isPoppedOut());
+            assertFalse(SwingUtilities.isDescendingFrom(tabs,column));
+            assertTrue(SwingUtilities.isDescendingFrom(steps,column));
+            assertEquals("Corestra · Manual · source (manual) › Step 1: One",dev.nquangit.corestra.ui.component.PopOutTestWindows.title(windows.getFirst()));
+            column.popOut(); assertEquals(1,windows.size()); // again: focus only
+            windows.getFirst().close();
+            assertFalse(column.isPoppedOut());
+            assertTrue(SwingUtilities.isDescendingFrom(tabs,split));
+            assertEquals(2,tabs.getSelectedIndex());
+            split0[0]=split;
+        });
+        SwingUtilities.invokeAndWait(()->{});
+        assertEquals(dev.nquangit.corestra.ui.component.CollapsibleTabs.Mode.NORMAL,split0[0].mode());
+    }
+    @Test void detailViewIsKeptPerFlow() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();var first=manual.activeFlow();
+            var tabs=field("details",JTabbedPane.class);tabs.setSelectedIndex(3);
+            var second=validFlow("second");source.addFlow(second);panel.copyFrom(second);
+            assertEquals(0,tabs.getSelectedIndex(),"new flow starts on Variables");
+            tabs.setSelectedIndex(1);
+            manual.setActiveFlow(manual.flows().stream().filter(f->f.id().equals(first.id())).findFirst().orElseThrow());
+            assertEquals(3,tabs.getSelectedIndex());
+        });
+    }
+    private static java.awt.Component named(java.awt.Container root,String name){
+        for(var c:root.getComponents()){if(name.equals(c.getName()))return c;if(c instanceof java.awt.Container k){var f=named(k,name);if(f!=null)return f;}}
+        return null;
+    }
     @Test void editingAndSwitchingRequestsSavesOnlyTheManualCopy() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();String first=manual.selectedStep().id();edit("{{value}}");manual.setSelectedStep(manual.activeFlow().steps().get(1));
             var savedStep=manualRepo.loadAll().getFirst().steps().getFirst();assertEquals("PATCH",savedStep.requestTemplate().method());assertEquals("{{value}}",savedStep.requestTemplate().body());

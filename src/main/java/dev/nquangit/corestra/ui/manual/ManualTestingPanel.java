@@ -144,6 +144,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JCheckBox keepVariables = new JCheckBox("Keep variables when changing session");
     private final JCheckBox applyInjectRules = new JCheckBox("Apply inject rules for this request", true);
     private JTabbedPane details;
+    /** Steps over the detail tabs (Variables · Compare · Rules · If/Then · Watch); view kept per flow. */
+    private final StepDetailColumn leftColumn;
+    private final Map<String, StepDetailColumn.ViewState> viewStates = new HashMap<>();
+    java.util.function.Supplier<dev.nquangit.corestra.ui.component.PopOutWindow> popOutFactory; // tests: a headless window
+    static final int LEFT_COLUMN_WIDTH = 450;
+    static final String POP_OUT_BOUNDS_KEY = "corestra.manual.detailWindow.bounds";
     private final ManualCompareView compareView;
     private ManualWatchPanel watchPanel;
 
@@ -267,13 +273,16 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         RuleSummaryPanel ruleTables = new RuleSummaryPanel(controller, Optional::empty, access, () -> ResponseExtractionDialog.available(response.getResponse()));
         ruleTables.setBeforeBulkEdit(() -> commitDisplayed(true)); // paste/copy-to-steps rewrite the flow; save editor text first
         rules.add(ruleTables, BorderLayout.CENTER);
-        details.addTab("Extract / Inject Rules", rules);
-        details.addTab("Conditions & Actions", new ConditionActionPanel(controller));
-        var right = new dev.nquangit.corestra.ui.component.CollapsibleTabs(editors, details); right.setResizeWeight(.75);
-        right.bindToggleKey(this);
-        var split = new StableSidebarSplitPane(left, dev.nquangit.corestra.ui.flowise.FlowSettingsPanel.withStepDetail(controller,
-                new FlowEditorLogPanel(right, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)),
-                new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access)), 270);
+        details.addTab("Rules", rules);
+        details.addTab("If/Then", new ConditionActionPanel(controller));
+        // Left column = steps over the detail tabs (shared with Flowise); request | response keep the full height.
+        leftColumn = new StepDetailColumn("manual", controller, left, details, "Manual",
+                () -> popOutFactory != null ? popOutFactory.get() : StepDetailColumn.window(api, POP_OUT_BOUNDS_KEY));
+        leftColumn.bindToggleKey(this);
+        var split = new StableSidebarSplitPane(leftColumn, dev.nquangit.corestra.ui.flowise.FlowSettingsPanel.withStepDetail(controller,
+                new FlowEditorLogPanel(editors, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)),
+                new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access)), LEFT_COLUMN_WIDTH);
+        split.setMaxSidebarRatio(0.45); // the editors keep at least 55% of the width
         split.setName("manualRequestListSplit");
         stepHeader.add(split.collapseButton(), BorderLayout.EAST); // top row of the sidebar, like Flowise's toolbar toggle
         JPanel body = new JPanel(new BorderLayout(4, 4)); body.setName("manualBody"); body.add(toolbar, BorderLayout.NORTH); body.add(split, BorderLayout.CENTER);
@@ -1049,7 +1058,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 if (!Objects.equals(displayedFlow, nextFlow)) stashDisplayedLane();
             }
             active = controller.activeFlow(); selected = controller.selectedStep();
-            if (!Objects.equals(displayedFlow, nextFlow)) { displayedFlow = nextFlow; showLane(); }
+            if (!Objects.equals(displayedFlow, nextFlow)) {
+                if (displayedFlow != null) viewStates.put(displayedFlow, leftColumn.viewState());
+                leftColumn.restoreViewState(nextFlow == null ? null : viewStates.get(nextFlow));
+                displayedFlow = nextFlow; showLane();
+            }
             displayedFlow = nextFlow; displayedStep = nextStep;
             if (selected == null) { request.setRequest(HttpRequest.httpRequest("")); response.setResponse(HttpResponse.httpResponse("")); displayedTemplate = null; target.setText(""); }
             else if (changed || !Objects.equals(displayedTemplate, selected.requestTemplate())) {
@@ -1559,7 +1572,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     @Override public void close() {
         closed = true; dev.nquangit.corestra.actions.Hotkeys.removeListener(keyHintRefresh); removeTotpListener.run(); cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("permanentFocusOwner", focusSaver);
-        Runnable cleanup = () -> { states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear();
+        Runnable cleanup = () -> { leftColumn.dispose(); states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear();
             log.clear(); refreshInjectionGate(); status("Manual Testing closed"); };
         if (SwingUtilities.isEventDispatchThread()) cleanup.run(); else SwingUtilities.invokeLater(cleanup);
     }
