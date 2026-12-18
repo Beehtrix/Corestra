@@ -22,7 +22,7 @@ import java.awt.geom.Path2D;
  */
 public final class IconButton extends JButton {
     /** Painted glyphs. */
-    public enum Glyph { CHEVRON_DOWN, CHEVRON_UP, CHEVRONS_LEFT, CHEVRONS_RIGHT, MAXIMIZE, RESTORE }
+    public enum Glyph { CHEVRON_DOWN, CHEVRON_UP, CHEVRONS_LEFT, CHEVRONS_RIGHT, MAXIMIZE, RESTORE, POP_OUT, DOCK }
 
     private static final int SIZE = 24, ICON = 12;
     private final HotkeyAction hotkey;
@@ -84,6 +84,11 @@ public final class IconButton extends JButton {
                         g.draw(line(1, 1, 4.5, 4.5)); g.draw(line(11, 11, 7.5, 7.5)); }
                     case RESTORE -> { g.draw(line(1, 5, 5, 5, 5, 1)); g.draw(line(7, 11, 7, 7, 11, 7));
                         g.draw(line(5, 5, 1.5, 1.5)); g.draw(line(7, 7, 10.5, 10.5)); }
+                    // a window with an arrow leaving it (pop out) / entering it (dock)
+                    case POP_OUT -> { g.draw(line(5, 1, 1, 1, 1, 11, 11, 11, 11, 7)); g.draw(line(8, 1, 11, 1, 11, 4));
+                        g.draw(line(11, 1, 6, 6)); }
+                    case DOCK -> { g.draw(line(5, 1, 1, 1, 1, 11, 11, 11, 11, 7)); g.draw(line(6, 3, 6, 6, 9, 6));
+                        g.draw(line(6, 6, 11, 1)); }
                 }
             } finally {
                 g.dispose();
