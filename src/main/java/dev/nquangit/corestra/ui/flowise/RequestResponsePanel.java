@@ -82,8 +82,8 @@ public final class RequestResponsePanel extends JPanel {
         respWrapper.setMinimumSize(new Dimension(0, 0));
         respWrapper.add(highlight.responseCard(responseEditor.uiComponent()), BorderLayout.CENTER);
 
-        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, reqWrapper, respWrapper);
-        splitPane.setResizeWeight(0.5);
+        // Keeps 50/50 (or the user's drag) across resizes, theme changes and the Highlight toggle.
+        JSplitPane splitPane = new dev.nquangit.corestra.ui.component.ProportionalSplitPane(JSplitPane.HORIZONTAL_SPLIT, reqWrapper, respWrapper, 0.5);
         splitPane.setBorder(BorderFactory.createEmptyBorder());
 
         JPanel selectors = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
