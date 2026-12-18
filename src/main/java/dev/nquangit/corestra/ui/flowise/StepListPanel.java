@@ -138,7 +138,7 @@ public final class StepListPanel extends JPanel {
         setMinimumSize(new java.awt.Dimension(160, 0));
         setPreferredSize(new java.awt.Dimension(presentation == Presentation.FLOWISE ? FlowWorkspacePanel.LEFT_COLUMN_WIDTH : 260, 300));
 
-        listContainer = new JPanel() {
+        listContainer = new RowsPanel() {
             @Override
             protected void paintChildren(Graphics g) {
                 super.paintChildren(g);
@@ -178,8 +178,11 @@ public final class StepListPanel extends JPanel {
         addFooter.addActionListener(e -> addFooterPressed());
         addFooter.setVisible(false);
         JPanel footer = new JPanel(new BorderLayout());
-        footer.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UiPalette.hairline()),
-                BorderFactory.createEmptyBorder(2, 4, 2, 4)));
+        Runnable footerBorder = () -> footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, UiPalette.hairline()), BorderFactory.createEmptyBorder(2, 4, 2, 4)));
+        footerBorder.run();
+        // Rows bake theme colours when built: rebuild them after Burp switches light/dark.
+        dev.nquangit.corestra.ui.component.ThemeChanges.onChange(this, () -> { footerBorder.run(); rebuildRows(); });
         footer.add(addFooter, BorderLayout.WEST);
         add(footer, BorderLayout.SOUTH);
         // Rows have their own listeners, so only presses on the empty area reach these components.
@@ -262,6 +265,25 @@ public final class StepListPanel extends JPanel {
                 row.scrollRectToVisible(new Rectangle(0, 0, row.getWidth(), row.getHeight()));
                 break;
             }
+        }
+    }
+
+    /** Rebuilds every row (theme change); call on the EDT. */
+    void rebuildRows() {
+        renderedSteps = null;
+        refresh();
+    }
+
+    /** The rows follow the viewport width, so the × at the end of a row is never under the vertical scroll bar. */
+    private static class RowsPanel extends JPanel implements javax.swing.Scrollable {
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(java.awt.Rectangle visible, int orientation, int direction) { return 16; }
+        @Override public int getScrollableBlockIncrement(java.awt.Rectangle visible, int orientation, int direction) {
+            return orientation == javax.swing.SwingConstants.VERTICAL ? visible.height : visible.width;
+        }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() {
+            return getParent() instanceof javax.swing.JViewport viewport && viewport.getHeight() > getPreferredSize().height;
         }
     }
 

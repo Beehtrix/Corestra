@@ -293,7 +293,7 @@ public final class RuleEditorDialog extends JDialog {
         };
         JLabel errorLabel = new JLabel(" ");
         errorLabel.setName("extractRuleError");
-        errorLabel.setForeground(UiPalette.Tone.BAD.foreground());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(errorLabel, () -> UiPalette.Tone.BAD.foreground());
 
         if (existing != null) {
             sourceSideCombo.setSelected(existing.sourceSide());

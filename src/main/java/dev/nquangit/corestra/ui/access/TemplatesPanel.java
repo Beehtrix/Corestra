@@ -222,7 +222,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         optionsPage.add(info, BorderLayout.CENTER);
         body.add(optionsPage, "options");
         JLabel step = new JLabel("Step 1 of 2 · Source");
-        step.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(step, () -> UiPalette.muted());
         JLabel error = AccessDrawers.errorLabel();
         JButton back = StyledButton.neutral("‹ Back");
         JButton next = StyledButton.primary("Preview ›");

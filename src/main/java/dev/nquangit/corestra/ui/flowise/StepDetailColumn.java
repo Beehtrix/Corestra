@@ -224,7 +224,7 @@ public final class StepDetailColumn extends JPanel {
         bar.setName(name + "DetailsPoppedOut");
         bar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UiPalette.hairline()));
         JLabel text = new JLabel("Details are in a separate window ·");
-        text.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(text, () -> UiPalette.muted());
         StyledButton back = StyledButton.ghost("Bring back");
         back.addActionListener(event -> { if (popOut != null) popOut.close(); });
         StyledButton focus = StyledButton.ghost("Focus");

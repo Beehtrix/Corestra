@@ -277,7 +277,7 @@ final class LaneBar extends JPanel {
             name = capped(lane.name(), new Dot(accent), NAME_WIDTH);
             name.setIconTextGap(5);
             sessionLabel = capped(" · " + session, null, SESSION_WIDTH);
-            sessionLabel.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
+            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(sessionLabel, dev.nquangit.corestra.ui.component.UiPalette::muted);
             sessionLabel.setFont(sessionLabel.getFont().deriveFont(sessionLabel.getFont().getSize2D() - 1f));
             summary.setName("laneSummary"); summary.setOpaque(false); summary.setVisible(false);
             summary.setFont(summary.getFont().deriveFont(Font.BOLD, summary.getFont().getSize2D() - 1f));

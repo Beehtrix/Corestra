@@ -284,6 +284,22 @@ class FlowisePerformanceTest {
     });
   }
 
+  @Test void rowsFollowTheViewportWidthSoTheRemoveButtonStaysVisible() throws Exception {
+    SwingUtilities.invokeAndWait(() -> {
+      try {
+        var controller = new FlowWorkspaceController(new FlowRepository(persistence(), new FlowSerializer(), new PersistenceMigrationService()));
+        var f = flow("A"); controller.addFlow(f); controller.setActiveFlow(f);
+        var panel = new StepListPanel(controller, null, StepListPanel.Presentation.FLOWISE);
+        panel.setSize(300, 400); layoutTree(panel);
+        var field = StepListPanel.class.getDeclaredField("listContainer"); field.setAccessible(true);
+        var rows = (JPanel) field.get(panel);
+        var viewport = (javax.swing.JViewport) rows.getParent();
+        assertEquals(viewport.getWidth(), rows.getWidth());
+        assertTrue(rows.getWidth() < 450, "narrower than the rows' preferred width");
+      } catch (Exception e) { throw new RuntimeException(e); }
+    });
+  }
+
   @Test void compactRowsKeepTheirSizeAcrossNamesEndpointsAndProgressAndRetainFullUrlInTooltip() throws Exception {
     SwingUtilities.invokeAndWait(() -> {
       try {
@@ -507,6 +523,10 @@ class FlowisePerformanceTest {
         assertEquals(4, created);
       } catch (Exception e) { throw new RuntimeException(e); }
     });
+  }
+  private static void layoutTree(java.awt.Component c) {
+    c.doLayout();
+    if (c instanceof java.awt.Container k) for (var child : k.getComponents()) layoutTree(child);
   }
   private static java.awt.Component named(java.awt.Component root, String name) {
     if (name.equals(root.getName())) return root;

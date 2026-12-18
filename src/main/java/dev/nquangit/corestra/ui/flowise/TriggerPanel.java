@@ -149,7 +149,7 @@ public final class TriggerPanel extends JPanel {
         strip.setOpaque(false);
         enabledBox.setOpaque(false);
         strip.add(enabledBox, BorderLayout.WEST);
-        summary.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(summary, () -> UiPalette.muted());
         strip.add(summary, BorderLayout.CENTER);
         return strip;
     }
@@ -183,7 +183,7 @@ public final class TriggerPanel extends JPanel {
         stopRow.add(new JLabel("Stop after:"), BorderLayout.WEST);
         stopRow.add(scopeStepCombo, BorderLayout.CENTER);
         scopeStepCombo.setPrototypeDisplayValue(new ScopeStepEntry("", "A step name of moderate length"));
-        scopeWarningLabel.setForeground(UiPalette.Tone.WARN.foreground());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(scopeWarningLabel, () -> UiPalette.Tone.WARN.foreground());
         JPanel body = new JPanel(new BorderLayout(0, 4));
         body.setOpaque(false);
         body.add(scopeRow, BorderLayout.NORTH);
@@ -323,7 +323,7 @@ public final class TriggerPanel extends JPanel {
                 methodBoxes.put(method, box);
                 methodPanel.add(box);
             }
-            errorLabel.setForeground(UiPalette.Tone.BAD.foreground());
+            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(errorLabel, () -> UiPalette.Tone.BAD.foreground());
 
             GridBagConstraints lc = new GridBagConstraints();
             lc.anchor = GridBagConstraints.WEST; lc.insets = new Insets(3, 0, 3, 8); lc.gridx = 0;

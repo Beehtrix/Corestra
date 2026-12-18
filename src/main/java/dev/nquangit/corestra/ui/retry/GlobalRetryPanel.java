@@ -218,7 +218,7 @@ public final class GlobalRetryPanel extends JPanel {
         panel.add(new JScrollPane(profileList), BorderLayout.CENTER);
         JLabel order = new JLabel("First match wins");
         order.setToolTipText("Reorder with ⋯ (Move up / Move down)");
-        order.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(order, () -> UiPalette.muted());
         panel.add(order, BorderLayout.SOUTH);
         return panel;
     }
@@ -251,7 +251,7 @@ public final class GlobalRetryPanel extends JPanel {
         coverage.row("Host regex:", hostPattern);
         coverage.row("Path regex:", pathPattern);
         JLabel anyMethod = new JLabel("none selected = any");
-        anyMethod.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(anyMethod, () -> UiPalette.muted());
         coverage.row("Methods:", inline(methods, anyMethod));
         Form limits = new Form();
         limits.row("Max retries:", inline(maxRetries, new JLabel("Max total wait (s):"), budget));

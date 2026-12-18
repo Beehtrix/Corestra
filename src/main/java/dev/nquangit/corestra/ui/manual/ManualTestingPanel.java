@@ -225,7 +225,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         // Rendered is shown on one side only: picking it on one side puts the other side back on its own message.
         leftView.addActionListener(e -> { if ("Rendered".equals(leftView.getSelectedItem())) rightView.setSelectedItem("Response"); viewChanged(); });
         rightView.addActionListener(e -> { if ("Rendered".equals(rightView.getSelectedItem())) leftView.setSelectedItem("Template"); viewChanged(); });
-        for (JLabel info : List.of(renderedInfoLeft, renderedInfoRight)) info.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
+        for (JLabel info : List.of(renderedInfoLeft, renderedInfoRight)) dev.nquangit.corestra.ui.component.ThemeChanges.foreground(info, dev.nquangit.corestra.ui.component.UiPalette::muted);
         leftCards.add(request.uiComponent(), "Template"); leftCards.add(renderedLeft.uiComponent(), "Rendered");
         rightCards.add(response.uiComponent(), "Response"); rightCards.add(renderedRight.uiComponent(), "Rendered");
         JPanel leftHeader = new JPanel(new BorderLayout());

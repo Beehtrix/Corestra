@@ -31,7 +31,7 @@ public final class RequestSendModeControl extends JPanel {
         for (Choice choice : Choice.values()) choices.addSegment(choice, choice.shortLabel, choice.label + ". " + TOOLTIP);
         choices.setName("requestSendMode");
         JLabel label = new JLabel("Send via");
-        label.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(label, () -> UiPalette.muted());
         label.setToolTipText(Tooltips.text(TOOLTIP));
         add(label, BorderLayout.WEST);
         add(choices, BorderLayout.CENTER);

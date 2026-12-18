@@ -302,7 +302,7 @@ public final class ConditionActionPanel extends JPanel {
             matchPolicy.setSelected(initial == null ? ConditionMatchPolicy.ALL : initial.matchPolicy());
             conditions = new ConditionTable(initial == null ? List.of() : initial.conditions());
             actions = new ActionTable(initial == null ? List.of() : initial.actions(), flows);
-            error.setForeground(UiPalette.Tone.BAD.foreground());
+            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(error, () -> UiPalette.Tone.BAD.foreground());
         }
 
         private static Optional<StepConditionActionRule> show(

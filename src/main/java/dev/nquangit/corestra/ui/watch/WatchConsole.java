@@ -425,7 +425,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
             @Override public int getIconWidth() { return 10; }
             @Override public int getIconHeight() { return 10; }
         });
-        label.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(label, () -> UiPalette.muted());
         return label;
     }
 

@@ -354,7 +354,7 @@ final class FlowToolbar extends JPanel {
         JPopupMenu menu = new JPopupMenu();
         if (accessController == null) return menu;
         JLabel authTitle = new JLabel("  Auth Profile");
-        authTitle.setForeground(UiPalette.muted());
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(authTitle, () -> UiPalette.muted());
         menu.add(authTitle);
         ButtonGroup auths = new ButtonGroup();
         menu.add(radio(auths, "No Auth Profile", authProfileId.isBlank(), () -> pickAuth("")));
