@@ -71,7 +71,6 @@ class FlowiseRailViewsTest {
             root.addTab("Other", other);
             var host = new OverlayHost(root);
             host.setTabs(root);
-            host.setAnimated(false);
             host.setSize(1200, 700);
             host.doLayout();
             var rail = new ViewRail(host, root);

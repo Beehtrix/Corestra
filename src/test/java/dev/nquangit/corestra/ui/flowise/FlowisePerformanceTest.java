@@ -516,7 +516,7 @@ class FlowisePerformanceTest {
 
         // The ⑂ If badge opens the If/Then rail view.
         var rootTabs = new javax.swing.JTabbedPane(); rootTabs.addTab("Flowise", tabs);
-        var host = new dev.nquangit.corestra.ui.component.OverlayHost(rootTabs); host.setTabs(rootTabs); host.setAnimated(false);
+        var host = new dev.nquangit.corestra.ui.component.OverlayHost(rootTabs); host.setTabs(rootTabs);
         host.setSize(1200, 700); host.doLayout();
         var rail = new dev.nquangit.corestra.ui.component.ViewRail(host, rootTabs);
         tabs.setViewRail(rail, tabs);
