@@ -51,6 +51,13 @@ class ViewRailTest {
     }
 
     @Test
+    void aSecondViewWithTheSameNameIsRefused() { // Manual's If/Then once silently replaced Flowise's
+        rail.addView("If/Then", ViewRail.Icon.BRANCH, "A", new JLabel(), first, null);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> rail.addView("If/Then", ViewRail.Icon.BRANCH, "B", new JLabel(), new JLabel(), null));
+    }
+
+    @Test
     void tabViewsShowOnlyForTheirTabAndGlobalViewsAlways() {
         rail.addView("Compare", ViewRail.Icon.COMPARE, "Compare", new JLabel(), first, null);
         rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());

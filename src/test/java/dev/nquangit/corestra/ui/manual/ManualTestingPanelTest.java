@@ -477,7 +477,7 @@ class ManualTestingPanelTest {
             var root=new JTabbedPane();root.addTab("Manual Testing",panel);
             var rail=new dev.nquangit.corestra.ui.component.ViewRail(new dev.nquangit.corestra.ui.component.OverlayHost(root),root);
             panel.setViewRail(rail);
-            assertSame(field("ifThenView",dev.nquangit.corestra.ui.flowise.ConditionActionPanel.class),rail.show("If/Then"),"If/Then is a rail view too");
+            assertSame(field("ifThenView",dev.nquangit.corestra.ui.flowise.ConditionActionPanel.class),rail.show(ManualTestingPanel.IF_THEN_VIEW),"If/Then is a rail view too");
             assertSame(compare,rail.show("Compare"));
             var row=compare.result().rows().getFirst();
             var cells=List.copyOf(row.cells().values());

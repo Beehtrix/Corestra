@@ -42,7 +42,7 @@ final class KitColors {
 
     // ── View rail: a cool slate bar, darker than the tab content, so it reads as its own strip ──
 
-    static Color rail() { return UiTheme.pick(new Color(0xE2E7EE), new Color(0x1B1E23)); }
+    static Color rail() { return UiTheme.pick(new Color(0xD6DDE7), new Color(0x17191D)); }
 
     static Color railEdge() { return UiTheme.pick(new Color(0xBCC5D1), new Color(0x3B414B)); }
 

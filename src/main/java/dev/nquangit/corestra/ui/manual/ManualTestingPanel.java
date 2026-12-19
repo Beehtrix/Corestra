@@ -152,6 +152,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     static final int LEFT_COLUMN_WIDTH = 450;
     static final String POP_OUT_BOUNDS_KEY = "corestra.manual.detailWindow.bounds";
     private final ManualCompareView compareView;
+    static final String IF_THEN_VIEW = "Manual If/Then"; // rail names are unique; Flowise owns "If/Then"
     private dev.nquangit.corestra.ui.component.ViewRail rail;
     private JComponent railRegion;
     private ConditionActionPanel ifThenView;
@@ -161,8 +162,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         this.rail = rail;
         rail.addView("Compare", dev.nquangit.corestra.ui.component.ViewRail.Icon.COMPARE, "Compare actors (steps × actors matrix, pair diff)", compareView, this, railRegion);
         compareView.setOnResult(differs -> rail.setNews("Compare", differs));
-        rail.addView("If/Then", dev.nquangit.corestra.ui.component.ViewRail.Icon.BRANCH, "If/Then: conditions and actions of the selected step", ifThenView, this, railRegion);
-        Runnable count = () -> rail.setCount("If/Then", ConditionActionPanel.count(
+        rail.addView(IF_THEN_VIEW, dev.nquangit.corestra.ui.component.ViewRail.Icon.BRANCH, "If/Then: conditions and actions of the selected step", ifThenView, this, railRegion);
+        Runnable count = () -> rail.setCount(IF_THEN_VIEW, ConditionActionPanel.count(
                 dev.nquangit.corestra.ui.flowise.FlowWorkspacePanel.currentStep(controller.activeFlow(), controller.selectedStep())));
         controller.addFlowChangeListener(count);
         count.run();

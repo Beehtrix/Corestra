@@ -85,7 +85,8 @@ public final class ViewRail extends JPanel {
      * {@code region} (null = the whole tab).
      */
     public void addView(String name, Icon icon, String title, JComponent view, Component tab, Component region) {
-        Item item = new Item(Objects.requireNonNull(name, "name"), icon, title, view, tab, region);
+        if (items.containsKey(Objects.requireNonNull(name, "name"))) throw new IllegalArgumentException("Duplicate rail view: " + name); // names key prefs and lookups
+        Item item = new Item(name, icon, title, view, tab, region);
         items.put(name, item);
         add(item);
         relayout();
