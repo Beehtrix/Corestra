@@ -16,7 +16,7 @@ Path, header khác (Origin, Referer…) vẫn sửa bằng inject rule như cũ 
 | Tầng | Ở đâu | Áp cho |
 | --- | --- | --- |
 | Flow | ⚙ Flow settings → tab **Target** | Mọi step có host khớp **Match**, rule đầu tiên khớp thắng; bỏ step bằng **Exclude steps…** |
-| Step | Tab **Target** của step | Riêng step đó; **thắng** mọi rule của flow |
+| Step | View **Target** trên thanh icon (step đang chọn) | Riêng step đó; **thắng** mọi rule của flow |
 
 Rule riêng của step bị tắt thì step dùng lại rule của flow. "Use flow target" xoá rule riêng.
 
@@ -43,7 +43,7 @@ Transform hỗ trợ tách URL: `urlOrigin`, `urlHost`, `urlPort`, `urlPath` (xe
 
 **Môi trường theo biến**: `Connect to = https://{{prodHost}}`, đặt `prodHost` trong tab Default variables.
 
-**Step 3 tạo URL, step 4 PUT tới đó**: step 3 extract `uploadUrl`; step 4 → tab Target →
+**Step 3 tạo URL, step 4 PUT tới đó**: step 3 extract `uploadUrl`; chọn step 4 → view Target →
 `Connect to = {{uploadUrl}}`, bật **Take path + query from the URL**.
 
 **Kết nối IP sau CDN**: `Connect to = https://203.0.113.10`, Host **Custom** `shop.example.com`,

@@ -46,7 +46,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
- * A non-modal, web-style side drawer that slides in from the right over the Corestra tab that opened it.
+ * A non-modal, web-style side drawer at the right of the Corestra tab that opened it (shown at full width at once).
  *
  * <pre>{@code
  * Drawer.Handle h = Drawer.open(table, new Drawer.Spec("Corp SSO")
@@ -159,7 +159,11 @@ public final class Drawer {
             return this;
         }
 
-        /** Stable key: the width the user drags to and the pinned state are remembered per key (prefs). */
+        /**
+         * Stable key of one feature's drawer: the width the user drags to and the pinned state are remembered per key
+         * (prefs), and opening a spec whose key is that of the drawer the host holds brings that drawer back instead
+         * of opening a second one (one drawer, one stash per feature).
+         */
         public Spec key(String key) {
             this.key = key;
             return this;
@@ -267,14 +271,21 @@ public final class Drawer {
 
     /**
      * Opens a drawer for {@code anchor}. When another drawer is open in the same host it must agree to close
-     * first; if it refuses, the returned handle reports {@link Handle#isOpen()} {@code false}.
+     * first; if it refuses, the returned handle reports {@link Handle#isOpen()} {@code false}. When the host already
+     * holds a drawer with the same {@link Spec#key key} (shown or stashed), that drawer is brought back and its handle
+     * returned; {@code spec} is then ignored.
      */
     public static Handle open(Component anchor, Spec spec) {
         Objects.requireNonNull(spec, "spec");
-        Live live = new Live(spec);
         OverlayHost host = anchor == null ? null
                 : anchor instanceof OverlayHost h ? h
                 : (OverlayHost) SwingUtilities.getAncestorOfClass(OverlayHost.class, anchor);
+        Live held = host == null ? null : host.held();
+        if (held != null && spec.key != null && spec.key.equals(held.spec.key)) {
+            host.reveal(held);
+            return held;
+        }
+        Live live = new Live(spec);
         if (host != null) {
             live.host = host;
             live.pinned = spec.pinned;
@@ -417,7 +428,7 @@ public final class Drawer {
                     : GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
             int baseWidth = owner != null ? owner.getWidth() : 1280;
             Rectangle size = DrawerState.bounds(new Rectangle(0, 0, Math.min(baseWidth, screen.width), 0),
-                    spec.widthRatio, spec.minWidth, spec.maxWidth, 1);
+                    spec.widthRatio, spec.minWidth, spec.maxWidth);
             int height = Math.min(screen.height - 40, owner != null ? (int) (owner.getHeight() * 0.85) : 640);
             dialog.setSize(Math.max(size.width, 360), Math.max(height, 320));
             dialog.setLocationRelativeTo(owner);

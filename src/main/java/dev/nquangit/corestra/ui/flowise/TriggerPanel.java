@@ -80,6 +80,11 @@ public final class TriggerPanel extends JPanel {
             .addSegment(StepTriggerRule.MatchMode.ANY, "Any rule", "At least one match rule matches (OR)");
 
     private boolean refreshing = false;
+    /** From this viewport width the sections sit in two columns. */
+    static final int TWO_COLUMNS_WIDTH = 760;
+    private final dev.nquangit.corestra.ui.component.WidthTrackingPanel column = new dev.nquangit.corestra.ui.component.WidthTrackingPanel(new BorderLayout());
+    private JComponent strip, when, what, who, where;
+    private boolean twoColumns;
     private String displayedFlowId;
     private String displayedStepId;
 
@@ -121,20 +126,22 @@ public final class TriggerPanel extends JPanel {
         matchMode.setName("triggerMatchMode");
         summary.setName("triggerSummary");
 
-        JComponent content = Section.stack(
-                summaryStrip(),
-                Section.of("When", "Which Burp tools and requests start this step.", whenBody(criteriaBar)),
-                Section.of("What runs", null, whatBody()),
-                Section.of("As whom", "Optional profile inputs; no login or session is injected automatically.", asWhomBody()),
-                Section.of("Where", "Extra origins that may share the triggering session (empty = its own origin only).", sessionOrigins));
-        content.setBorder(BorderFactory.createEmptyBorder(4, 8, 8, 8));
-        // One column that follows the panel width: fits the ~450 px Flowise left column without scrolling sideways.
-        dev.nquangit.corestra.ui.component.WidthTrackingPanel column = new dev.nquangit.corestra.ui.component.WidthTrackingPanel(new BorderLayout());
-        column.add(content, BorderLayout.NORTH);
+        strip = summaryStrip();
+        when = Section.of("When", "Which Burp tools and requests start this step.", whenBody(criteriaBar));
+        what = Section.of("What runs", null, whatBody());
+        who = Section.of("As whom", "Optional profile inputs; no login or session is injected automatically.", asWhomBody());
+        where = Section.of("Where", "Extra origins that may share the triggering session (empty = its own origin only).", sessionOrigins);
+        // Follows the panel width: one column when narrow, When | the rest side by side when wide (rail drawer).
         JScrollPane scroll = new JScrollPane(column, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         add(scroll, BorderLayout.CENTER);
+        layoutColumns(false);
+        scroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent event) {
+                layoutColumns(scroll.getViewport().getWidth() >= TWO_COLUMNS_WIDTH);
+            }
+        });
         wireListeners();
         controller.addFlowChangeListener(this::refresh);
         refresh();
@@ -143,6 +150,37 @@ public final class TriggerPanel extends JPanel {
     // ─────────────────────────────────────────────────────────────────────────
     // Layout
     // ─────────────────────────────────────────────────────────────────────────
+
+    /** Lays the sections out in one column, or When | What runs · As whom · Where (no-op when unchanged). */
+    void layoutColumns(boolean two) {
+        if (column.getComponentCount() > 0 && two == twoColumns) return;
+        twoColumns = two;
+        column.removeAll();
+        JComponent content;
+        if (two) {
+            JPanel row = new JPanel(new GridBagLayout());
+            row.setOpaque(false);
+            GridBagConstraints at = new GridBagConstraints();
+            at.anchor = GridBagConstraints.NORTH;
+            at.fill = GridBagConstraints.HORIZONTAL;
+            at.weightx = 0.5;
+            at.insets = new Insets(0, 0, 0, 16);
+            row.add(Section.stack(when), at);
+            at.insets = new Insets(0, 0, 0, 0);
+            row.add(Section.stack(what, who, where), at);
+            content = Section.stack(strip, row);
+        } else {
+            content = Section.stack(strip, when, what, who, where);
+        }
+        content.setBorder(BorderFactory.createEmptyBorder(4, 8, 8, 8));
+        column.add(content, BorderLayout.NORTH);
+        column.revalidate();
+        column.repaint();
+    }
+
+    boolean twoColumns() {
+        return twoColumns;
+    }
 
     private JComponent summaryStrip() {
         JPanel strip = new JPanel(new BorderLayout(10, 0));

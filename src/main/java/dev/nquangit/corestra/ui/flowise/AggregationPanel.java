@@ -48,10 +48,15 @@ public final class AggregationPanel extends JPanel {
     final ChipField varsField = ChipField.free("Variable name, then Enter");
     private final JLabel varsLabel = new JLabel("Variables:");
     private boolean refreshing = false;
+    private final Part part;
+    /** {@link Part#FLOW}: one check box per step (bound to {@link FlowStep#includeInAggregation()}). */
+    final JPanel stepList = new JPanel(new GridBagLayout());
+    private final JLabel stepCount = new JLabel(" ");
 
     public AggregationPanel(FlowWorkspaceController controller, Part part) {
         super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller, "controller");
+        this.part = Objects.requireNonNull(part, "part");
         includeInAggBox.setOpaque(false);
         includeInAggBox.setToolTipText("When this step runs via auto-trigger, append its response body to the aggregation result");
         varsField.splitOnWhitespace(true);
@@ -68,9 +73,18 @@ public final class AggregationPanel extends JPanel {
         lc.gridy = fc.gridy = 2; form.add(varsLabel, lc); form.add(varsField, fc);
 
         if (part == Part.FLOW) {
+            stepList.setOpaque(false);
+            stepList.setName("aggregationSteps");
+            stepCount.setName("aggregationStepCount");
+            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(stepCount, () -> UiPalette.muted());
+            JPanel steps = new JPanel(new BorderLayout(0, 4));
+            steps.setOpaque(false);
+            steps.add(stepCount, BorderLayout.NORTH);
+            steps.add(stepList, BorderLayout.CENTER);
             JComponent content = Section.stack(Section.of("Live response aggregation",
-                    "When the flow runs via auto-trigger, the live response gets the responses of the steps that opt in "
-                            + "(step Trigger tab).", form));
+                    "When the flow runs via auto-trigger, the live response gets the responses of the steps checked "
+                            + "below.", form),
+                    Section.of("Steps in the aggregation", "Same check box as the step's Trigger view.", steps));
             content.setBorder(BorderFactory.createEmptyBorder(0, 8, 8, 8));
             JScrollPane scroll = new JScrollPane(content);
             scroll.setBorder(BorderFactory.createEmptyBorder());
@@ -121,6 +135,7 @@ public final class AggregationPanel extends JPanel {
             varsField.setEnabled(hasFlow);
             includeInAggBox.setSelected(hasStep && step.includeInAggregation());
             flowSummary.setText(hasFlow ? summary(active) : " ");
+            if (part == Part.FLOW) refreshSteps(active);
             if (!hasFlow) {
                 modeCombo.setSelectedIndex(0);
                 finalStepCombo.setModel(new DefaultComboBoxModel<>());
@@ -149,6 +164,31 @@ public final class AggregationPanel extends JPanel {
         updateVarsVisibility();
     }
 
+    private void refreshSteps(FlowDefinition flow) {
+        stepList.removeAll();
+        List<FlowStep> steps = flow == null ? List.of() : flow.steps();
+        long included = steps.stream().filter(FlowStep::includeInAggregation).count();
+        stepCount.setText(flow == null ? " " : steps.isEmpty() ? "No steps yet."
+                : included + " of " + steps.size() + (steps.size() == 1 ? " step" : " steps") + " included");
+        GridBagConstraints at = new GridBagConstraints();
+        at.gridx = 0;
+        at.anchor = GridBagConstraints.WEST;
+        at.weightx = 1;
+        for (int i = 0; i < steps.size(); i++) {
+            FlowStep step = steps.get(i);
+            String name = step.name() == null || step.name().isBlank() ? "Step " + (i + 1) : step.name();
+            JCheckBox box = new JCheckBox((i + 1) + " · " + step.requestTemplate().method() + " · "
+                    + dev.nquangit.corestra.ui.component.ChooserPopup.clip(name, 60), step.includeInAggregation());
+            box.setOpaque(false);
+            box.setName("aggregationStep." + step.id());
+            if (name.length() > 60) box.setToolTipText(dev.nquangit.corestra.ui.component.Tooltips.text(name));
+            box.addActionListener(e -> setIncluded(step.id(), box.isSelected()));
+            stepList.add(box, at);
+        }
+        stepList.revalidate();
+        stepList.repaint();
+    }
+
     /** One line about the flow's aggregation, for the step Trigger tab. */
     static String summary(FlowDefinition flow) {
         AggregationPlan plan = flow.aggregation();
@@ -168,16 +208,21 @@ public final class AggregationPanel extends JPanel {
     }
 
     private void saveStep() {
-        if (refreshing) return;
         FlowStep step = controller.selectedStep();
+        if (step != null) setIncluded(step.id(), includeInAggBox.isSelected());
+    }
+
+    /** Sets one step's {@link FlowStep#includeInAggregation()} in one flow update (no-op when unchanged or missing). */
+    void setIncluded(String stepId, boolean included) {
         FlowDefinition active = controller.activeFlow();
-        if (step == null || active == null || active.steps().stream().noneMatch(s -> s.id().equals(step.id()))) return;
-        FlowStep updated = step.withIncludeInAggregation(includeInAggBox.isSelected());
+        if (refreshing || active == null) return;
         List<FlowStep> steps = new ArrayList<>(active.steps());
-        steps.replaceAll(s -> s.id().equals(updated.id()) ? updated : s);
+        int index = -1;
+        for (int i = 0; i < steps.size(); i++) if (steps.get(i).id().equals(stepId)) index = i;
+        if (index < 0 || steps.get(index).includeInAggregation() == included) return;
+        steps.set(index, steps.get(index).withIncludeInAggregation(included));
         controller.updateFlow(new FlowDefinition(active.id(), active.name(), active.description(), active.enabled(),
                 steps, active.rules(), active.aggregation(), active.triggerConfig()));
-        controller.setSelectedStep(updated);
     }
 
     private void saveAgg() {

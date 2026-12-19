@@ -25,8 +25,9 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The Flowise step Trigger tab, summary first: "Auto trigger [On/Off] Edit…" over a card (When / Runs / As / Also, plus
- * WARN pills for problems); Edit… swaps the card for the full one-column {@link TriggerPanel} form (Done returns). Below,
+ * The Flowise step Trigger view (a rail drawer), summary first: "Auto trigger [On/Off] Edit…" over a card (When / Runs /
+ * As / Also, plus WARN pills for problems); Edit… swaps the card for the full {@link TriggerPanel} form (two columns when
+ * the drawer is wide; Done returns). Below,
  * "Show results in live response": this step's aggregation check box and the flow's aggregation in one line.
  */
 final class TriggerTab extends JPanel {
@@ -136,5 +137,10 @@ final class TriggerTab extends JPanel {
         String id = step.triggerRule().inputBindings().authProfileId();
         if (access == null || id == null || id.isBlank()) return "";
         return access.authProfile(id).map(profile -> profile.name()).orElse("(missing Auth Profile)");
+    }
+
+    /** Rail badge: 1 while {@code step}'s auto trigger is enabled, else 0. */
+    static int count(FlowStep step) {
+        return step != null && step.triggerRule().enabled() ? 1 : 0;
     }
 }

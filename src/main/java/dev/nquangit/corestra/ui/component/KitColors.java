@@ -39,4 +39,22 @@ final class KitColors {
     }
 
     static Color focus() { return UiPalette.selectionBar(); }
+
+    // ── View rail: a cool slate bar, darker than the tab content, so it reads as its own strip ──
+
+    static Color rail() { return UiTheme.pick(new Color(0xD6DDE7), new Color(0x17191D)); }
+
+    static Color railEdge() { return UiTheme.pick(new Color(0xBCC5D1), new Color(0x3B414B)); }
+
+    static Color railGlyph() { return UiTheme.pick(new Color(0x334155), new Color(0xC7CFDA)); }
+
+    static Color railHover() { return UiTheme.pick(new Color(0xCDD5E0), new Color(0x2D333C)); }
+
+    /** Fill behind the icon of the view on screen (accent glyph and side bar on top). */
+    static Color railSelected() { return UiTheme.blend(rail(), UiPalette.accent(), UiTheme.isDark() ? 0.22f : 0.16f); }
+
+    /** Count badge: blue pill, readable on the rail and on the selected fill in both themes. */
+    static Color railCount() { return UiPalette.selectionBar(); }
+
+    static Color railCountText() { return UiTheme.pick(Color.WHITE, new Color(0x0D1117)); }
 }

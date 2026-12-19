@@ -47,11 +47,13 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
 4. **Manual Testing** — editable request templates (`{{var}}`) run with session selection.
 
 Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Manual Testing, Authentication, Session Handler,
-Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (32 px icon rail; top = views of the selected
-tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, toggled by
+Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (36 px icon rail, own slate background, `KitColors.rail*`; view on screen =
+accent-tinted square + accent bar, stashed = accent outline; `setCount(name, n)` = blue number pill top-right ("9+" above 9),
+`setNews` = amber dot bottom-right; top = views of the selected tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, toggled by
 `HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG` Ctrl+Alt+W/G/N; `showTab(name)` falls back to `rail.show`). Rail views
 open as `Drawer`s (`Spec.global` = belongs to no tab, survives tab switches, docks into the selected tab when pinned;
-`Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`). A stashed drawer not opened from the rail gets a
+`Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`; `Drawer.open` with the key of the drawer the host holds, shown or stashed, brings that
+drawer back instead of opening a second one; drawers appear at full width at once, no slide animation). A stashed drawer not opened from the rail gets a
 temporary rail item (`OverlayHost.addDrawerListener`/`stashedTitle`/`restoreStashed`). The root is wrapped in `ui.component.OverlayHost`
 (drawers) and installs the command palette (`ui.palette`, `HotkeyAction.COMMAND_PALETTE` Ctrl+Alt+K, window-wide while
 Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
@@ -100,7 +102,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   Render, Reset runtime…); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`
   combo is state only). Variables: `ManualVariablesView` (source badges, key fit that survives Burp's stale header resizing
   column, filter, changed marks, JWT/JSON detail; detail stacks under the table below 600 px). Layout: left column (~450 px) =
-  `StepDetailColumn` (as Flowise): step pane over Variables · Rules · If/Then (view kept per flow id; Compare = rail view `addView("Compare", …, this, region)`), ⧉ pop-out
+  `StepDetailColumn` (as Flowise): step pane over Variables · Rules (view kept per flow id; Compare and If/Then = rail views `addView(…, this, region)`, If/Then badge = enabled rules), ⧉ pop-out
   "Corestra · Manual · flow › Step n: name" (pref `corestra.manual.detailWindow.bounds`); request | response at full height; no Save button
   (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu). Flows: a
   selector-only `FlowTabsPanel` (`TabsHost`, groups in `ProjectSettings.manualFlowGroups`, status dot `FlowStatusDot`) above the
@@ -144,7 +146,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   `StepListPanel` (outside `listContainer`, so component index == step index), `FlowWorkspaceController.selectFlowSettings()`
   (then `selectedStep()` is null), `ui.flowise.FlowSettingsPanel.withStepDetail` swaps the detail area.
   `InjectRule.Target.REQUEST_REMOVE_HEADER` removes headers by name (no value; refused for session binding).
-- Target rules (`flow.TargetRule`, Flow settings tab Target + step tab Target, step wins): connect origin/URL, Host, SNI rendered
+- Target rules (`flow.TargetRule`, Flow settings tab Target + step Target rail view, step wins): connect origin/URL, Host, SNI rendered
   at send time (`{{var}}`, pipes, `$1` of a `re:` match) in `StepExecutor` before inject rules; render failure stops the step
   (never falls back). SNI via `integration.TransportOptions` → `RequestOptions.withServerNameIndicator` (Montoya only). Not in
   Manual Testing. Transforms `urlOrigin/urlHost/urlPort/urlPath`. Guide `guides/TARGET_RULES.md`.
@@ -309,13 +311,17 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Flowise layout (`FlowWorkspacePanel`): toolbar (`FlowToolbar`: runs report live step state to the step rows through
   `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (~450 px,
   `StableSidebarSplitPane`, « hides it) = one-line step rows (position · method · name · status code/ms · E/I/⑂ If/⚡
-  badges; endpoint, notes and counts in the tooltip; "Clear note" in the menu, no notes editor) over the detail tabs
-  Rules · Target · If/Then · Trigger (`CollapsibleTabs`, `MODE_PROPERTY`; maximized = "Step n/N · name ▾ ◀ ▶" selector,
+  badges; endpoint, notes and counts in the tooltip; "Clear note" in the menu, no notes editor; ⑂ If opens the If/Then view)
+  over the Rules tab only (`CollapsibleTabs` strip kept for ⤢/▾/⧉, `MODE_PROPERTY`; maximized = "Step n/N · name ▾ ◀ ▶" selector,
   Ctrl+Alt+D collapses the tabs; mode/divider kept per flow in `ViewState`); request | response on the right at full height.
   The column (split, selector, pop-out) is `ui.flowise.StepDetailColumn`, shared with Manual Testing.
-  No Execution or Notes tab. Trigger tab = `TriggerTab` (summary card, Edit… shows the one-column `TriggerPanel`, step
-  aggregation check box via `AggregationPanel.Part.STEP`; flow aggregation is the ⚙ Flow settings "Aggregation" page).
-  If/Then rows: `ConditionActionText` sentences + last-run pill. Target tab: pill + one line + Override….
+  No Execution or Notes tab. Target, If/Then and Trigger of the selected step are rail views of Flowise
+  (`FlowisePanel.setViewRail` → `FlowWorkspacePanel.setViewRail(rail, tab)`, region = request | response; badges via
+  `setCount`: Target 1 when the step's own or a matching flow target rule applies, If/Then = enabled rules, Trigger 1 when
+  enabled). Trigger = `TriggerTab` (summary card, Edit… shows `TriggerPanel` in the drawer, two columns at ≥ 760 px; step
+  aggregation check box via `AggregationPanel.Part.STEP`). ⚙ Flow settings "Aggregation" (`Part.FLOW`) lists every step
+  with a check box ("n · METHOD · name", "k of N steps included") = the same `includeInAggregation`.
+  If/Then rows: `ConditionActionText` sentences + last-run pill. Target view: pill + one line + Override….
   Pop out (⧉ strip button, `CollapsibleTabs.addStripButton`): `ui.component.PopOutWindow` = one independent JFrame per
   workspace (not owned by Burp's frame), the real detail tabs are reparented into it (never copied; ⧉/Focus/Ctrl+Alt+D
   bring it to front); title "Corestra · flow › Step n: name"; the column shows the steps + "Bring back · Focus" bar; X/Esc/

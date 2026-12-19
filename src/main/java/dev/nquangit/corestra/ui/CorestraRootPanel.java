@@ -103,6 +103,7 @@ public final class CorestraRootPanel extends JPanel {
         // Outside the host: a drawer never covers the rail.
         rail = new ViewRail(overlayHost, tabs);
         add(rail, BorderLayout.EAST);
+        flowisePanel.setViewRail(rail);
 
         ThemeCoordinator.applyTheme(this, api);
         UiPolish.apply(this);

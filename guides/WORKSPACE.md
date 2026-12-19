@@ -14,21 +14,24 @@ Enter / → để mở, Esc để đóng. Phím tắt chỉ có hiệu lực khi
 
 ## Thanh icon bên phải (view rail)
 
-Dải icon rộng 32 px ở mép phải ngoài cùng của Corestra, có ở mọi tab:
+Dải icon rộng 36 px, nền xám xanh riêng, ở mép phải ngoài cùng của Corestra, có ở mọi tab:
 
-- **Nhóm trên**: view của tab đang mở (Manual Testing: **Compare**).
+- **Nhóm trên**: view của tab đang mở (Flowise: **Target**, **If/Then**, **Trigger** của step đang chọn;
+  Manual Testing: **If/Then**, **Compare**).
 - **Nhóm dưới** (luôn có): **Watch** (Ctrl+Alt+W), **Global Retry** (Ctrl+Alt+G), **Log** (Ctrl+Alt+N).
   Watch, Global Retry và Log không còn là tab gốc. Phím đổi được trong Project > Hotkeys.
-- Bấm icon để mở view, bấm lại để ẩn (giữ nguyên trạng thái); view đang ẩn có icon viền rỗng.
-  Chấm trên icon = có tin mới (tooltip của Log ghi số lỗi/cảnh báo mới).
+- Bấm icon để mở view, bấm lại để ẩn (giữ nguyên trạng thái). View đang hiện có ô tô màu nhấn và vạch
+  màu nhấn bên cạnh; view đang ẩn có viền màu nhấn.
+- Số ở góc trên phải = số thứ view đang có cho step đang chọn (ví dụ số rule If/Then đang bật; trên 9
+  hiện `9+`). Chấm ở góc dưới phải = có tin mới (tooltip của Log ghi số lỗi/cảnh báo mới).
 - View mở thành drawer từ mép phải: kéo mép trái để đổi độ rộng, **ghim** (pin) để drawer chiếm chỗ
   và nội dung tab co lại thay vì bị che; độ rộng và trạng thái ghim được nhớ theo từng view.
 - Esc hoặc bấm ra ngoài là ẩn view chưa ghim. Watch, Global Retry, Log vẫn mở khi chuyển tab gốc.
 
-## Drawer (panel trượt)
+## Drawer (panel bên phải)
 
 Auth Provider, Auth Profile, **⚙ Flow settings** của Flowise và các trình sửa trong Access Testing
-mở thành panel đè lên bên phải tab thay vì dialog:
+mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ rộng ngay, không có hiệu ứng trượt):
 
 - Đóng drawer (Close hoặc Esc) là **lưu**; **Ctrl+S** lưu ngay mà không đóng.
 - Bản ghi chưa hợp lệ (ví dụ Flow Contract còn lỗi) sẽ hỏi **Discard and close** hoặc
@@ -36,12 +39,13 @@ mở thành panel đè lên bên phải tab thay vì dialog:
 - Menu bên trái là các mục; huy hiệu cạnh mục cho biết số lỗi/số rule.
 - Chuyển sang tab gốc khác thì drawer tạm ẩn, quay lại vẫn còn.
 - Mỗi lúc chỉ một drawer. Drawer bị ẩn (ví dụ ⚙ Flow settings) hiện thành một icon tạm ở giữa
-  thanh icon bên phải; bấm icon đó hoặc **Ctrl+Alt+B** để mở lại.
+  thanh icon bên phải; bấm icon đó, **Ctrl+Alt+B**, hoặc mở lại đúng chức năng đó (ví dụ bấm lại
+  **⚙ Flow settings**) để hiện lại chính drawer đó. Mỗi chức năng chỉ có một drawer, không mở thêm bản thứ hai.
 
 ## Cột trái và vùng chi tiết (Flowise, Manual Testing)
 
-- Cột trái (~450 px): danh sách step ở trên, tab chi tiết ở dưới (Flowise: **Rules · Target ·
-  If/Then · Trigger**; Manual Testing: **Variables · Rules · If/Then**; Compare nằm trên thanh icon). Request |
+- Cột trái (~450 px): danh sách step ở trên, tab chi tiết ở dưới (Flowise: **Rules**; Manual Testing:
+  **Variables · Rules**; Target, If/Then, Trigger và Compare nằm trên thanh icon). Request |
   response bên phải chiếm hết chiều cao.
 - **⤢** phóng to vùng tab (danh sách step thành bộ chọn `Step n/N · tên ▾ ◀ ▶`); **▾** thu gọn
   (Ctrl+Alt+D); double-click tên tab cũng phóng to. Chế độ và divider được nhớ theo từng flow.
@@ -60,7 +64,7 @@ mở thành panel đè lên bên phải tab thay vì dialog:
   Data Profile, Custom variables… cho lần chạy bấm tay), rồi trạng thái chạy. Step lỗi: bấm vào trạng
   thái để chọn step đó. Không còn tab Execution và Notes.
 - Mỗi step một dòng: số thứ tự · method · tên · status/ms của lần chạy gần nhất (cập nhật khi đang
-  chạy) · badge `E`/`I` (extract/inject), `⑂ If` (bấm để mở If/Then), `⚡` (auto trigger). Hover xem
+  chạy) · badge `E`/`I` (extract/inject), `⑂ If` (bấm để mở view If/Then), `⚡` (auto trigger). Hover xem
   endpoint, số rule và ghi chú; chuột phải **Clear note** xoá ghi chú.
 - Tab **Rules**: **Inject** ở trên **Extract**, mỗi rule một câu kèm pill kết quả lần chạy gần nhất
   (giá trị, `no match`, `missing x`); rule chung nằm dưới **⚙ From flow settings**. Hover xem đủ mọi
@@ -68,11 +72,12 @@ mở thành panel đè lên bên phải tab thay vì dialog:
   **Save** hoặc Ctrl+S). Rời trang khi còn thay đổi chưa lưu (Cancel, Esc, đổi step/flow/tab) sẽ hỏi
   **Save / Discard / Keep editing**; rule/step đã bị xoá thì có **Save as new rule**. Manual Testing
   và Flow settings vẫn dùng dialog.
-- Tab **If/Then**: mỗi rule điều kiện/hành động là một câu, kèm `fired ×N` của lần chạy gần nhất.
-- Tab **Target**: pill + một dòng mô tả nơi gửi, **Override…** để thêm rule riêng của step.
-- Tab **Trigger**: thẻ tóm tắt (khi nào chạy, chạy gì, với session nào, lỗi cấu hình); **Edit…** mở
-  form đầy đủ (Done quay lại). Ô *Include this step's response in the live response* ở đây;
-  aggregation của flow ở **⚙ Flow settings → Aggregation**.
+- View **If/Then** (thanh icon, badge = số rule đang bật): mỗi rule điều kiện/hành động là một câu, kèm `fired ×N` của lần chạy gần nhất.
+- View **Target** (thanh icon, badge 1 khi có target rule áp cho step): pill + một dòng mô tả nơi gửi, **Override…** để thêm rule riêng của step.
+- View **Trigger** (thanh icon, badge 1 khi auto trigger bật): thẻ tóm tắt (khi nào chạy, chạy gì, với
+  session nào, lỗi cấu hình); **Edit…** mở form đầy đủ ngay trong drawer (drawer rộng ≥ 760 px thì chia
+  hai cột; Done quay lại). Ô *Include this step's response in the live response* ở đây; cùng một thiết
+  lập với danh sách step ở **⚙ Flow settings → Aggregation**.
 
 ## Flowise: Highlight view
 

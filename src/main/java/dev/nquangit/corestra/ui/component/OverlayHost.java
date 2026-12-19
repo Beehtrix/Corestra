@@ -6,7 +6,6 @@ import javax.swing.JLayeredPane;
 import javax.swing.JTabbedPane;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 import javax.swing.UIManager;
 import java.awt.Color;
 import java.awt.Component;
@@ -49,7 +48,6 @@ import java.util.function.Consumer;
  * }</pre>
  */
 public final class OverlayHost extends JLayeredPane {
-    private static final int ANIMATION_MS = 120;
     private static final int SHADOW = 12;
 
     private final JComponent content;
@@ -61,9 +59,6 @@ public final class OverlayHost extends JLayeredPane {
     private JTabbedPane tabs;
     private Component ownerTab;
     private Consumer<Component> themeApplier = UiPolish::apply;
-    private boolean animated = true;
-    private double progress = 1;
-    private Timer animation;
     private Component previousFocus;
     /** Client property: a press inside a component carrying it never auto-hides the drawer (e.g. a view rail). */
     public static final String KEEP_OPEN = "corestra.drawer.keepOpen";
@@ -147,7 +142,7 @@ public final class OverlayHost extends JLayeredPane {
         if (state.current() != live || !live.stashed) return;
         live.stashed = false;
         updateVisibility();
-        startAnimation();
+        layoutOverlay();
         relayout();
         if (live.panel.isVisible()) live.panel.focusFirst();
     }
@@ -219,11 +214,6 @@ public final class OverlayHost extends JLayeredPane {
         this.themeApplier = Objects.requireNonNull(themeApplier, "themeApplier");
     }
 
-    /** Turns the ~120 ms slide-in on or off (always off when headless). */
-    public void setAnimated(boolean animated) {
-        this.animated = animated;
-    }
-
     /** {@code true} while a drawer is open (also while hidden behind another root tab). */
     public boolean isDrawerOpen() {
         return state.current() != null;
@@ -245,6 +235,18 @@ public final class OverlayHost extends JLayeredPane {
     public String stashedTitle() {
         Drawer.Live live = state.current();
         return live != null && live.stashed && ownerSelected() ? live.spec.title() : null;
+    }
+
+    /** The drawer this host holds (shown or stashed), or null. */
+    Drawer.Live held() {
+        return state.current();
+    }
+
+    /** Brings {@code live} back when stashed, otherwise focuses it (reopening a drawer by its key). */
+    void reveal(Drawer.Live live) {
+        if (state.current() != live) return;
+        if (live.stashed) restore(live);
+        else if (live.panel.isVisible()) live.panel.focusFirst();
     }
 
     /** Brings back the stashed drawer (no-op when none is). */
@@ -276,12 +278,14 @@ public final class OverlayHost extends JLayeredPane {
         if (!state.open(live, Drawer.Live::mayClose, this::detach)) return false;
         if (!Drawer.insideDrawer(focus) || previousFocus == null) previousFocus = focus;
         ownerTab = live.spec.isGlobal() ? null : owner;
+        // Themed and laid out at full width before it is added: the first frame is the finished drawer (no slide-in,
+        // which used to show only its shadow strip next to the rail until the EDT got round to the next timer tick).
+        themeApplier.accept(live.panel);
         add(scrim, PALETTE_LAYER, -1);
         add(live.panel, PALETTE_LAYER, 0);
-        themeApplier.accept(live.panel);
         live.open = true;
         updateVisibility();
-        startAnimation();
+        layoutOverlay();
         relayout();
         if (live.panel.isVisible()) live.panel.focusFirst();
         return true;
@@ -301,7 +305,6 @@ public final class OverlayHost extends JLayeredPane {
     }
 
     private void detach(Drawer.Live live) {
-        if (animation != null) animation.stop();
         remove(live.panel);
         remove(scrim);
         ownerTab = null;
@@ -349,27 +352,6 @@ public final class OverlayHost extends JLayeredPane {
         if (live != null) themeApplier.accept(live.panel);
     }
 
-    private void startAnimation() {
-        if (animation != null) animation.stop();
-        if (!animated || GraphicsEnvironment.isHeadless()) {
-            progress = 1;
-            return;
-        }
-        progress = 0;
-        long start = System.nanoTime();
-        animation = new Timer(15, e -> {
-            double t = (System.nanoTime() - start) / 1_000_000.0 / ANIMATION_MS;
-            progress = DrawerState.easeOut(t);
-            if (t >= 1) {
-                progress = 1;
-                ((Timer) e.getSource()).stop();
-            }
-            layoutOverlay();
-            repaint();
-        });
-        animation.start();
-    }
-
     // ── Layout ──────────────────────────────────────────────────────────────
 
     @Override
@@ -400,7 +382,7 @@ public final class OverlayHost extends JLayeredPane {
         lastWidth = width;
         if (live.pinned && live.userWidth <= 0 && width > 0) live.userWidth = width; // docking shrinks the region: freeze
         scrim.setBounds(area);
-        live.panel.setBounds(DrawerState.bounds(area, 0, width, width, progress));
+        live.panel.setBounds(DrawerState.bounds(area, 0, width, width));
         live.panel.validate();
         if (live.pinned && !live.stashed && width != dockedInset) SwingUtilities.invokeLater(this::syncDock);
     }

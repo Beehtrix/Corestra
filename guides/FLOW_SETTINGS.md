@@ -2,7 +2,7 @@
 
 Mỗi flow Flowise và Manual Testing có một mục **⚙ Flow settings** ghim ở đầu danh sách step (trên
 step 1). Badge cạnh tên là số rule dùng chung đang bật + số biến mặc định. Bấm mục này: trong Flowise
-Flow settings mở thành drawer với các trang **Shared rules**, **Default variables**, **Target**,
+Flow settings mở thành drawer (bấm lại khi drawer đang ẩn thì hiện lại đúng drawer đó) với các trang **Shared rules**, **Default variables**, **Target**,
 **Aggregation** và **Flow** (bật/tắt flow, Organizer log). Mục này không kéo thả, không xoá được.
 
 ## Trang "Shared rules"
@@ -48,10 +48,11 @@ giữ giá trị đầu tiên.
 
 ## Trang "Aggregation" (Flowise)
 
-Khi flow chạy qua Auto Trigger, response live được ghép thêm response của các step chọn tham gia:
-chọn **Mode**, **Final step** (hoặc step được trigger) và biến cần lấy. Từng step chọn tham gia ở tab
-**Trigger** của step (ô *Include this step's response in the live response*). Không có final step =
-tắt aggregation.
+Khi flow chạy qua Auto Trigger, response live được ghép thêm response của các step được tick:
+chọn **Mode**, **Final step** (hoặc step được trigger) và biến cần lấy. Mục **Steps in the aggregation**
+liệt kê mọi step, mỗi step một ô tick (`n · METHOD · tên`, kèm dòng "k of N steps included"), nên chọn
+đúng response của step nào được gộp. Ô này cũng chính là ô *Include this step's response in the live
+response* trong view **Trigger** của step (thanh icon). Không có final step = tắt aggregation.
 
 ## Áp dụng ở đâu
 

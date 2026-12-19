@@ -144,4 +144,11 @@ public final class StepTargetPanel extends JPanel {
         if (inherited != null) return "Uses flow rule '" + inherited.name() + "'.";
         return "Sends to the captured origin.";
     }
+
+    /** Rail badge: 1 when an enabled target rule applies to {@code step} (its own, else the flow's matching one), else 0. */
+    static int count(FlowDefinition flow, FlowStep step) {
+        if (flow == null || step == null) return 0;
+        TargetRule own = step.targetRule();
+        return own != null && own.enabled() || flow.rules().targetRuleFor(step.id(), step.requestTemplate()) != null ? 1 : 0;
+    }
 }
