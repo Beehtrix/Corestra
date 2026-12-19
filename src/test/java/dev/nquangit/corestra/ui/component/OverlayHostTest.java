@@ -32,7 +32,6 @@ class OverlayHostTest {
         tabs.addTab("First", first);
         tabs.addTab("Second", second);
         host.setTabs(tabs);
-        host.setAnimated(false);
         host.setThemeApplier(themed::add);
         host.setSize(1000, 600);
         host.doLayout();
@@ -55,6 +54,41 @@ class OverlayHostTest {
         java.awt.Rectangle tab = javax.swing.SwingUtilities.convertRectangle(tabs, first.getBounds(), host);
         assertEquals(tab.x + tab.width, panel.getX() + panel.getWidth(), "right-aligned over the tab content");
         assertEquals(tab.y, panel.getY(), "tab strip stays uncovered");
+    }
+
+    @Test
+    void opensAtFullWidthImmediatelyWithoutLayoutOrAnimation() {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("x").body(new JLabel("body")).width(0.5, 100, 2000));
+        Drawer.Panel panel = live(h).panel;
+        // No doLayout()/timer in between: the very first bounds are the final ones.
+        assertEquals(first.getWidth() / 2, panel.getWidth(), 1);
+        java.awt.Rectangle tab = javax.swing.SwingUtilities.convertRectangle(tabs, first.getBounds(), host);
+        assertEquals(tab.x + tab.width, panel.getX() + panel.getWidth());
+        h.stash();
+        h.restore();
+        assertEquals(first.getWidth() / 2, panel.getWidth(), 1, "restore also comes back at full width");
+    }
+
+    @Test
+    void openingTheSameKeyAgainBringsBackTheStashedDrawer() {
+        AtomicInteger changes = new AtomicInteger();
+        host.addDrawerListener(changes::incrementAndGet);
+        AtomicInteger closed = new AtomicInteger();
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Flow settings").body(new JLabel()).key("test.same")
+                .onClosed(closed::incrementAndGet));
+        h.stash();
+        assertEquals("Flow settings", host.stashedTitle());
+        int before = changes.get();
+        Drawer.Handle again = Drawer.open(anchor, new Drawer.Spec("Flow settings").body(new JLabel()).key("test.same"));
+        assertSame(h, again, "no second drawer");
+        assertFalse(h.isStashed());
+        assertTrue(live(h).panel.isVisible());
+        assertEquals(0, closed.get(), "the held drawer was not replaced");
+        assertTrue(changes.get() > before, "drawer listeners hear the restore");
+        assertEquals(null, host.stashedTitle());
+        assertSame(h, Drawer.open(anchor, new Drawer.Spec("Flow settings").key("test.same")), "shown: same handle");
+        Drawer.Handle other = Drawer.open(anchor, new Drawer.Spec("Other").body(new JLabel()).key("test.other"));
+        assertTrue(other != h && other.isOpen() && !h.isOpen(), "another key replaces it");
     }
 
     @Test

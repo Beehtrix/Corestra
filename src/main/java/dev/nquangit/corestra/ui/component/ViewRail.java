@@ -38,11 +38,15 @@ import java.util.Objects;
  * <p>Clicking an icon opens its view in a {@link Drawer}; clicking the icon of the view on screen (or Esc) hides
  * (stashes) it, and clicking a stashed one (outlined) brings it back. The same component instance is moved into each
  * new drawer, so a view keeps its state. A dot marks news in a view that is not on screen. Pinned state and width are
- * remembered per view.</p>
+ * remembered per view. A small blue pill with a number ({@link #setCount}) says how much a view holds (e.g. rules).</p>
+ *
+ * <p>Look: a cool slate strip darker than the tab content with a separator on its left; the view on screen gets an
+ * accent-tinted square, an accent bar on the side facing its drawer and an accent glyph; a stashed one an accent
+ * outline; news = amber dot bottom-right, count = pill top-right, so the two never overlap.</p>
  */
 public final class ViewRail extends JPanel {
     /** Width of the rail in pixels. */
-    public static final int WIDTH = 32;
+    public static final int WIDTH = 36;
     /** Component name of the temporary item for a stashed drawer not opened from the rail. */
     static final String STASHED_ITEM = "rail.stashedDrawer";
 
@@ -119,6 +123,24 @@ public final class ViewRail extends JPanel {
         item.news = note != null && !shown(item);
         item.newsNote = note == null ? "" : note.strip();
         item.repaint();
+    }
+
+    /** Number badge on a view's icon (e.g. its rule count); 0 or less = none, above 9 = "9+". */
+    public void setCount(String name, int count) {
+        Item item = items.get(name);
+        if (item == null || item.count == count) return;
+        item.count = count;
+        item.repaint();
+    }
+
+    /** The badge text of a view ("3", "9+"), or null without one. */
+    String countText(String name) {
+        Item item = items.get(name);
+        return item == null ? null : countLabel(item.count);
+    }
+
+    static String countLabel(int count) {
+        return count <= 0 ? null : count > 9 ? "9+" : Integer.toString(count);
     }
 
     /** {@code true} while this view's drawer is open and not stashed. */
@@ -202,13 +224,13 @@ public final class ViewRail extends JPanel {
 
     @Override
     protected void paintComponent(Graphics g) {
-        g.setColor(KitColors.bar());
+        g.setColor(KitColors.rail());
         g.fillRect(0, 0, getWidth(), getHeight());
-        g.setColor(KitColors.line());
+        g.setColor(KitColors.railEdge());
         g.fillRect(0, 0, 1, getHeight());
     }
 
-    /** One icon button: glyph, selection bar while shown, outline while stashed, badge dot for news. */
+    /** One icon button: glyph, selection fill + bar while shown, outline while stashed, count pill, news dot. */
     private final class Item extends JComponent {
         final String name;
         final Icon icon;
@@ -217,6 +239,7 @@ public final class ViewRail extends JPanel {
         String title;
         String newsNote = "";
         HotkeyAction hotkey;
+        int count;
         boolean news, hover;
 
         Item(String name, Icon icon, String title, JComponent view, Component tab, Component region) {
@@ -266,22 +289,27 @@ public final class ViewRail extends JPanel {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int w = getWidth(), h = getHeight();
-            if (open() && !isStashed()) {
-                g2.setColor(KitColors.selection());
-                g2.fillRoundRect(1, 1, w - 2, h - 2, 6, 6);
-                g2.setColor(KitColors.selectionBar());
-                g2.fillRect(0, 4, 2, h - 8);
+            boolean selected = open() && !isStashed();
+            if (selected) {
+                g2.setColor(KitColors.railSelected());
+                g2.fillRoundRect(2, 1, w - 3, h - 2, 8, 8);
+                g2.setColor(UiPalette.accent());
+                g2.fillRoundRect(0, 5, 3, h - 10, 3, 3); // left: the side facing the drawer
             } else if (hover) {
-                g2.setColor(UiTheme.blend(KitColors.bar(), KitColors.line(), 0.6f));
-                g2.fillRoundRect(1, 1, w - 2, h - 2, 6, 6);
+                g2.setColor(KitColors.railHover());
+                g2.fillRoundRect(2, 1, w - 3, h - 2, 8, 8);
             }
             if (isStashed()) {
-                g2.setColor(KitColors.selectionBar());
-                g2.drawRoundRect(1, 1, w - 3, h - 3, 6, 6);
+                g2.setColor(UiPalette.accent());
+                g2.setStroke(new BasicStroke(1.5f));
+                g2.drawRoundRect(2, 1, w - 4, h - 3, 8, 8);
             }
-            g2.setColor(KitColors.text());
-            g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g2.translate((w - 16) / 2, (h - 16) / 2); // 16x16 icon box
+            g2.setColor(selected ? UiPalette.accent() : KitColors.railGlyph());
+            int box = 18, ox = (w - box) / 2, oy = (h - box) / 2;
+            java.awt.geom.AffineTransform base = g2.getTransform();
+            g2.translate(ox, oy);
+            g2.scale(box / 16.0, box / 16.0); // glyphs are drawn in a 16x16 box
+            g2.setStroke(new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)); // ~1.9 px once scaled
             switch (icon) {
                 case COMPARE -> { // two opposite arrows
                     g2.drawLine(2, 5, 14, 5); g2.drawLine(10, 1, 14, 5); g2.drawLine(10, 9, 14, 5);
@@ -308,10 +336,24 @@ public final class ViewRail extends JPanel {
                     g2.drawLine(6, 5, 3, 8); g2.drawLine(3, 8, 6, 11);
                 }
             }
-            g2.translate(-(w - 16) / 2, -(h - 16) / 2);
-            if (news) {
+            g2.setTransform(base);
+            if (news) { // bottom-right, ringed in the rail colour
+                g2.setColor(KitColors.rail());
+                g2.fillOval(w - 11, h - 11, 10, 10);
                 g2.setColor(UiPalette.Tone.WARN.foreground());
-                g2.fillOval(w - 9, 3, 7, 7);
+                g2.fillOval(w - 10, h - 10, 8, 8);
+            }
+            String label = countLabel(count);
+            if (label != null) { // top-right pill, ringed in the rail colour
+                g2.setFont(g2.getFont().deriveFont(java.awt.Font.BOLD, 9f));
+                java.awt.FontMetrics fm = g2.getFontMetrics();
+                int ph = 13, pw = Math.max(ph, fm.stringWidth(label) + 6), px = w - pw, py = 0;
+                g2.setColor(KitColors.rail());
+                g2.fillRoundRect(px - 1, py, pw + 1, ph + 1, ph + 1, ph + 1);
+                g2.setColor(KitColors.railCount());
+                g2.fillRoundRect(px, py, pw, ph, ph, ph);
+                g2.setColor(KitColors.railCountText());
+                g2.drawString(label, px + (pw - fm.stringWidth(label)) / 2, py + (ph - fm.getHeight()) / 2 + fm.getAscent());
             }
             g2.dispose();
         }

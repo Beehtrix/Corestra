@@ -210,12 +210,18 @@ public final class FlowSettingsPanel extends JPanel {
         panel.add(stepDetail, BorderLayout.CENTER);
         Drawer.Handle[] drawer = {null};
         String[] lastStep = {null};
+        int[] reveals = {controller.flowSettingsReveals()};
         Runnable sync = () -> {
             FlowStep step = controller.selectedStep();
             if (step != null) lastStep[0] = step.id();
             boolean open = drawer[0] != null && drawer[0].isOpen();
             boolean wanted = controller.flowSettingsShown();
-            if (wanted && !open && panel.isShowing()) {
+            boolean reveal = reveals[0] != controller.flowSettingsReveals();
+            reveals[0] = controller.flowSettingsReveals();
+            if (wanted && open && reveal && drawer[0].isStashed()) {
+                drawer[0].restore(); // asked again while hidden by a click outside: the same overlay comes back
+                drawer[0].refresh();
+            } else if (wanted && !open && panel.isShowing()) {
                 FlowDefinition flow = controller.activeFlow();
                 drawer[0] = Drawer.open(panel, new Drawer.Spec("Flow settings · " + ChooserPopup.clip(flow.name(), 40))
                         .sections(settings.drawerSections())

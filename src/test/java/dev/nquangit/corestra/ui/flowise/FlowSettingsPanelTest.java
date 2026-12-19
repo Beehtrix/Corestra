@@ -81,6 +81,23 @@ class FlowSettingsPanelTest {
         });
     }
 
+    @Test void showingFlowSettingsAgainAsksForAReveal() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            int[] notified = {0};
+            controller.addFlowChangeListener(() -> notified[0]++);
+            controller.showFlowSettings(true);
+            int reveals = controller.flowSettingsReveals();
+            int calls = notified[0];
+            controller.showFlowSettings(true); // already shown (maybe stashed by a click outside): listeners must hear it
+            assertEquals(reveals + 1, controller.flowSettingsReveals());
+            assertTrue(notified[0] > calls);
+            controller.showFlowSettings(false);
+            int after = notified[0];
+            controller.showFlowSettings(false);
+            assertEquals(after, notified[0], "closing twice is a no-op");
+        });
+    }
+
     @Test void pastesTogglesExcludesAndRemovesSharedRules() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             controller.selectFlowSettings();
