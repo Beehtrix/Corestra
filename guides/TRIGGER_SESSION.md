@@ -19,7 +19,7 @@ Có thể dùng standalone Session Profiles tương tự. Khi request kích ho�
 ## 2. Cấu hình Trigger
 
 1. Trong **Flowise**, mở flow, chọn request sẽ được kích hoạt bằng request thật của Burp.
-2. Mở tab **Trigger** → **Edit…**, bật **Enable auto-trigger for this step**.
+2. Mở view **Trigger** (thanh icon bên phải) → **Edit…**, bật **Enable auto-trigger for this step**.
 3. Chọn source tool, ví dụ **Repeater**, và đặt Match rules đủ cụ thể theo host/path.
 4. Chọn phạm vi thực thi: **Up to this step**, **Up to step**, hoặc **Full flow**.
 5. Bật **Use session from triggering request for the entire execution**.

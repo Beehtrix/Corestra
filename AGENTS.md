@@ -192,12 +192,14 @@ local Javadocs before implementation.
 The root `CorestraRootPanel` uses **`JTabbedPane.TOP`** with tabs in this order:
 Flowise, Manual Testing, Authentication, Session Handler, Access Testing, Project. Watch, Global Retry and Log are
 not tabs: they are global views on the `ui.component.ViewRail` icon rail at Corestra's right edge (Ctrl+Alt+W/G/N),
-opened as drawers; per-tab views (Manual Testing Compare) sit at the top of the same rail.
+opened as drawers; per-tab views (Flowise Target, If/Then, Trigger; Manual Testing If/Then, Compare) sit at the top of
+the same rail, with number badges (`ViewRail.setCount`). Opening a drawer whose key the host already holds (shown or
+stashed) brings that drawer back; drawers open at full width at once.
 Do not restore the historical left-tab
 layout unless the requested UI change calls for it.
 
 Flowise contains per-flow tabs; each has a left column (one-line reorderable/toggleable step
-rows over the Rules · Target · If/Then · Trigger tabs) and Burp-native request | response editors
+rows over the Rules tab; Target, If/Then and Trigger are rail views) and Burp-native request | response editors
 at full height on the right. Authentication
 contains the shared Auth Providers and Auth Profiles. Access Testing contains Data Profiles,
 Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
@@ -221,7 +223,7 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   `.group(...)`; there is no `separator()` any more.
 - Rule clipboard/copy: `flow.rule.RuleClipboard` + `flow.rule.RuleCopy`, UI in `ui.flowise.RuleTransfer`. Read and
   write rule JSON only through `RuleClipboard` (never concatenate strings).
-- UI kit, drawers, view rail (`ui.component.ViewRail`: Watch, Global Retry, Log and per-tab views such as Manual Compare),
+- UI kit, drawers, view rail (`ui.component.ViewRail`: Watch, Global Retry, Log and per-tab views such as Flowise Target/If/Then/Trigger and Manual If/Then/Compare),
   palette, CollapsibleTabs, `EmptyStateCard` and Watch console: see the root UI paragraph and UI conventions in `CLAUDE.md`.
 - Flowise and Manual Testing detail pop-out (`ui.flowise.StepDetailColumn` + `ui.component.PopOutWindow`, one reused JFrame per workspace, real tabs reparented, bounds pref
   `corestra.detailWindow.bounds` clamped to connected screens): see the Flowise layout bullet in `CLAUDE.md`.
