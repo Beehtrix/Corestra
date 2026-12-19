@@ -844,4 +844,9 @@ public final class ConditionActionPanel extends JPanel {
             return name;
         }
     }
+
+    /** Rail badge: enabled condition/action rules of {@code step} (0 without a step). */
+    public static int count(FlowStep step) {
+        return step == null ? 0 : (int) step.conditionActionRules().stream().filter(StepConditionActionRule::enabled).count();
+    }
 }

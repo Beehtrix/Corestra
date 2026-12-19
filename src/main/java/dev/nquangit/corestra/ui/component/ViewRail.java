@@ -72,7 +72,7 @@ public final class ViewRail extends JPanel {
     }
 
     /** Painted icons (no font glyphs: Burp's fonts lack most symbols). {@link #DRAWER} = a hidden drawer. */
-    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER }
+    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER, TARGET, TRIGGER }
 
     /** Adds a global view (shown over any root tab, bottom group). */
     public void addView(String name, Icon icon, String title, JComponent view) {
@@ -331,6 +331,12 @@ public final class ViewRail extends JPanel {
                     g2.drawArc(2, 2, 12, 12, 60, 280);
                     g2.drawLine(11, 1, 12, 4); g2.drawLine(12, 4, 9, 5);
                 }
+                case TARGET -> { // crosshair
+                    g2.drawOval(2, 2, 12, 12); g2.fillOval(7, 7, 2, 2);
+                    g2.drawLine(8, 0, 8, 4); g2.drawLine(8, 12, 8, 16); g2.drawLine(0, 8, 4, 8); g2.drawLine(12, 8, 16, 8);
+                }
+                case TRIGGER -> // lightning bolt
+                    g2.drawPolygon(new int[] {9, 3, 8, 6, 13, 8}, new int[] {1, 9, 9, 15, 6, 6}, 6);
                 case DRAWER -> { // a side panel with a "bring back" chevron
                     g2.drawRoundRect(1, 2, 14, 12, 3, 3); g2.drawLine(10, 2, 10, 14);
                     g2.drawLine(6, 5, 3, 8); g2.drawLine(3, 8, 6, 11);
